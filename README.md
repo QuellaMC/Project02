@@ -16,7 +16,7 @@ and the page the window shows in TypeScript.
 - `tests/` — the conformance suite and the browser suite, both driving the
   binary from outside.
 - `scripts/` — the checks the gates run, and the smoke each bundle passes.
-- `docs/` — reference pages under `docs/wiki/`.
+- `docs/wiki/` — how a person installs the app.
 - `.github/` — the gates CI runs, and the workflow that makes the bundles.
 
 ## Running it
