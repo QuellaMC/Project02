@@ -843,6 +843,7 @@ export function keptLine(kept: unknown): PendingLine | undefined {
     return undefined;
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each field is unknown until it is read as its own kind
   const {conversationId, characterId, text, state} = kept as Record<
     string,
     unknown

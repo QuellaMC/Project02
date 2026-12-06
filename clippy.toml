@@ -8,8 +8,15 @@ doc-valid-idents = ["AppImage", "ChatGPT", "OpenAI", "QuickJS", "WebView2", ".."
 # `expect`. A platform's own functions resolve only on that platform, and
 # tokio's only where its `fs` feature is on, hence `allow-invalid` on them.
 # A database is opened only by the store crate, whatever crate holds the
-# connection afterwards.
+# connection afterwards. The environment and the command line are read by
+# the programs alone, which hand each library what it runs on.
 disallowed-methods = [
+    { path = "std::env::args", reason = "only a program reads its command line, and hands a library what it runs on" },
+    { path = "std::env::args_os", reason = "only a program reads its command line, and hands a library what it runs on" },
+    { path = "std::env::var", reason = "only a program reads the environment, and hands a library what it runs on" },
+    { path = "std::env::var_os", reason = "only a program reads the environment, and hands a library what it runs on" },
+    { path = "std::env::vars", reason = "only a program reads the environment, and hands a library what it runs on" },
+    { path = "std::env::vars_os", reason = "only a program reads the environment, and hands a library what it runs on" },
     { path = "std::fs::canonicalize", reason = "files are reached only through the fs seam of p02-shared" },
     { path = "std::fs::copy", reason = "files are reached only through the fs seam of p02-shared" },
     { path = "std::fs::create_dir", reason = "files are reached only through the fs seam of p02-shared" },

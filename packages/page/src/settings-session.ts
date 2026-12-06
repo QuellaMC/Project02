@@ -623,15 +623,13 @@ export function createSettingsVerbs(tab: Tab): {
 
     try {
       const views = await Promise.all(
-        targets.map(target => client.configView(target)),
+        targets.map(
+          async target =>
+            [targetKey(target), await client.configView(target)] as const,
+        ),
       );
 
-      return {
-        mine,
-        views: new Map(
-          targets.map((target, at) => [targetKey(target), views[at]]),
-        ) as ReadonlyMap<string, ConfigView>,
-      };
+      return {mine, views: new Map(views)};
     } catch (error: unknown) {
       if (mine === reads && getState().settings !== undefined) {
         apply(current => noticed(current, problem(error)));

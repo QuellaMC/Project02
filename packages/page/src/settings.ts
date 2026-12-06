@@ -621,7 +621,7 @@ function listOf(text: string): {
   readonly filled: readonly Readonly<Record<string, string>>[];
   readonly whole: boolean;
 } {
-  // The edit of a list is the page's own JSON, as its editor writes it.
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the edit of a list is the page's own JSON, as its editor writes it
   const entries = JSON.parse(text) as readonly Readonly<
     Record<string, string>
   >[];

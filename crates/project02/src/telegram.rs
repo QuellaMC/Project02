@@ -16,6 +16,10 @@ use crate::{Console, home_of, on_runtime};
 
 /// Runs the connector until the stop: exit code 0, or 1 when its switch
 /// refuses the start, or when it could not go on, which it says on stderr.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the binary reads the test switches"
+)]
 pub(crate) fn run(flags: TelegramFlags, console: &mut Console) -> ExitCode {
     let telegram = match switches::telegram(env::var_os(TEST_TELEGRAM_API).as_deref()) {
         Ok(telegram) => telegram,

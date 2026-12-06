@@ -16,7 +16,7 @@
     "format": "prettier --write \"packages/**/*.ts\" \"packages/**/*.tsx\" \"packages/**/*.css\" \"packages/**/*.html\" \"packages/**/*.json\" \"tests/**/*.ts\" \"tests/**/*.json\" \"crates/p02-phone/apps/**/*.js\" \"crates/p02-phone/catalog/**/*.js\" \"scripts/**/*.mjs\" \"eslint.config.mjs\" \".dependency-cruiser.mjs\" \"package.json\" \"pnpm-workspace.yaml\" \"tsconfig.base.json\" \".prettierrc.json\"",
     "format:check": "prettier --check \"packages/**/*.ts\" \"packages/**/*.tsx\" \"packages/**/*.css\" \"packages/**/*.html\" \"packages/**/*.json\" \"tests/**/*.ts\" \"tests/**/*.json\" \"crates/p02-phone/apps/**/*.js\" \"crates/p02-phone/catalog/**/*.js\" \"scripts/**/*.mjs\" \"eslint.config.mjs\" \".dependency-cruiser.mjs\" \"package.json\" \"pnpm-workspace.yaml\" \"tsconfig.base.json\" \".prettierrc.json\"",
     "typecheck": "pnpm -r typecheck",
-    "arch:check": "node scripts/arch-check.mjs && node scripts/check-source-text.mjs",
+    "arch:check": "node scripts/arch-check.mjs && node scripts/check-crate-layers.mjs && node scripts/check-source-text.mjs && node scripts/check-tracked-ignored.mjs",
     "test": "pnpm -r test",
     "test:coverage": "pnpm -r test:coverage",
     "test:conformance": "pnpm build && pnpm --filter @project02/tests test:conformance",

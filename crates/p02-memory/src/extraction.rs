@@ -391,6 +391,10 @@ mod tests {
 /// reaches: `P02_LIVE_BASE_URL` names the endpoint, `P02_LIVE_MODEL` the
 /// model, and `P02_LIVE_API_KEY` its key when it takes one.
 #[cfg(test)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the live check is told its model by the environment"
+)]
 mod live_check {
     use std::env;
     use std::time::Instant;

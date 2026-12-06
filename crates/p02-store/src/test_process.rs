@@ -36,6 +36,10 @@ pub(crate) fn spawn(test: &str, brief: &str) -> Child {
 
 /// The brief of the second process; `None` in an ordinary run, where the
 /// test that plays the second process does nothing.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the second process is this test binary, briefed through its environment"
+)]
 pub(crate) fn brief() -> Option<String> {
     std::env::var(BRIEF).ok()
 }

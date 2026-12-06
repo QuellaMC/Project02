@@ -50,6 +50,10 @@ pub fn run(args: &[OsString]) -> ExitCode {
 
 /// The daemon as the binary runs it: on the switches its environment sets,
 /// until the process is signalled.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the binary reads the test switches"
+)]
 fn serve_until_signalled(flags: ServeFlags, console: &mut Console) -> ExitCode {
     match switches::read(|name| env::var_os(name)) {
         Ok(switches) => serve(flags, switches, console, stop::listen_for_stop),
