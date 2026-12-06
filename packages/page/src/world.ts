@@ -291,8 +291,11 @@ export function leaveOpened(state: WorldState): WorldState {
   };
 }
 
+/** The person closes the sheet. One whose ask is on its way stays until the daemon answers it, so the answer is that sheet's own and the person sees it. */
 export function sheetClosed(state: WorldState): WorldState {
-  return state.sheet === undefined ? state : {...state, sheet: undefined};
+  return state.sheet === undefined || state.sheet.sending
+    ? state
+    : {...state, sheet: undefined};
 }
 
 /** The person types or chooses in the sheet for leaving something: what the daemon last said of it goes. */

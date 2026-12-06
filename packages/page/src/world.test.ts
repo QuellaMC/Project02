@@ -457,7 +457,7 @@ describe("her world's window", () => {
     });
   });
 
-  it('opens the sheet for leaving something with nothing typed and the first kind, in the place looked at or else where she is; leaves only what has a name, and a note only when one is written; says what the daemon refused and keeps what was typed until it changes; and closes once it is left', () => {
+  it('opens the sheet for leaving something with nothing typed and the first kind, in the place looked at or else where she is; leaves only what has a name, and a note only when one is written; stays open while what it sent is on its way; says what the daemon refused and keeps what was typed until it changes; and closes once it is left', () => {
     const fromNow = leaveOpened(read());
     const fromFlat = leaveOpened(
       looked(read(), {kind: 'place', placeId: 'flat'}),
@@ -492,6 +492,7 @@ describe("her world's window", () => {
 
     expect(toLeave(sending.sheet)).toBeUndefined();
     expect(sent(sending)).toBe(sending);
+    expect(sheetClosed(sending)).toBe(sending);
     expect(leaveAnswered(named, {status: 'failed', message: 'No.'})).toBe(
       named,
     );

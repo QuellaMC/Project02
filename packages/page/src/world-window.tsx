@@ -627,6 +627,7 @@ function ThingSheet({
           className="ui-round"
           aria-label="Close"
           autoFocus
+          disabled={sheet.sending}
           onClick={session.closeSheet}
         >
           <Icon name="cross" size={16} weight={2.1} />
@@ -732,6 +733,7 @@ function LeaveSheet({
           type="button"
           className="ui-round"
           aria-label="Cancel"
+          disabled={sheet.sending}
           onClick={session.closeSheet}
         >
           <Icon name="cross" size={16} weight={2.1} />
