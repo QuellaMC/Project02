@@ -1,4 +1,3 @@
-#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -48,6 +47,7 @@ struct Shell {
     memory: Mutex<Memory>,
 }
 
+#[expect(clippy::disallowed_methods, reason = "the app reads its command line")]
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
     let named = match home::named(&args) {

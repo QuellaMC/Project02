@@ -24,8 +24,8 @@ export type Line = {
 };
 
 /**
- * The verbs of docs/wiki/gateway-api.html, one method each, answering the
- * outcome as the daemon sent it, held to the contract's definition of it.
+ * The daemon's verbs, one method each, answering the outcome as the daemon
+ * sent it, held to the contract's definition of it.
  * A status other than 200 is a failure that names it: a domain outcome
  * always comes with a 200.
  */

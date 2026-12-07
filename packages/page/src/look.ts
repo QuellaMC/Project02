@@ -91,7 +91,8 @@ export function iconPath(name: IconName): string {
 /** The icon a plugin names, or the plainest when the page has none of that name. */
 export function iconOf(name: string | undefined): IconName {
   return name !== undefined && Object.hasOwn(icons, name)
-    ? (name as IconName)
+    ? // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a key the icons hold is an icon's name
+      (name as IconName)
     : 'grid';
 }
 

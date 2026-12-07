@@ -650,6 +650,7 @@ function createRoutes(
     return readJson(response, options?.signal);
   };
 
+  /* eslint-disable @typescript-eslint/no-unsafe-type-assertion -- a route answers its outcome under 200, the shape the contract the daemon's types generate gives it */
   return {
     get: async <Outcome>(path: string, options?: GatewayCallOptions) =>
       (await send('GET', path, undefined, options)) as Outcome,
@@ -674,6 +675,7 @@ function createRoutes(
     delete: async <Outcome>(path: string, options?: GatewayCallOptions) =>
       (await send('DELETE', path, undefined, options)) as Outcome,
   };
+  /* eslint-enable @typescript-eslint/no-unsafe-type-assertion */
 }
 
 /**
@@ -851,9 +853,8 @@ async function followStream(
 
         if (frame.event === 'ready') {
           assertProtocol(data);
-          // The daemon is this codebase: past the protocol check, the
-          // snapshot is the contract's shape.
           await bootstrapOrAbort(
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the daemon is this codebase: past the protocol check, the snapshot is the contract's shape
             () => ownFailure(() => follower.onReady(data as GatewayReady)),
             signal,
           );
@@ -975,13 +976,14 @@ async function rejectUnlessOk(response: Response): Promise<void> {
     typeof envelope === 'object' && envelope !== null && 'error' in envelope
       ? envelope.error
       : undefined;
-  const field = (name: string): string | undefined =>
-    typeof error === 'object' &&
-    error !== null &&
-    name in error &&
-    typeof (error as Record<string, unknown>)[name] === 'string'
-      ? String((error as Record<string, unknown>)[name])
-      : undefined;
+  const field = (name: string): string | undefined => {
+    const value: unknown =
+      typeof error === 'object' && error !== null
+        ? Reflect.get(error, name)
+        : undefined;
+
+    return typeof value === 'string' ? value : undefined;
+  };
 
   throw new GatewayClientError(
     response.status,

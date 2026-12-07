@@ -786,6 +786,7 @@ function writtenAndUnsent(): Kept {
       return nothingKept;
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each field is unknown until it is read as its own kind
     const {composers, pending, homeRoot} = kept as Record<string, unknown>;
 
     return {
