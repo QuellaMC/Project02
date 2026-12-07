@@ -220,17 +220,15 @@ export function createSession(address: string): Session {
       }
 
       // Config moved, here or on another surface, or a connector's
-      // process came or went: the settings open show what is there now,
-      // and whether she has a phone and a world is asked again.
+      // process came or went: whether she has a phone and a world is
+      // asked again.
       if (event.kind === 'health_changed') {
-        void settings.changed();
         windows.read();
       }
 
-      // Her apps on a settings page of hers are what her phone holds now.
-      if (event.kind === 'phone_changed') {
-        void settings.phoneChanged(event.characterId);
-      }
+      // The settings open show what is there now: what health, her phone
+      // or her world says moved.
+      void settings.heard(event);
     }),
     ready: async snapshot => {
       // The thread is set aside for the page read next, so no read

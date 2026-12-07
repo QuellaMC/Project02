@@ -29,11 +29,14 @@ import {
   hereNow,
   isUnseen,
   journalOf,
+  mostTimes,
   nowOf,
   placesOf,
   thingCard,
+  timesWords,
   toLeave,
   toRemove,
+  type Busy,
   type HerWorld,
   type Line,
   type Living,
@@ -436,7 +439,7 @@ function PlaceView({
     return null;
   }
 
-  const living = hereNow(world, placeId, clock);
+  const living = hereNow(world, placeId, clock, language);
   const name = drawnWords(place.name, language);
 
   return (
@@ -514,15 +517,30 @@ function JournalView({world, clock, language}: ViewProps) {
   ));
 }
 
-/** Each character there: her face, her name, and since when. */
+/** Each character there: her face, her name, what she is in the middle of, and since when. */
 function LivingRows({living}: {readonly living: readonly Living[]}) {
   return living.map(her => (
     <div key={her.id} className="ui-row world-living">
       <Face id={her.id} name={her.name} size="line" />
       <span className="world-name">{her.name}</span>
+      {her.busy === undefined ? null : <BusyBadge busy={her.busy} />}
       <span className="ui-value">{her.since}</span>
     </div>
   ));
+}
+
+/** What she is doing, quiet in the fill, or her sleep, in indigo with a moon. */
+function BusyBadge({busy}: {readonly busy: Busy}) {
+  return busy.kind === 'doing' ? (
+    <span className="ui-badge world-doing" lang={busy.what.lang}>
+      {busy.what.text}
+    </span>
+  ) : (
+    <span className="ui-badge world-asleep">
+      <Icon name="moon" size={11} weight={1.2} filled />
+      Asleep
+    </span>
+  );
 }
 
 /** A thing among others: its round tile and its name. */
@@ -704,9 +722,10 @@ function ThingSheet({
 
 /**
  * Leaving something: its name, in a large box; its kind, among the
- * world's, as tiles; where, among the places, as chips; a note; and the one
- * button, which leaves it there once it has a name, and says above it what
- * the daemon refused.
+ * world's, as tiles; how many times it is enough for, while its kind runs
+ * out; where, among the places, as chips; a note; and the one button,
+ * which leaves it there once it has a name, and says above it what the
+ * daemon refused.
  */
 function LeaveSheet({
   world,
@@ -779,6 +798,14 @@ function LeaveSheet({
           ))}
         </div>
       </section>
+      {draft.enough === undefined ? null : (
+        <EnoughFor
+          enough={draft.enough}
+          onChange={enough => {
+            session.draft({enough});
+          }}
+        />
+      )}
       <section className="ui-section" role="group" aria-label="Where">
         <h3 className="ui-head">Where</h3>
         <div className="ui-chips world-wheres">
@@ -825,6 +852,48 @@ function LeaveSheet({
         </span>
       </button>
     </form>
+  );
+}
+
+/** How many times what is left is enough for, between Less and More, from Once to the most. */
+function EnoughFor({
+  enough,
+  onChange,
+}: {
+  readonly enough: number;
+  readonly onChange: (enough: number) => void;
+}) {
+  return (
+    <div className="ui-card world-enough" role="group" aria-label="Enough For">
+      <div className="ui-row">
+        <span className="ui-title world-name">Enough For</span>
+        <span className="world-step">
+          <button
+            type="button"
+            className="ui-round"
+            aria-label="Less"
+            disabled={enough === 1}
+            onClick={() => {
+              onChange(enough - 1);
+            }}
+          >
+            <Icon name="minus" size={13} weight={2.6} />
+          </button>
+          <b>{timesWords(enough)}</b>
+          <button
+            type="button"
+            className="ui-round"
+            aria-label="More"
+            disabled={enough === mostTimes}
+            onClick={() => {
+              onChange(enough + 1);
+            }}
+          >
+            <Icon name="plus" size={13} weight={2.6} />
+          </button>
+        </span>
+      </div>
+    </div>
   );
 }
 

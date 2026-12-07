@@ -54,6 +54,7 @@ import {
   valueNow,
   type BotWords,
 } from './settings-model.ts';
+import {HerNeedsRow} from './settings-needs.tsx';
 import {
   characterTarget,
   fieldAt,
@@ -331,6 +332,7 @@ function CharacterCards({
             section={section}
           />
         ))}
+        <HerNeedsRow ctx={ctx} characterId={character.id} />
       </Group>
       <HerHeartbeat ctx={ctx} characterId={character.id} view={view} />
       <HerLanguage ctx={ctx} characterId={character.id} />

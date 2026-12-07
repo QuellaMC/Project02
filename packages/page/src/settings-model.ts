@@ -1159,6 +1159,7 @@ export function parentOf(page: SettingsPage): SettingsPage | undefined {
     case 'feature':
     case 'character-model':
     case 'translation-notes':
+    case 'needs':
     case 'remove':
     case 'app':
     case 'get-apps':

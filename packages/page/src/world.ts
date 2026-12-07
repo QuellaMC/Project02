@@ -19,7 +19,9 @@ import type {
   LeaveThingBody,
   LeaveThingOutcome,
   RemoveThingOutcome,
+  WorldCharacter,
   WorldDeed,
+  WorldEnough,
   WorldEntry,
   WorldHand,
   WorldOutcome,
@@ -35,6 +37,7 @@ import {
   writer,
   type Clock,
   type Drawn,
+  type Form,
 } from './thread-layout.ts';
 
 /** Her world as a read gave it. */
@@ -53,6 +56,8 @@ export type Draft = {
   /** The place it is left in, by its id. */
   readonly place: string;
   readonly note: string;
+  /** How many times it is enough for, while the kind chosen runs out. */
+  readonly enough?: number;
 };
 
 /**
@@ -100,12 +105,17 @@ export type Line = {
   readonly when: string;
 };
 
-/** A character living there, by her name, and since when. */
+/** A character living there: her name, what she is in the middle of, and since when, as her row says them. */
 export type Living = {
   readonly id: string;
   readonly name: string;
+  readonly busy?: Busy;
   readonly since: string;
 };
+
+/** What she is in the middle of: what she said she started, its first letter a capital, or her sleep. */
+export type Busy =
+  {readonly kind: 'doing'; readonly what: Form} | {readonly kind: 'asleep'};
 
 /** What Now shows: each place somebody is in, with who is there, the first things around them and how many more; the things the person left that nobody living there has seen; and the newest lines of the journal. */
 export type Now = {
@@ -148,6 +158,9 @@ const peeked = 2;
 
 /** How many things around her Now names: a place's page lists them all. */
 const aroundHer = 6;
+
+/** The most times something the person leaves can be enough for. */
+export const mostTimes = 12;
 
 const deeds: Readonly<Record<WorldDeed, string>> = {
   went: 'Went to',
@@ -290,7 +303,12 @@ export function leaveOpened(state: WorldState): WorldState {
     ...state,
     sheet: {
       kind: 'leave',
-      draft: {name: '', kind: world.kinds[0]?.id ?? '', place, note: ''},
+      draft: portioned(world, {
+        name: '',
+        kind: world.kinds[0]?.id ?? '',
+        place,
+        note: '',
+      }),
       sending: false,
     },
   };
@@ -305,14 +323,14 @@ export function sheetClosed(state: WorldState): WorldState {
 
 /** The person types or chooses in the sheet for leaving something: what the daemon last said of it goes. */
 export function drafted(state: WorldState, change: Partial<Draft>): WorldState {
-  const {sheet} = state;
+  const {sheet, world} = state;
 
-  return sheet?.kind === 'leave'
+  return sheet?.kind === 'leave' && world !== undefined
     ? {
         ...state,
         sheet: {
           ...sheet,
-          draft: {...sheet.draft, ...change},
+          draft: portioned(world, {...sheet.draft, ...change}),
           problem: undefined,
         },
       }
@@ -329,9 +347,20 @@ export function toLeave(sheet: Sheet | undefined): LeaveThingBody | undefined {
     return undefined;
   }
 
-  const {name, kind, place, note} = sheet.draft;
+  const {name, kind, place, note, enough} = sheet.draft;
 
-  return note.trim() === '' ? {name, kind, place} : {name, kind, place, note};
+  return {
+    name,
+    kind,
+    place,
+    ...(note.trim() === '' ? {} : {note}),
+    ...(enough === undefined ? {} : {enough}),
+  };
+}
+
+/** How many times something is enough for, as the sheet for leaving it says it: `Once`, `2 Times` … */
+export function timesWords(times: number): string {
+  return times === 1 ? 'Once' : `${String(times)} Times`;
 }
 
 /** The person presses Remove once: the card asks again, in place. */
@@ -419,7 +448,7 @@ export function nowOf(world: HerWorld, clock: Clock, language?: string): Now {
 
   return {
     here: world.places.flatMap(place => {
-      const living = livingIn(world, place.id, said);
+      const living = livingIn(world, place.id, clock, language);
 
       return living.length === 0
         ? []
@@ -443,24 +472,44 @@ export function nowOf(world: HerWorld, clock: Clock, language?: string): Now {
 
 /** Each place as Places shows it, in the world's order. */
 export function placesOf(world: HerWorld, clock: Clock): readonly PlaceCard[] {
-  const said = momentsOf(clock);
-
   return world.places.map(place => ({
     place,
-    living: livingIn(world, place.id, said),
+    living: livingIn(world, place.id, clock),
     peek: place.things.slice(0, peeked),
     more: Math.max(place.things.length - peeked, 0),
     fresh: place.things.some(thing => isUnseen(world, thing)),
   }));
 }
 
-/** Who is in the place of id `placeId`, since when. */
+/** Who is in the place of id `placeId`, what she is in the middle of and since when, her words marked with `language`. */
 export function hereNow(
   world: HerWorld,
   placeId: string,
   clock: Clock,
+  language?: string,
 ): readonly Living[] {
-  return livingIn(world, placeId, momentsOf(clock));
+  return livingIn(world, placeId, clock, language);
+}
+
+/**
+ * Her row, at the viewer's `clock`, her words marked with `language`: her
+ * name; what she said she started, in the person's words where they have
+ * them, or her sleep; and since that began, or since she came to the place
+ * while she is in the middle of neither.
+ */
+export function livingOf(
+  her: WorldCharacter,
+  clock: Clock,
+  language?: string,
+): Living {
+  const began = her.doing?.since ?? her.asleepSince ?? her.since;
+
+  return {
+    id: her.id,
+    name: her.displayName,
+    ...busyOf(her, language),
+    since: `since ${momentsOf(clock)(began)}`,
+  };
 }
 
 /** The journal by day, newest first, each line with its time, her words marked with `language`. */
@@ -529,6 +578,10 @@ export function thingCard(
     );
   }
 
+  if (thing.enough !== undefined) {
+    facts.push({label: 'Enough For', value: {text: timesLeft(thing.enough)}});
+  }
+
   return {
     thing,
     place,
@@ -556,19 +609,49 @@ function thingOf(
   return undefined;
 }
 
-/** Each character living in the place of id `placeId`, since when, said by `said`. */
+/** Each character living in the place of id `placeId`, as her row says her. */
 function livingIn(
   world: HerWorld,
   placeId: string,
-  said: (at: string) => string,
+  clock: Clock,
+  language?: string,
 ): readonly Living[] {
   return world.characters
     .filter(her => her.place === placeId)
-    .map(her => ({
-      id: her.id,
-      name: her.displayName,
-      since: `since ${said(her.since)}`,
-    }));
+    .map(her => livingOf(her, clock, language));
+}
+
+/** What she is in the middle of, her words marked with `language`: none while she is doing nothing she named and is awake. */
+function busyOf(
+  {doing, asleepSince}: WorldCharacter,
+  language: string | undefined,
+): {readonly busy?: Busy} {
+  if (doing !== undefined) {
+    const {text, lang} = drawnWords(doing.what, language);
+
+    return {
+      busy: {
+        kind: 'doing',
+        what: formIn(text.charAt(0).toUpperCase() + text.slice(1), lang),
+      },
+    };
+  }
+
+  return asleepSince === undefined ? {} : {busy: {kind: 'asleep'}};
+}
+
+/** `draft`, enough for once unless it says how many times while its kind runs out, and for no number of times while it does not. */
+function portioned(world: HerWorld, draft: Draft): Draft {
+  const {enough, ...rest} = draft;
+
+  return world.kinds.find(kind => kind.id === draft.kind)?.runsOut === true
+    ? {...rest, enough: enough ?? 1}
+    : rest;
+}
+
+/** How many times a thing is still enough for, as its card says it: `6 times` while none was taken, `5 more times` after. */
+function timesLeft({left, of}: WorldEnough): string {
+  return `${String(left)} ${left < of ? 'more ' : ''}${left === 1 ? 'time' : 'times'}`;
 }
 
 /** A line of the journal, its moment said as `when`, her words marked with `language`. */
