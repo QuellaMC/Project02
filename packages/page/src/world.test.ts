@@ -97,7 +97,7 @@ function entry(
 /**
  * The Port: Mira in the studio since 10:10 today; in the flat a table of
  * the world's, honey the person left that she has not seen, and tea she
- * has; a pencil she made; and a journal of six lines over three days.
+ * has; a pencil she made; and a journal of eleven lines over three days.
  */
 const port: HerWorld = {
   status: 'ok',
@@ -127,7 +127,15 @@ const port: HerWorld = {
     entry('26T10:10', mira, 'went', 'The Studio'),
     entry('26T09:30', mira, 'used', 'The Flat', 'Teapot'),
     entry('25T22:40', mira, 'made', 'The Flat', 'Paper boat'),
+    {
+      ...entry('25T21:15', mira, 'started', 'The Flat'),
+      doing: {text: 'Folding paper'},
+    },
     entry('25T18:05', person, 'removed', 'The Flat', 'Bread'),
+    entry('25T07:45', mira, 'finished', 'The Flat', 'Toast'),
+    entry('25T07:00', mira, 'woke_up', 'The Flat'),
+    entry('25T00:20', mira, 'went_to_sleep', 'The Flat'),
+    entry('22T23:10', mira, 'fell_asleep', 'The Bakery'),
     entry('22T08:00', {kind: 'character', id: 'juno'}, 'went', 'The Bakery'),
   ],
   kinds: [
@@ -239,7 +247,7 @@ describe("her world's window", () => {
     expect(nowOf({...port, journal: []}, london).lately).toEqual([]);
   });
 
-  it('says the journal by day, newest first, each day in the words the chat gives a day and each line with its time, who did what, and the name it was written with, a character the world no longer has by her id', () => {
+  it('says the journal by day, newest first, each day in the words the chat gives a day and each line with its time, who did what, and the name it was written with or what she started, none on a line of her sleep, a character the world no longer has by her id', () => {
     expect(journalOf(port, london)).toEqual([
       {
         day: 'Today',
@@ -273,12 +281,22 @@ describe("her world's window", () => {
             name: {text: 'Paper boat'},
             when: '10:40 PM',
           },
+          {
+            who: her,
+            what: 'Started',
+            name: {text: 'Folding paper'},
+            when: '9:15 PM',
+          },
           {who: you, what: 'Removed', name: {text: 'Bread'}, when: '6:05 PM'},
+          {who: her, what: 'Finished', name: {text: 'Toast'}, when: '7:45 AM'},
+          {who: her, what: 'Woke up', when: '7:00 AM'},
+          {who: her, what: 'Went to sleep', when: '12:20 AM'},
         ],
       },
       {
         day: 'Sunday',
         lines: [
+          {who: her, what: 'Fell asleep', when: '11:10 PM'},
           {
             who: {kind: 'character', id: 'juno', name: 'juno'},
             what: 'Went to',

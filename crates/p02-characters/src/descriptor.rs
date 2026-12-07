@@ -3,7 +3,9 @@ use std::fmt;
 
 use p02_core::{CharacterProfile, LanguageTag, SpeakerName};
 use p02_shared::Identifier;
-use p02_world::{WORLD_PLUGIN, WorldDefinition, WorldDefinitionError};
+use p02_world::{
+    NeedsDefinition, NeedsDefinitionError, WORLD_PLUGIN, WorldDefinition, WorldDefinitionError,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -15,8 +17,8 @@ pub(crate) const MAX_DESCRIPTOR_BYTES: usize = 64 * 1024;
 /// A character as her package defines her: who she is, one line about her
 /// when it gives one, the language she speaks when it names one, the
 /// persona the model is given, the version of that content, the plugins
-/// she expects, her translation notes, and the world she comes from when
-/// it brings one.
+/// she expects, her translation notes, the world she comes from when it
+/// brings one, and her needs when it says she has any.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterDefinition {
     pub profile: CharacterProfile,
@@ -34,6 +36,9 @@ pub struct CharacterDefinition {
     /// The world she comes from: the home makes its living world from it
     /// the first time it is read, and keeps it from then on.
     pub world: Option<WorldDefinition>,
+    /// What her package says of her needs: only a package that brings a
+    /// world says she has any.
+    pub needs: Option<NeedsDefinition>,
 }
 
 /// A character's persona: one section or more, in order, none blank.
@@ -179,6 +184,10 @@ pub enum ParseDescriptorError {
     ConfigEntryNotAnObject(Identifier),
     #[error("character package {0}")]
     World(WorldDefinitionError),
+    #[error("character package needs must come with a world")]
+    NeedsWithoutWorld,
+    #[error("character package {0}")]
+    Needs(NeedsDefinitionError),
 }
 
 impl ParseDescriptorError {
@@ -219,6 +228,10 @@ impl ParseDescriptorError {
                 "This file lists the character's features in a way the app cannot read."
             }
             Self::World(refusal) => refusal.plainly(),
+            Self::NeedsWithoutWorld => {
+                "This file says the character has needs, but gives her no world to have them in."
+            }
+            Self::Needs(refusal) => refusal.plainly(),
         }
     }
 }
@@ -242,15 +255,26 @@ impl CharacterDefinition {
             return Err(ParseDescriptorError::UnsupportedFormat);
         }
 
+        let profile = profile(descriptor)?;
+        let about = about(descriptor)?;
+        let language = language(descriptor)?;
+        let persona = persona(descriptor)?;
+        let version = version(descriptor)?;
+        let plugins = plugins(descriptor)?;
+        let translation = translation(descriptor)?;
+        let world = world(descriptor)?;
+        let needs = needs(descriptor, world.as_ref())?;
+
         Ok(Self {
-            profile: profile(descriptor)?,
-            about: about(descriptor)?,
-            language: language(descriptor)?,
-            persona: persona(descriptor)?,
-            version: version(descriptor)?,
-            plugins: plugins(descriptor)?,
-            translation: translation(descriptor)?,
-            world: world(descriptor)?,
+            profile,
+            about,
+            language,
+            persona,
+            version,
+            plugins,
+            translation,
+            world,
+            needs,
         })
     }
 
@@ -442,6 +466,25 @@ fn world(descriptor: &Map<String, Value>) -> Result<Option<WorldDefinition>, Par
         .transpose()
 }
 
+/// Her needs, when her package says she has any, read by their own rules:
+/// a package that brings no `world` says nothing of them.
+fn needs(
+    descriptor: &Map<String, Value>,
+    world: Option<&WorldDefinition>,
+) -> Result<Option<NeedsDefinition>, ParseDescriptorError> {
+    let Some(needs) = descriptor.get("needs") else {
+        return Ok(None);
+    };
+
+    if world.is_none() {
+        return Err(ParseDescriptorError::NeedsWithoutWorld);
+    }
+
+    NeedsDefinition::from_value(needs)
+        .map(Some)
+        .map_err(ParseDescriptorError::Needs)
+}
+
 /// The object `value` holds, or the refusal naming `part`.
 fn object<'a>(
     value: Option<&'a Value>,
@@ -529,6 +572,7 @@ mod tests {
                 "/world",
                 json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]}),
             ),
+            ("/needs", json!({"ratios": {"hunger": 1.5}})),
         ]);
         let definition = CharacterDefinition::from_descriptor(&bytes).unwrap();
         let config = definition.plugins.config();
@@ -558,6 +602,10 @@ mod tests {
         assert_eq!(
             definition.world.as_ref().map(|world| world.id().as_str()),
             Some("the-port")
+        );
+        assert_eq!(
+            definition.needs,
+            NeedsDefinition::from_value(&json!({"ratios": {"hunger": 1.5}})).ok()
         );
         assert_eq!(
             config.keys().map(Identifier::as_str).collect::<Vec<_>>(),
@@ -593,6 +641,7 @@ mod tests {
         assert_eq!(plain.language, None);
         assert_eq!(plain.translation, TranslationNotes::default());
         assert_eq!(plain.world, None);
+        assert_eq!(plain.needs, None);
         assert_eq!(
             ids(plain.expected_plugins()),
             ["character-state", "reply-style"]
@@ -696,6 +745,111 @@ mod tests {
                 .unwrap_err()
                 .plainly(),
             "This file gives the character's world in a way the app cannot read."
+        );
+    }
+
+    #[test]
+    fn her_needs_are_refused_without_a_world_and_by_the_first_rule_they_break_naming_the_member() {
+        let sweet_tooth = json!({
+            "id": "sweet-tooth",
+            "name": "Sweet Tooth",
+            "grows": "Craves Sweets",
+            "icon": "heart",
+            "hours": 12,
+            "feels": ["You would like some.", "You want some.", "You are craving some."],
+            "easedBy": ["cake", "chocolate"],
+        });
+        // Her package with a world, and `replacement` at `pointer` among
+        // her needs.
+        let needs = |pointer: &str, replacement: Value| {
+            let mut value = descriptor();
+
+            value["world"] = json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]});
+            value["needs"] = json!({"ratios": {"hunger": 1.5}, "own": [sweet_tooth]});
+            *value.pointer_mut(pointer).unwrap() = replacement;
+            value.to_string().into_bytes()
+        };
+        let cases = [
+            (
+                with(&[("/needs", json!({}))]),
+                "character package needs must come with a world",
+            ),
+            (
+                needs("/needs", json!([])),
+                "character package needs must be an object",
+            ),
+            (
+                needs("/needs/own", Value::Array(vec![sweet_tooth.clone(); 9])),
+                "needs.own must be an array of 8 needs at most",
+            ),
+            (
+                needs("/needs/own/0", json!("sweet-tooth")),
+                "needs.own[0] must be an object",
+            ),
+            (
+                needs("/needs/own/0/id", json!("9sweet")),
+                "needs.own[0].id must be an identifier",
+            ),
+            (
+                needs("/needs/own/0/id", json!("hunger")),
+                "needs.own[0].id \"hunger\" is the id of a need she has already",
+            ),
+            (
+                needs("/needs/own", json!([sweet_tooth, sweet_tooth])),
+                "needs.own[1].id \"sweet-tooth\" is the id of a need she has already",
+            ),
+            (
+                needs("/needs/own/0/name", json!("Sweet\nTooth")),
+                "needs.own[0].name must be one line of 1 to 40 characters",
+            ),
+            (
+                needs("/needs/own/0/grows", json!("c".repeat(41))),
+                "needs.own[0].grows must be one line of 1 to 40 characters",
+            ),
+            (
+                needs("/needs/own/0/icon", json!(" ")),
+                "needs.own[0].icon must be a name that is not blank",
+            ),
+            (
+                needs("/needs/own/0/hours", json!(721)),
+                "needs.own[0].hours must be a whole number from 1 to 720",
+            ),
+            (
+                needs("/needs/own/0/feels", json!(["Sweet.", "Sweeter."])),
+                "needs.own[0].feels must be three sentences",
+            ),
+            (
+                needs("/needs/own/0/easedBy", json!([])),
+                "needs.own[0].easedBy must be an array of 1 to 16 words",
+            ),
+            (
+                needs("/needs/ratios", json!([1.5])),
+                "needs.ratios must be an object keyed by need id",
+            ),
+            (
+                needs("/needs/ratios", json!({"thirst": 1})),
+                "needs.ratios key \"thirst\" names no need she has",
+            ),
+            (
+                needs("/needs/ratios", json!({"sweet-tooth": 4.5})),
+                "needs.ratios[\"sweet-tooth\"] must be a number from 0.25 to 4",
+            ),
+        ];
+
+        for (bytes, fragment) in cases {
+            let refusal = CharacterDefinition::from_descriptor(&bytes).unwrap_err();
+
+            assert!(
+                refusal.to_string().contains(fragment),
+                "{refusal} lacks {fragment}"
+            );
+        }
+
+        assert_eq!(
+            CharacterDefinition::from_descriptor(&with(&[("/needs", json!({}))]))
+                .unwrap_err()
+                .plainly(),
+            "This file says the character has needs, but gives her no world to have them in."
         );
     }
 

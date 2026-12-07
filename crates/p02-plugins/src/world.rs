@@ -164,8 +164,8 @@ impl RuntimePlugin for WorldPlugin {
         );
         let told = her.clone();
         let (here, passed_over) = leased(store(context)?, move |files| {
-            let mut living = LivingWorld::read(files, &world, &now)?;
-            let here = living.here(files, &told, &now)?;
+            let mut living = LivingWorld::read(files, &world, &told, None, &now)?;
+            let here = living.here(files, &now)?;
 
             Ok((here, living.passed_over().to_vec()))
         })
@@ -247,10 +247,10 @@ impl Request {
         her: &Identifier,
         now: &Timestamp,
     ) -> Result<Answered, WorldError> {
-        let mut living = LivingWorld::read(files, world, now)?;
+        let mut living = LivingWorld::read(files, world, her, None, now)?;
         let (output, summary) = match self {
             Self::Go(Going { place }) => {
-                let here = living.go(files, her, &place, now)?;
+                let here = living.go(files, &place, now)?;
 
                 (
                     json!({
@@ -266,7 +266,7 @@ impl Request {
             }
             Self::Make(Making { name, kind }) => {
                 let kind = kind.as_deref().and_then(Kind::named).unwrap_or(Kind::OTHER);
-                let made = living.make(files, her, &name, kind, now)?;
+                let made = living.make(files, &name, kind, None, now)?;
 
                 (
                     json!({
@@ -281,7 +281,7 @@ impl Request {
                 )
             }
             Self::Use(Using { thing }) => {
-                let used = living.use_thing(files, her, &thing, now)?;
+                let used = living.use_thing(files, &thing, now)?;
 
                 (
                     json!({"used": with_note(&used.thing)}),
@@ -414,6 +414,8 @@ fn evidence(kind: EvidenceKind, summary: String, passed_over: &[String]) -> Evid
 fn refused(refusal: &WorldError) -> ToolCallOutcome {
     let reason = match refusal {
         WorldError::Name => "invalid_name",
+        WorldError::Doing => "invalid_doing",
+        WorldError::Times(_) => "invalid_times",
         WorldError::NoRoomForPlace | WorldError::NoRoomForThing { .. } => "no_room",
         WorldError::NotHere { .. } => "thing_not_found",
         WorldError::Store(error) => return unavailable(error),

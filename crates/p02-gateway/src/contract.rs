@@ -1230,8 +1230,8 @@ fn phone() -> (PhoneApp, Screen) {
 /// reading English: a thing from each hand, the person's with their note,
 /// each in her words with what they wrote, and seen by her, the others with
 /// the person's words for their names, but one that is the same in both;
-/// where she is, a line of the journal about a thing and one about a place
-/// alone, and a kind; and the thing the person left.
+/// where she is, a line of the journal about a thing and one that says what
+/// she started, and a kind; and the thing the person left.
 fn world() -> (WorldView, WorldThing) {
     let id = |text: &str| Identifier::new(text).unwrap();
     let at = Timestamp::new("2026-11-26T09:00:00.000Z").unwrap();
@@ -1303,13 +1303,15 @@ fn world() -> (WorldView, WorldThing) {
                     what: WorldDeed::Left,
                     place: named("flat", &flat),
                     thing: Some(named(&honey.id, &honey.name)),
+                    doing: None,
                 },
                 WorldEntry {
                     when: at.clone(),
                     who: WorldHand::Character { id: id("mira") },
-                    what: WorldDeed::Went,
+                    what: WorldDeed::Started,
                     place: named("flat", &flat),
                     thing: None,
+                    doing: Some(words("お茶を淹れる", None, None)),
                 },
             ],
             kinds: vec![WorldKind {

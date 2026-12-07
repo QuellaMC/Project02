@@ -231,7 +231,7 @@ it("world.go: she goes to a place of her world's by its name in any case, and to
   ]);
 });
 
-it('world.make-and-use: she makes a thing of a kind where she is, which stays there, and uses it by its name in any case; what is not there she cannot use, and she reads a sentence saying what is', async () => {
+it('world.make-and-use: she makes a thing of a kind where she is, which stays there, and uses it by its name in any case, food she made being gone once she has; what is not there she cannot use, and she reads a sentence saying what is', async () => {
   const model = await startModelServer();
   const home = yardHome(model);
   const say = await converse(wireOf(await startDaemon(home)), 'juno');
@@ -269,7 +269,7 @@ it('world.make-and-use: she makes a thing of a kind where she is, which stays th
       pluginId: 'world',
       toolName: 'world.use',
       reason: 'thing_not_found',
-      message: 'There is no "Spoon" here. Here: Kettle; Pancakes.',
+      message: 'There is no "Spoon" here. Here: Kettle.',
     },
   ]);
   expect(worldFile(home, 'the-yard', 'places/kitchen.json')).toEqual({
@@ -279,22 +279,15 @@ it('world.make-and-use: she makes a thing of a kind where she is, which stays th
         name: 'Kettle',
         icon: 'grid',
         tint: 'gray',
+        kind: 'other',
         from: 'world',
-        came: expect.any(String) as string,
-      },
-      {
-        id: expect.any(String) as string,
-        name: 'Pancakes',
-        icon: 'fork',
-        tint: 'orange',
-        from: {character: 'juno'},
         came: expect.any(String) as string,
       },
     ],
   });
   expect(journal(home, 'the-yard')).toMatchObject([
     {what: 'made', place: {id: 'kitchen'}, thing: {name: 'Pancakes'}},
-    {what: 'used', place: {id: 'kitchen'}, thing: {name: 'Pancakes'}},
+    {what: 'finished', place: {id: 'kitchen'}, thing: {name: 'Pancakes'}},
   ]);
 });
 

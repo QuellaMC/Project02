@@ -5,6 +5,8 @@ use p02_core::SpeakerName;
 use p02_shared::Identifier;
 use serde_json::{Map, Value};
 
+use crate::kind::Kind;
+
 /// The most places a world a package brings has, and the most things each
 /// of its places holds.
 const MOST_PLACES: usize = 32;
@@ -31,13 +33,15 @@ pub(crate) struct PlaceDefinition {
     pub(crate) things: Vec<ThingDefinition>,
 }
 
-/// A thing in a place of a world a package brings: its name, and the icon
-/// and the tint it is drawn with when the package names them.
+/// A thing in a place of a world a package brings: its name, the icon and
+/// the tint it is drawn with when the package names them, and its kind when
+/// the package names one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ThingDefinition {
     pub(crate) name: SpeakerName,
     pub(crate) icon: Option<String>,
     pub(crate) tint: Option<String>,
+    pub(crate) kind: Option<Kind>,
 }
 
 /// The first rule a package's world breaks, in the order they are checked,
@@ -83,6 +87,8 @@ pub enum WorldDefinitionError {
         thing: usize,
         key: &'static str,
     },
+    #[error("world.places[{place}].things[{thing}].kind must be the name of a kind of thing")]
+    InvalidThingKind { place: usize, thing: usize },
 }
 
 impl WorldDefinitionError {
@@ -128,6 +134,9 @@ impl WorldDefinitionError {
             }
             Self::InvalidThingLook { .. } => {
                 "This file gives a thing in the character's world a blank icon or tint."
+            }
+            Self::InvalidThingKind { .. } => {
+                "This file gives a thing in the character's world a kind the app does not know."
             }
         }
     }
@@ -224,11 +233,21 @@ impl ThingDefinition {
                 key,
             })
         };
+        let (icon, tint) = (looked("icon")?, looked("tint")?);
+        let kind = entry
+            .get("kind")
+            .map(|kind| {
+                kind.as_str()
+                    .and_then(Kind::named)
+                    .ok_or(WorldDefinitionError::InvalidThingKind { place, thing })
+            })
+            .transpose()?;
 
         Ok(Self {
             name,
-            icon: looked("icon")?,
-            tint: looked("tint")?,
+            icon,
+            tint,
+            kind,
         })
     }
 }
@@ -250,7 +269,10 @@ fn one_line(value: Option<&Value>) -> Option<SpeakerName> {
 /// The icon or the tint `key` names in `object`: none when it names none,
 /// else a name that is not blank, judged no further, or the refusal naming
 /// `key`.
-fn look(object: &Map<String, Value>, key: &'static str) -> Result<Option<String>, &'static str> {
+pub(crate) fn look(
+    object: &Map<String, Value>,
+    key: &'static str,
+) -> Result<Option<String>, &'static str> {
     object
         .get(key)
         .map(|value| {
@@ -275,7 +297,7 @@ mod tests {
             "name": "The Port",
             "places": [
                 {"id": "flat", "name": "The Flat", "icon": "bed", "tint": "indigo", "things": [
-                    {"name": "Teapot", "icon": "cup", "tint": "brown"},
+                    {"name": "Teapot", "icon": "cup", "tint": "brown", "kind": "drink"},
                     {"name": "Bike"},
                 ]},
                 {"id": "studio", "name": "The Studio"},
@@ -319,10 +341,14 @@ mod tests {
                 .map(|thing| (
                     thing.name.as_str(),
                     thing.icon.as_deref(),
-                    thing.tint.as_deref()
+                    thing.tint.as_deref(),
+                    thing.kind.map(Kind::name)
                 ))
                 .collect::<Vec<_>>(),
-            [("Teapot", Some("cup"), Some("brown")), ("Bike", None, None)]
+            [
+                ("Teapot", Some("cup"), Some("brown"), Some("drink")),
+                ("Bike", None, None, None)
+            ]
         );
         assert_eq!(
             (
@@ -388,6 +414,10 @@ mod tests {
             (
                 with("/places/0/things/0/tint", json!("")),
                 "world.places[0].things[0].tint must be a name that is not blank",
+            ),
+            (
+                with("/places/0/things/0/kind", json!("vase")),
+                "world.places[0].things[0].kind must be the name of a kind of thing",
             ),
         ];
 

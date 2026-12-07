@@ -1253,15 +1253,18 @@ export type WorldCharacter = { id: Identifier, displayName: SpeakerName, place: 
 
 /**
  * What a line of the journal says happened: she went somewhere, made a
- * thing or used one, or the person left a thing or removed one.
+ * thing, used one or finished it, using the last of it, started doing
+ * something, went to sleep, fell asleep or woke up; or the person left a
+ * thing or removed one.
  */
-export type WorldDeed = "went" | "made" | "used" | "left" | "removed";
+export type WorldDeed = "went" | "made" | "used" | "left" | "removed" | "started" | "went_to_sleep" | "fell_asleep" | "woke_up" | "finished";
 
 /**
  * A line of a world's journal: when, whose deed it was, what happened,
- * and the place and the thing it was about.
+ * the place and the thing it was about, and, on a line that says she
+ * started doing something, what she started, in her words.
  */
-export type WorldEntry = { when: Timestamp, who: WorldHand, what: WorldDeed, place: WorldNamed, thing?: WorldNamed, };
+export type WorldEntry = { when: Timestamp, who: WorldHand, what: WorldDeed, place: WorldNamed, thing?: WorldNamed, doing?: WorldWords, };
 
 /**
  * A hand that changes a world: the world itself, the person, or a

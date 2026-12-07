@@ -92,11 +92,11 @@ export type Who =
   | {readonly kind: 'person' | 'world'; readonly name: string}
   | {readonly kind: 'character'; readonly id: string; readonly name: string};
 
-/** A line of the journal as the window says it: who, what happened, the name it was written with as the window draws it, and when. */
+/** A line of the journal as the window says it: who, what happened, the name it was written with as the window draws it, none for a line of her sleep, and when. */
 export type Line = {
   readonly who: Who;
   readonly what: string;
-  readonly name: Drawn;
+  readonly name?: Drawn;
   readonly when: string;
 };
 
@@ -155,6 +155,11 @@ const deeds: Readonly<Record<WorldDeed, string>> = {
   used: 'Used',
   left: 'Left',
   removed: 'Removed',
+  started: 'Started',
+  went_to_sleep: 'Went to sleep',
+  fell_asleep: 'Fell asleep',
+  woke_up: 'Woke up',
+  finished: 'Finished',
 };
 
 export function initialWorldState(characterId: string): WorldState {
@@ -573,17 +578,34 @@ function lineOf(
   when: string,
   language: string | undefined,
 ): Line {
+  const named = namedBy(entry);
+
   return {
     who: whoOf(world, entry.who),
     what: deeds[entry.what],
-    name: drawnWords(
-      entry.what === 'went'
-        ? entry.place.name
-        : (entry.thing?.name ?? entry.place.name),
-      language,
-    ),
+    ...(named === undefined ? {} : {name: drawnWords(named, language)}),
     when,
   };
+}
+
+/** The words a line of the journal names: the place she went to, what she started, nothing of her sleep, else the thing, or the place when it names none. */
+function namedBy(entry: WorldEntry): WorldWords | undefined {
+  switch (entry.what) {
+    case 'went':
+      return entry.place.name;
+    case 'started':
+      return entry.doing;
+    case 'went_to_sleep':
+    case 'fell_asleep':
+    case 'woke_up':
+      return undefined;
+    case 'made':
+    case 'used':
+    case 'finished':
+    case 'left':
+    case 'removed':
+      return entry.thing?.name ?? entry.place.name;
+  }
 }
 
 function whoOf(world: HerWorld, hand: WorldHand): Who {

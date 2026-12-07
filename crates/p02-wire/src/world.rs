@@ -127,7 +127,8 @@ pub struct WorldCharacter {
 }
 
 /// A line of a world's journal: when, whose deed it was, what happened,
-/// and the place and the thing it was about.
+/// the place and the thing it was about, and, on a line that says she
+/// started doing something, what she started, in her words.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
@@ -138,10 +139,14 @@ pub struct WorldEntry {
     pub place: WorldNamed,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thing: Option<WorldNamed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<WorldWords>,
 }
 
 /// What a line of the journal says happened: she went somewhere, made a
-/// thing or used one, or the person left a thing or removed one.
+/// thing, used one or finished it, using the last of it, started doing
+/// something, went to sleep, fell asleep or woke up; or the person left a
+/// thing or removed one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum WorldDeed {
@@ -150,6 +155,11 @@ pub enum WorldDeed {
     Used,
     Left,
     Removed,
+    Started,
+    WentToSleep,
+    FellAsleep,
+    WokeUp,
+    Finished,
 }
 
 /// A place or a thing as a line of the journal names it: by its id, and by

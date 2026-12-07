@@ -19,7 +19,7 @@ pub use id::{
 pub use message::{
     AppNames, BlankTextError, CharacterProfile, ClientStamp, LanguageTag, MESSAGES,
     ParseClientStampError, ParseLanguageTagError, ParseSpeakerNameError, ParseVisibleTextError,
-    SpeakerName, UserLine, VisibleMessage, VisibleMessageRole, VisibleText, app_of,
+    SpeakerName, UserLine, VisibleMessage, VisibleMessageRole, VisibleText, app_of, is_one_line,
 };
 pub use selection::{SelectCharacterError, select_character};
 pub use session::{AppendMessageError, Session};

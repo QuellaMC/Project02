@@ -332,7 +332,7 @@ impl HerWorld {
     fn view(&self) -> Result<View, Unreached> {
         self.with(|living, files, now| {
             living
-                .view(files, &self.id, self.theirs.as_ref(), now)
+                .view(files, self.theirs.as_ref(), now)
                 .map_err(|error| Unreached::Failed(unreached(&error)))
         })
     }
@@ -343,7 +343,7 @@ impl HerWorld {
         self.with(|living, files, now| {
             living
                 .keep_translations(files, translations, self.theirs.as_ref())
-                .and_then(|()| living.view(files, &self.id, self.theirs.as_ref(), now))
+                .and_then(|()| living.view(files, self.theirs.as_ref(), now))
                 .map_err(|error| Unreached::Failed(unreached(&error)))
         })
     }
@@ -357,8 +357,8 @@ impl HerWorld {
         let failed = |error: &dyn std::error::Error| Unreached::Failed(unreached(error));
         let now = Timestamp::now();
         let mut files = lease(self.files.as_ref()).map_err(|error| failed(&error))?;
-        let mut living =
-            LivingWorld::read(files.as_mut(), &self.world, &now).map_err(|error| failed(&error))?;
+        let mut living = LivingWorld::read(files.as_mut(), &self.world, &self.id, None, &now)
+            .map_err(|error| failed(&error))?;
 
         work(&mut living, files.as_mut(), &now)
     }
@@ -405,7 +405,7 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
         characters: view
             .characters
             .into_iter()
-            .filter_map(|(id, whereabouts)| {
+            .filter_map(|(id, resident)| {
                 let definition = discovery
                     .characters
                     .iter()
@@ -414,8 +414,8 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
                 Some(WorldCharacter {
                     display_name: definition.profile.display_name.clone(),
                     id,
-                    place: whereabouts.place,
-                    since: whereabouts.since,
+                    place: resident.place,
+                    since: resident.since,
                 })
             })
             .collect(),
@@ -511,7 +511,7 @@ fn hand(hand: &Hand) -> WorldHand {
 /// with, each with the person's form it kept of that name, their words for
 /// it only while `translated`; or, where it kept none, the person's form of
 /// the place or the thing of its id among `places` while it goes by that
-/// name.
+/// name; and what she started, in her words, on a line that says she did.
 fn entry(entry: Entry, places: &[WorldPlace], translated: bool) -> WorldEntry {
     let place = places
         .iter()
@@ -534,11 +534,17 @@ fn entry(entry: Entry, places: &[WorldPlace], translated: bool) -> WorldEntry {
             Deed::Used => WorldDeed::Used,
             Deed::Left => WorldDeed::Left,
             Deed::Removed => WorldDeed::Removed,
+            Deed::Started => WorldDeed::Started,
+            Deed::WentToSleep => WorldDeed::WentToSleep,
+            Deed::FellAsleep => WorldDeed::FellAsleep,
+            Deed::WokeUp => WorldDeed::WokeUp,
+            Deed::Finished => WorldDeed::Finished,
         },
         place: named(entry.place, place, translated),
         thing: entry
             .thing
             .map(|named_thing| named(named_thing, thing, translated)),
+        doing: entry.doing.map(|doing| words(&doing, None, None)),
     }
 }
 
