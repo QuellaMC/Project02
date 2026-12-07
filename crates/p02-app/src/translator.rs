@@ -155,11 +155,12 @@ impl Between {
         ))
     }
 
-    /// What the person is told of names in her world that could not be put
-    /// into their language, for `reason`.
+    /// What the person is told of words in her world, its names or what
+    /// she says she is doing, that could not be put into their language,
+    /// for `reason`.
     pub(crate) fn world_untranslated(&self, reason: &str) -> String {
         sentence(&format!(
-            "Names in {}'s world were not translated: {reason}",
+            "Words in {}'s world were not translated: {reason}",
             self.her
         ))
     }
@@ -260,9 +261,9 @@ impl Between {
         let paragraphs: Vec<String> = [
             format!(
                 "You translate words of the world {her} lives in: names of places and of the \
-                 things in them, and notes left with things. {person} and {her} write in \
-                 different languages, and each reads the other's words through you. Neither of \
-                 them sees you."
+                 things in them, notes left with things, and what {her} says she is doing. \
+                 {person} and {her} write in different languages, and each reads the other's \
+                 words through you. Neither of them sees you."
             ),
             into.to_owned(),
             "Translate each of them whole and nothing else: add nothing, leave nothing out, \

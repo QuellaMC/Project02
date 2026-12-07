@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 
 use crate::kind::Kind;
 use crate::living::{Deed, NeedsError};
-use crate::need::{FULL, Growth, HOURS, Need, NeedsDefinition, ORDINARY, RATIOS, Step};
+use crate::need::{FULL, Growth, HOURS, Need, NeedsDefinition, ORDINARY, RATIOS, Speed, Step};
 
 /// An hour in milliseconds, times the hundredths a ratio is kept in: a
 /// strength moves by its pace times the milliseconds gone by, over this.
@@ -68,9 +68,9 @@ pub struct NeedsNow {
 
 /// A need of hers as it stands at an instant: its id; its name, how it
 /// grows, and the icon and the tint it is drawn with, as the person reads
-/// it; its strength, from 0 to 100000, and the step that is; how quickly it
-/// grows for her, in hundredths, 100 being ordinary; and the sentence said
-/// to her of it at that step, none while it is quiet.
+/// it; its strength, from 0 to 100000, and the step that is; the speed it
+/// grows at for her; and the sentence said to her of it at that step, none
+/// while it is quiet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NeedNow {
     pub id: String,
@@ -80,7 +80,7 @@ pub struct NeedNow {
     pub tint: String,
     pub strength: u32,
     pub step: Step,
-    pub ratio: u32,
+    pub speed: Speed,
     pub feels: Option<String>,
 }
 
@@ -371,7 +371,7 @@ impl Resident {
                         tint: described.tint.to_owned(),
                         strength,
                         step,
-                        ratio: level.ratio,
+                        speed: Speed::of(level.ratio),
                         feels: step
                             .sentence()
                             .map(|sentence| described.feels[sentence].to_owned()),
@@ -397,12 +397,12 @@ impl Resident {
         Ok(true)
     }
 
-    /// The person sets how quickly the need of id `need` grows for her,
-    /// `ratio` in hundredths, at `at`, every strength brought to it first.
-    pub(crate) fn set_ratio(
+    /// The person sets the speed the need of id `need` grows at for her, the
+    /// speed of id `speed`, at `at`, every strength brought to it first.
+    pub(crate) fn set_speed(
         &mut self,
         need: &str,
-        ratio: u32,
+        speed: &str,
         at: &Timestamp,
     ) -> Result<(), NeedsError> {
         let asleep = self.is_asleep();
@@ -414,13 +414,12 @@ impl Resident {
             .ok_or_else(|| NeedsError::NoNeed {
                 need: need.to_owned(),
             })?;
-
-        if !RATIOS.contains(&ratio) {
-            return Err(NeedsError::Ratio);
-        }
+        let speed = Speed::named(speed).ok_or_else(|| NeedsError::NoSpeed {
+            speed: speed.to_owned(),
+        })?;
 
         needs.brought_to(asleep, at);
-        needs.levels[level].ratio = ratio;
+        needs.levels[level].ratio = speed.ratio();
         Ok(())
     }
 }
@@ -764,7 +763,7 @@ mod tests {
                         tint: "orange".to_owned(),
                         strength: 58_500,
                         step: Step::ALittle,
-                        ratio: 150,
+                        speed: Speed::Quickly,
                         feels: Some("You are a little hungry.".to_owned()),
                     },
                     NeedNow {
@@ -775,7 +774,7 @@ mod tests {
                         tint: "indigo".to_owned(),
                         strength: 15_900,
                         step: Step::Quiet,
-                        ratio: 100,
+                        speed: Speed::Normally,
                         feels: None,
                     },
                     NeedNow {
@@ -786,7 +785,7 @@ mod tests {
                         tint: "teal".to_owned(),
                         strength: 45_000,
                         step: Step::ALittle,
-                        ratio: 100,
+                        speed: Speed::Normally,
                         feels: Some("You are a little bored.".to_owned()),
                     },
                     NeedNow {
@@ -797,7 +796,7 @@ mod tests {
                         tint: "blue".to_owned(),
                         strength: 12_000,
                         step: Step::Quiet,
-                        ratio: 100,
+                        speed: Speed::Normally,
                         feels: None,
                     },
                     NeedNow {
@@ -808,7 +807,7 @@ mod tests {
                         tint: "gray".to_owned(),
                         strength: 49_998,
                         step: Step::ALittle,
-                        ratio: 200,
+                        speed: Speed::VeryQuickly,
                         feels: Some("You would like something sweet.".to_owned()),
                     },
                 ],

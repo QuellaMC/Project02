@@ -1,18 +1,22 @@
 //! The world a character lives in as the daemon reads it, from the home's
 //! files of it whether she runs or not: everything a person sees of it;
-//! whether she is asleep there, which her heartbeat asks; and the person's
-//! hand in it, a thing left in a place with a note, and a thing removed,
-//! whoever it is from. Each is their own act, which asks nobody, made under
-//! a lease of the world's files, and each that changed the world says so on
-//! the stream. Nothing tells her: she finds what was left when she is next
-//! told what is around her there.
+//! whether she is asleep there, which her heartbeat asks; her needs, as her
+//! page reads them; and the person's hand in it, a thing left in a place
+//! with a note, a thing removed, whoever it is from, her needs switched off
+//! or on, and the speed one of them grows at. Each is their own act, which
+//! asks nobody, made under a lease of the world's files, and each that
+//! changed the world says so on the stream, as does any look of the
+//! daemon's that finds something happened there by itself. Nothing tells
+//! her: she finds what was left when she is next told what is around her
+//! there, and feels her needs as they are.
 //!
 //! While her translator stands between her and the person, by the rule
 //! that says so for their messages, her world is in her language and the
 //! person reads it in theirs: what they leave is put into hers before it is
-//! left, and a read gives each name they did not write with their words for
-//! it, made in one request when first needed and kept with her world. No
-//! model is asked while the world's files are leased.
+//! left, and a read gives each name they did not write, and what she says
+//! she is doing, with their words for it, made in one request when first
+//! needed and kept with her world. No model is asked while the world's
+//! files are leased.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -23,17 +27,18 @@ use p02_contracts::{FileStoreBackend, LeasedFiles, RoleModelAdapter};
 use p02_core::{LanguageTag, Timestamp};
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
 use p02_wire::{
-    Event, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, RemoveThingOutcome,
-    RemoveThingRefusal, WorldCharacter, WorldDeed, WorldEntry, WorldHand, WorldKind, WorldNamed,
-    WorldOutcome, WorldPlace, WorldRefusal, WorldThing, WorldView, WorldWords,
+    Event, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, Need, NeedSpeed, NeedStep,
+    NeedsOutcome, NeedsRefusal, NeedsView, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter,
+    WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
+    WorldPlace, WorldRefusal, WorldThing, WorldView, WorldWords,
 };
 use p02_world::{
-    Deed, Entry, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, NeedsDefinition, RemoveError,
-    Thing, View, WORLD_PLUGIN, WorldDefinition,
+    Deed, Entry, FULL, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, NeedsDefinition,
+    NeedsError, NeedsNow, RemoveError, Speed, Step, Thing, View, WORLD_PLUGIN, WorldDefinition,
 };
 
 use crate::character::{plan_sign_in, translator};
-use crate::daemon::{Daemon, World, blocking};
+use crate::daemon::{Daemon, Events, World, blocking};
 use crate::history;
 use crate::outcome::Changed;
 use crate::phone::lease;
@@ -52,8 +57,9 @@ enum Unreached {
 /// runs or not: her id, the world her package brings, what her package says
 /// of her needs, none when it says she has none, the world's files in the
 /// home, which her calls to its tools lease too, the language the person
-/// chose to read, none for Automatic, and her translator, while one stands
-/// between her and the person.
+/// chose to read, none for Automatic, her translator, while one stands
+/// between her and the person, and the stream, which hears whatever changed
+/// her world.
 struct HerWorld {
     id: Identifier,
     world: WorldDefinition,
@@ -61,6 +67,7 @@ struct HerWorld {
     files: Arc<dyn FileStoreBackend>,
     theirs: Option<LanguageTag>,
     translator: Option<WorldTranslator>,
+    events: Arc<Events>,
 }
 
 /// Her translator as her world has it: who it is between, and her
@@ -70,12 +77,24 @@ struct WorldTranslator {
     host: HostSettings,
 }
 
+/// What came of the person's look at her needs, or of their change to them,
+/// before it is shown: her world as it then stands, her needs among it, and
+/// whether the change changed them; or why not.
+enum NeedsLook {
+    Seen {
+        view: View,
+        needs: NeedsNow,
+        changed: bool,
+    },
+    Refused(NeedsOutcome),
+}
+
 impl Daemon {
     /// The world `character` lives in as it stands, read from the home's
     /// files of it on the blocking pool under their lease, she at its first
     /// place while she has none there yet; while her translator stands
-    /// between her and the person, with their words for its names, those
-    /// missing made first.
+    /// between her and the person, with their words for what is in it,
+    /// those missing made first.
     pub async fn world_of(&self, character: &str) -> WorldOutcome {
         let (her, discovery) = match self.her_world(character).await {
             Ok(found) => found,
@@ -86,12 +105,7 @@ impl Daemon {
             Ok(view) => view,
             Err(unreached) => return WorldOutcome::from(unreached),
         };
-        let view = match &her.translator {
-            Some(translator) if !view.untranslated().is_empty() => {
-                self.translated(&her, translator, view).await
-            }
-            _ => view,
-        };
+        let view = self.translated(&her, view).await;
 
         WorldOutcome::Ok(shown(&her, view, &discovery))
     }
@@ -104,9 +118,9 @@ impl Daemon {
             Ok((her, _)) => her,
             Err(unreached) => return LeaveThingOutcome::from(unreached),
         };
-        let leaving = match Leaving::new(&thing.name, &thing.kind, thing.note.as_deref()) {
+        let leaving = match leaving(&thing) {
             Ok(leaving) => leaving,
-            Err(refusal) => return not_left(&refusal),
+            Err(refused) => return refused,
         };
         let leaving = match &her.translator {
             Some(translator) => match self.in_her_language(translator, leaving).await {
@@ -117,7 +131,7 @@ impl Daemon {
         };
         let place = thing.place;
 
-        self.change_world(her, move |her| {
+        her.change(move |her| {
             her.with(
                 |living, files, now| match living.leave(files, &place, leaving, now) {
                     Ok(left) => Ok(LeaveThingOutcome::Ok {
@@ -140,7 +154,7 @@ impl Daemon {
         };
         let thing = thing.to_owned();
 
-        self.change_world(her, move |her| {
+        her.change(move |her| {
             her.with(
                 |living, files, now| match living.remove(files, &thing, now) {
                     Ok(()) => Ok(RemoveThingOutcome::Ok),
@@ -151,6 +165,31 @@ impl Daemon {
                     }),
                 },
             )
+        })
+        .await
+    }
+
+    /// The needs of `character` as they stand now.
+    pub async fn needs_of(&self, character: &str) -> NeedsOutcome {
+        self.her_needs(character, |_, _, _| Ok(false)).await
+    }
+
+    /// Switches the needs of `character` off, where they stand still, or
+    /// on, where they go on from there.
+    pub async fn switch_needs(&self, character: &str, on: bool) -> NeedsOutcome {
+        self.her_needs(character, move |living, files, now| {
+            living.switch_needs(files, on, now).map(|()| true)
+        })
+        .await
+    }
+
+    /// Sets the speed her need of id `need` grows at, `character` being
+    /// her, to the speed of id `speed`.
+    pub async fn set_need_speed(&self, character: &str, need: &str, speed: &str) -> NeedsOutcome {
+        let (need, speed) = (need.to_owned(), speed.to_owned());
+
+        self.her_needs(character, move |living, files, now| {
+            living.set_speed(files, &need, &speed, now).map(|()| true)
         })
         .await
     }
@@ -170,28 +209,57 @@ impl Daemon {
         .await
     }
 
-    /// What `work` makes of `her` world on the blocking pool; when it
-    /// changed the world, the stream says so, in the same piece of work,
-    /// which a caller that stops waiting does not cut in two.
-    async fn change_world<T: Changed + From<Unreached> + Send + 'static>(
+    /// The needs of `character` as they stand once `change`, the person's,
+    /// is made to them, which says whether it changed them; read as her
+    /// world is, with the person's words for what in it has none yet made
+    /// first.
+    async fn her_needs(
         &self,
-        her: Arc<HerWorld>,
-        work: impl FnOnce(&HerWorld) -> Result<T, Unreached> + Send + 'static,
-    ) -> T {
-        let world = Arc::clone(self.world());
+        character: &str,
+        change: impl FnOnce(
+            &mut LivingWorld,
+            &mut dyn LeasedFiles,
+            &Timestamp,
+        ) -> Result<bool, NeedsError>
+        + Send
+        + 'static,
+    ) -> NeedsOutcome {
+        let (her, discovery) = match self.her_world(character).await {
+            Ok(found) => found,
+            Err(unreached) => return NeedsOutcome::from(unreached),
+        };
+        let looked = Arc::clone(&her)
+            .change(move |her| {
+                her.with(|living, files, now| {
+                    let made = change(living, files, now).and_then(|changed| {
+                        Ok((
+                            living.needs(files, now)?.ok_or(NeedsError::NoNeeds)?,
+                            changed,
+                        ))
+                    });
 
-        blocking(move || {
-            let outcome = work(&her).unwrap_or_else(T::from);
+                    match made {
+                        Ok((needs, changed)) => Ok(NeedsLook::Seen {
+                            view: living
+                                .view(files, her.theirs.as_ref(), now)
+                                .map_err(|error| Unreached::Failed(unreached(&error)))?,
+                            needs,
+                            changed,
+                        }),
+                        Err(refusal) => Ok(NeedsLook::Refused(not_set(&refusal))),
+                    }
+                })
+            })
+            .await;
 
-            if outcome.changed() {
-                world.events.emit(Event::WorldChanged {
-                    world: her.world.id().clone(),
-                });
+        match looked {
+            NeedsLook::Seen { view, needs, .. } => {
+                let view = self.translated(&her, view).await;
+
+                NeedsOutcome::Ok(Box::new(needs_shown(&her, view, &needs, &discovery)))
             }
-
-            outcome
-        })
-        .await
+            NeedsLook::Refused(refused) => refused,
+        }
     }
 
     /// `leaving` in her language, put into it by `translator` in one
@@ -212,21 +280,21 @@ impl Daemon {
             .map_err(|broken| broken.to_string())
     }
 
-    /// `view` with the person's words for its names that have none yet,
-    /// made by `translator` in one request with no lease held and kept with
-    /// `her` world, which is then read again; `view` as it is when they
-    /// cannot be, which her maintenance note says, the next read trying
-    /// again.
-    async fn translated(
-        &self,
-        her: &Arc<HerWorld>,
-        translator: &WorldTranslator,
-        view: View,
-    ) -> View {
-        let names: Vec<String> = view.untranslated().into_iter().map(str::to_owned).collect();
-        let made = match self.words_for_person(her, translator, &names).await {
-            Ok(words) => {
-                let translations: BTreeMap<String, String> = names.into_iter().zip(words).collect();
+    /// `view` with the person's words for what in it has none yet, while
+    /// her translator stands between them: made by it in one request with
+    /// no lease held and kept with `her` world, which is then read again;
+    /// `view` as it is when they cannot be, which her maintenance note says,
+    /// the next read trying again.
+    async fn translated(&self, her: &Arc<HerWorld>, view: View) -> View {
+        let untranslated: Vec<String> =
+            view.untranslated().into_iter().map(str::to_owned).collect();
+        let Some(translator) = her.translator.as_ref().filter(|_| !untranslated.is_empty()) else {
+            return view;
+        };
+        let made = match self.words_for_person(her, translator, &untranslated).await {
+            Ok(theirs) => {
+                let translations: BTreeMap<String, String> =
+                    untranslated.into_iter().zip(theirs).collect();
                 let kept = Arc::clone(her);
 
                 blocking(move || kept.keep(&translations))
@@ -242,7 +310,7 @@ impl Daemon {
         })
     }
 
-    /// `names` of `her` world put into the person's language by
+    /// `words` of `her` world put into the person's language by
     /// `translator`, which reads their newest message as they wrote it
     /// while they read the language it shows; or why they could not be, in
     /// a sentence.
@@ -250,7 +318,7 @@ impl Daemon {
         &self,
         her: &HerWorld,
         translator: &WorldTranslator,
-        names: &[String],
+        words: &[String],
     ) -> Result<Vec<String>, String> {
         let model = translator.model(self)?;
         let newest = if her.theirs.is_none() {
@@ -260,19 +328,19 @@ impl Daemon {
         } else {
             None
         };
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
 
         translator
             .between
-            .words_for_person(model.as_ref(), &names, newest.as_ref())
+            .words_for_person(model.as_ref(), &words, newest.as_ref())
             .await
     }
 }
 
 /// Whether `character` is asleep in the world she lives in, as it says
 /// brought up to now, so one who fell asleep by herself, or woke, is as she
-/// is; no while she has none, or it cannot be read. Read on the calling
-/// thread, which waits on the disk.
+/// is, and the stream says so; no while she has none, or it cannot be read.
+/// Read on the calling thread, which waits on the disk.
 pub(crate) fn asleep(world: &World, character: &Identifier) -> bool {
     HerWorld::of(world, &discover(world.home.root()), character.as_str())
         .and_then(|her| her.with(|living, _, _| Ok(living.is_asleep())))
@@ -338,6 +406,7 @@ impl HerWorld {
                     host: host.clone(),
                 })
             }),
+            events: Arc::clone(&world.events),
         })
     }
 
@@ -351,8 +420,8 @@ impl HerWorld {
         })
     }
 
-    /// Keeps `translations`, the person's words for names of her world, by
-    /// the name each is for, and reads her world again.
+    /// Keeps `translations`, the person's words for what is in her world,
+    /// by the words each is for, and reads her world again.
     fn keep(&self, translations: &BTreeMap<String, String>) -> Result<View, Unreached> {
         self.with(|living, files, now| {
             living
@@ -363,7 +432,9 @@ impl HerWorld {
     }
 
     /// What `work` makes of her world now, read as its files keep it under
-    /// their lease, on the calling thread, which waits on the disk.
+    /// their lease, on the calling thread, which waits on the disk. A look
+    /// that found something happened there by itself says so on the stream
+    /// once the lease is let go, whatever `work` came to.
     fn with<T>(
         &self,
         work: impl FnOnce(&mut LivingWorld, &mut dyn LeasedFiles, &Timestamp) -> Result<T, Unreached>,
@@ -379,19 +450,66 @@ impl HerWorld {
             &now,
         )
         .map_err(|error| failed(&error))?;
+        let done = work(&mut living, files.as_mut(), &now);
 
-        work(&mut living, files.as_mut(), &now)
+        drop(files);
+
+        if living.happened_by_itself() {
+            self.changed();
+        }
+
+        done
+    }
+
+    /// What `work` makes of her world on the blocking pool; when it
+    /// changed the world, the stream says so, in the same piece of work,
+    /// which a caller that stops waiting does not cut in two.
+    async fn change<T: Changed + From<Unreached> + Send + 'static>(
+        self: Arc<Self>,
+        work: impl FnOnce(&Self) -> Result<T, Unreached> + Send + 'static,
+    ) -> T {
+        blocking(move || {
+            let outcome = work(&self).unwrap_or_else(T::from);
+
+            if outcome.changed() {
+                self.changed();
+            }
+
+            outcome
+        })
+        .await
+    }
+
+    /// The stream says her world changed, so that whatever shows it reads
+    /// it again.
+    fn changed(&self) {
+        self.events.emit(Event::WorldChanged {
+            world: self.world.id().clone(),
+        });
     }
 }
 
 /// `her` world as `view` holds it, for a person to see: each character
 /// there that `discovery` holds, by her display name, the kinds a thing can
-/// be left as, and each name and note with the person's form of it, their
-/// words for it only while her translator stands between them.
+/// be left as, and each name and note, and what she is doing or started,
+/// with the person's form of it, their words for it only while her
+/// translator stands between them.
 fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
     let translated = her.translator.is_some();
-    let places: Vec<WorldPlace> = view
-        .places
+    let View {
+        name,
+        translation,
+        places,
+        characters,
+        journal,
+        doing_translations,
+    } = view;
+    let doings = if translated {
+        doing_translations
+    } else {
+        BTreeMap::new()
+    };
+    let places: Vec<WorldPlace> = places
         .into_iter()
         .map(|(place, things)| WorldPlace {
             id: place.id().clone(),
@@ -408,22 +526,16 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
                 .collect(),
         })
         .collect();
-    let journal = view
-        .journal
+    let journal = journal
         .into_iter()
-        .map(|line| entry(line, &places, translated))
+        .map(|line| entry(line, &places, &doings, translated))
         .collect();
 
     WorldView {
         id: her.world.id().clone(),
-        name: words(
-            &view.name,
-            None,
-            view.translation.as_deref().filter(|_| translated),
-        ),
+        name: words(&name, None, translation.as_deref().filter(|_| translated)),
         places,
-        characters: view
-            .characters
+        characters: characters
             .into_iter()
             .filter_map(|(id, resident)| {
                 let definition = discovery
@@ -436,6 +548,14 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
                     id,
                     place: resident.place,
                     since: resident.since,
+                    doing: resident.doing.map(|doing| WorldDoing {
+                        what: done(&doing.what, &doings),
+                        since: doing.since,
+                    }),
+                    asleep_since: resident
+                        .sleep
+                        .filter(|sleep| sleep.asleep)
+                        .map(|sleep| sleep.since),
                 })
             })
             .collect(),
@@ -443,12 +563,82 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
         kinds: Kind::ALL
             .iter()
             .map(|kind| WorldKind {
-                id: Identifier::new(kind.name()).expect("a kind's name is an identifier"),
+                id: listed(kind.name()),
                 name: kind.display_name().to_owned(),
                 icon: kind.icon().to_owned(),
                 tint: kind.tint().to_owned(),
+                runs_out: kind.runs_out(),
             })
             .collect(),
+    }
+}
+
+/// Her `needs` as the person reads them, with her and the place she is in
+/// as `shown` shows `her` world as `view` holds it; each strength and step
+/// a whole number from 0 to 100.
+fn needs_shown(her: &HerWorld, view: View, needs: &NeedsNow, discovery: &Discovery) -> NeedsView {
+    let world = shown(her, view, discovery);
+    let herself = world
+        .characters
+        .into_iter()
+        .find(|character| character.id == her.id)
+        .expect("she lives in the world read for her, and discovery holds her");
+    let place = world
+        .places
+        .into_iter()
+        .find(|place| place.id == herself.place)
+        .expect("she is at one of her world's places");
+
+    NeedsView {
+        on: needs.on,
+        her: herself,
+        r#where: place.name,
+        needs: needs
+            .needs
+            .iter()
+            .map(|need| Need {
+                id: listed(&need.id),
+                name: need.name.clone(),
+                grows: need.grows.clone(),
+                icon: need.icon.clone(),
+                tint: need.tint.clone(),
+                strength: out_of_a_hundred(need.strength),
+                step: listed(need.step.id()),
+                speed: listed(need.speed.id()),
+            })
+            .collect(),
+        steps: Step::ALL
+            .iter()
+            .map(|step| NeedStep {
+                id: listed(step.id()),
+                name: step.display_name().to_owned(),
+                from: out_of_a_hundred(step.from()),
+            })
+            .collect(),
+        speeds: Speed::ALL
+            .iter()
+            .map(|speed| NeedSpeed {
+                id: listed(speed.id()),
+                name: speed.display_name().to_owned(),
+            })
+            .collect(),
+    }
+}
+
+/// What the person leaves as they wrote it, enough for the number of times
+/// they said; or, in the sentence they read, why it is not left.
+fn leaving(thing: &LeaveThingBody) -> Result<Leaving, LeaveThingOutcome> {
+    let leaving = Leaving::new(&thing.name, &thing.kind, thing.note.as_deref())
+        .map_err(|refusal| not_left(&refusal))?;
+
+    match thing.enough {
+        Some(times) => leaving
+            .enough_for(times)
+            .map_err(|refusal| LeaveThingOutcome::Refused {
+                reason: LeaveThingRefusal::InvalidEnough,
+                message: sentence(&refusal.to_string()),
+            }),
+        None => Ok(leaving),
     }
 }
 
@@ -485,6 +675,27 @@ fn not_translated(reason: &str) -> LeaveThingOutcome {
     }
 }
 
+/// Her needs as her world did not show them, or a change to them it did
+/// not make, in the sentence the person reads; her world's files failing
+/// is no refusal.
+fn not_set(refusal: &NeedsError) -> NeedsOutcome {
+    let reason = match refusal {
+        NeedsError::NoNeeds => NeedsRefusal::NoNeeds,
+        NeedsError::NoNeed { .. } => NeedsRefusal::UnknownNeed,
+        NeedsError::NoSpeed { .. } => NeedsRefusal::UnknownSpeed,
+        NeedsError::Store(error) => {
+            return NeedsOutcome::Failed {
+                message: unreached(error),
+            };
+        }
+    };
+
+    NeedsOutcome::Refused {
+        reason,
+        message: sentence(&refusal.to_string()),
+    }
+}
+
 /// `thing` as a person sees it: its name and its note with what they wrote
 /// of each, and the person's words for its name while `translated`.
 fn drawn(thing: &Thing, translated: bool) -> WorldThing {
@@ -497,6 +708,10 @@ fn drawn(thing: &Thing, translated: bool) -> WorldThing {
         ),
         icon: thing.icon().to_owned(),
         tint: thing.tint().to_owned(),
+        enough: thing.enough().map(|enough| WorldEnough {
+            left: enough.left,
+            of: enough.of,
+        }),
         from: hand(thing.from()),
         came: thing.came().clone(),
         note: thing
@@ -519,6 +734,12 @@ fn words(text: &str, written: Option<&str>, translation: Option<&str>) -> WorldW
     }
 }
 
+/// What she said she is doing, or started, as the person reads it: `what`,
+/// in her words, with their words for it among `theirs`.
+fn done(what: &str, theirs: &BTreeMap<String, String>) -> WorldWords {
+    words(what, None, theirs.get(what).map(String::as_str))
+}
+
 fn hand(hand: &Hand) -> WorldHand {
     match hand {
         Hand::World => WorldHand::World,
@@ -531,8 +752,14 @@ fn hand(hand: &Hand) -> WorldHand {
 /// with, each with the person's form it kept of that name, their words for
 /// it only while `translated`; or, where it kept none, the person's form of
 /// the place or the thing of its id among `places` while it goes by that
-/// name; and what she started, in her words, on a line that says she did.
-fn entry(entry: Entry, places: &[WorldPlace], translated: bool) -> WorldEntry {
+/// name; and what she started, in her words, with theirs for it among
+/// `doings`, on a line that says she did.
+fn entry(
+    entry: Entry,
+    places: &[WorldPlace],
+    doings: &BTreeMap<String, String>,
+    translated: bool,
+) -> WorldEntry {
     let place = places
         .iter()
         .find(|place| place.id.as_str() == entry.place.id)
@@ -564,7 +791,7 @@ fn entry(entry: Entry, places: &[WorldPlace], translated: bool) -> WorldEntry {
         thing: entry
             .thing
             .map(|named_thing| named(named_thing, thing, translated)),
-        doing: entry.doing.map(|doing| words(&doing, None, None)),
+        doing: entry.doing.map(|what| done(&what, doings)),
     }
 }
 
@@ -588,6 +815,18 @@ fn named(named: Named, now: Option<&WorldWords>, translated: bool) -> WorldNamed
     }
 }
 
+/// The id of a kind, a step, a speed or a need, as the wire gives it.
+fn listed(id: &str) -> Identifier {
+    Identifier::new(id).expect("the id of a kind, a step, a speed or a need is an identifier")
+}
+
+/// A strength her world keeps, from 0 to 100000, as the person reads it: a
+/// whole number from 0 to 100, rounded down, so that it reads as at least
+/// the number of a step just when it is at that step.
+fn out_of_a_hundred(strength: u32) -> u32 {
+    strength * 100 / FULL
+}
+
 /// Why her world could not be reached, in a sentence: `error` and its
 /// causes.
 fn unreached(error: &dyn std::error::Error) -> String {
@@ -606,6 +845,12 @@ impl Changed for LeaveThingOutcome {
 impl Changed for RemoveThingOutcome {
     fn changed(&self) -> bool {
         matches!(self, Self::Ok)
+    }
+}
+
+impl Changed for NeedsLook {
+    fn changed(&self) -> bool {
+        matches!(self, Self::Seen { changed: true, .. })
     }
 }
 
@@ -654,5 +899,29 @@ impl From<Unreached> for RemoveThingOutcome {
             },
             Unreached::Failed(message) => Self::Failed { message },
         }
+    }
+}
+
+/// A character with no world has no needs either: the sentence says she has
+/// no world.
+impl From<Unreached> for NeedsOutcome {
+    fn from(unreached: Unreached) -> Self {
+        match unreached {
+            Unreached::UnknownCharacter(message) => Self::Refused {
+                reason: NeedsRefusal::UnknownCharacter,
+                message,
+            },
+            Unreached::NoWorld(message) => Self::Refused {
+                reason: NeedsRefusal::NoNeeds,
+                message,
+            },
+            Unreached::Failed(message) => Self::Failed { message },
+        }
+    }
+}
+
+impl From<Unreached> for NeedsLook {
+    fn from(unreached: Unreached) -> Self {
+        Self::Refused(NeedsOutcome::from(unreached))
     }
 }

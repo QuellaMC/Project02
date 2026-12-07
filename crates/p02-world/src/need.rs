@@ -1,7 +1,8 @@
 //! The needs every character with needs has, one list, each with everything
-//! about it; how strong a need is, in steps, one list beside them; and what
-//! a character's package says of her needs, the value of her descriptor's
-//! `needs`: how quickly each grows for her, and the needs of her own.
+//! about it; how strong a need is, in steps, and how quickly it grows, in
+//! speeds, two lists beside them; and what a character's package says of
+//! her needs, the value of her descriptor's `needs`: how quickly each grows
+//! for her, and the needs of her own.
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -15,7 +16,7 @@ use crate::kind::{PLAIN_ICON, PLAIN_TINT};
 
 /// As strong as a need gets: a strength is a whole number from 0, nothing,
 /// to this.
-pub(crate) const FULL: u32 = 100_000;
+pub const FULL: u32 = 100_000;
 
 /// How quickly a need may grow for her, in hundredths: 100 is ordinary.
 pub(crate) const RATIOS: RangeInclusive<u32> = 25..=400;
@@ -144,7 +145,7 @@ pub enum Step {
 
 impl Step {
     /// Every step, from the weakest.
-    const ALL: [Self; 4] = [Self::Quiet, Self::ALittle, Self::Strong, Self::VeryStrong];
+    pub const ALL: [Self; 4] = [Self::Quiet, Self::ALittle, Self::Strong, Self::VeryStrong];
 
     /// The step a need of `strength` is at.
     pub(crate) fn of(strength: u32) -> Self {
@@ -155,12 +156,23 @@ impl Step {
     }
 
     /// The strength it is from.
-    const fn from(self) -> u32 {
+    #[must_use]
+    pub const fn from(self) -> u32 {
         match self {
             Self::Quiet => 0,
             Self::ALittle => 40_000,
             Self::Strong => 65_000,
             Self::VeryStrong => 85_000,
+        }
+    }
+
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Quiet => "quiet",
+            Self::ALittle => "a_little",
+            Self::Strong => "strong",
+            Self::VeryStrong => "very_strong",
         }
     }
 
@@ -183,6 +195,71 @@ impl Step {
             Self::ALittle => Some(0),
             Self::Strong => Some(1),
             Self::VeryStrong => Some(2),
+        }
+    }
+}
+
+/// How quickly a need grows for her, as the person chooses it, in four
+/// speeds, each a ratio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speed {
+    Slowly,
+    Normally,
+    Quickly,
+    VeryQuickly,
+}
+
+impl Speed {
+    /// Every speed, from the slowest.
+    pub const ALL: [Self; 4] = [
+        Self::Slowly,
+        Self::Normally,
+        Self::Quickly,
+        Self::VeryQuickly,
+    ];
+
+    /// The speed of id `id`, none when no speed is.
+    pub(crate) fn named(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|speed| speed.id() == id)
+    }
+
+    /// The speed a need growing at `ratio`, in hundredths, is at: the
+    /// nearest, the slower of two as near.
+    pub(crate) fn of(ratio: u32) -> Self {
+        Self::ALL
+            .into_iter()
+            .min_by_key(|speed| speed.ratio().abs_diff(ratio))
+            .unwrap_or(Self::Normally)
+    }
+
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Slowly => "slowly",
+            Self::Normally => "normally",
+            Self::Quickly => "quickly",
+            Self::VeryQuickly => "very_quickly",
+        }
+    }
+
+    /// The name a person reads it by.
+    #[must_use]
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Slowly => "Slowly",
+            Self::Normally => "Normally",
+            Self::Quickly => "Quickly",
+            Self::VeryQuickly => "Very Quickly",
+        }
+    }
+
+    /// How quickly a need grows at it, in hundredths of the usual pace.
+    pub(crate) const fn ratio(self) -> u32 {
+        match self {
+            Self::Slowly => 50,
+            Self::Normally => ORDINARY,
+            Self::Quickly => 150,
+            Self::VeryQuickly => 200,
         }
     }
 }

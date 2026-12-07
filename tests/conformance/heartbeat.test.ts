@@ -609,6 +609,27 @@ it('heartbeat.asleep: once she goes to sleep in a moment of her own, her next co
   );
 });
 
+it('heartbeat.fell-asleep: once she has fallen asleep by herself, worn out, the look her heartbeat takes when a moment of hers comes due says her world changed, with no turn of hers begun, and a client reading her world then finds her asleep', async () => {
+  const model = await startModelServer();
+  const {wire, events} = await needing(model, {tiredness: level(99_990)});
+
+  await conversationOf(wire, 'mira');
+
+  const changed = await events.next(
+    frameOf('world_changed', {world: 'the-port'}),
+  );
+
+  expect(
+    events.frames
+      .slice(0, events.frames.indexOf(changed))
+      .filter(own('turn_running')),
+  ).toEqual([]);
+  expect(await wire.world('mira')).toMatchObject({
+    characters: [{id: 'mira', asleepSince: expect.any(String) as string}],
+    journal: [{who: {kind: 'character', id: 'mira'}, what: 'fell_asleep'}],
+  });
+});
+
 it("heartbeat.lonely: a moment of her own, which no line of the person's begins, leaves her loneliness as it stands: she is told she feels very lonely", async () => {
   const model = await startModelServer();
   const {wire, events} = await needing(model, {loneliness: level(90_000)});

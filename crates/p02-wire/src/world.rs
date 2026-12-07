@@ -1,11 +1,11 @@
 //! Her world as the person sees it: its places, the things in each, who is
-//! where and what happened there, read whether she runs or not; and what
-//! came of the person's hand in it, a thing left in a place with a note and
-//! a thing removed. Each is the person's own act, which asks nobody, and
-//! nothing tells her of it: she finds what was left when she is next told
-//! what is around her there. Its names and notes are in her language, and
-//! each carries the person's form beside it when they read another, as a
-//! message does.
+//! where, doing what or asleep, and what happened there, read whether she
+//! runs or not; and what came of the person's hand in it, a thing left in a
+//! place with a note and a thing removed. Each is the person's own act,
+//! which asks nobody, and nothing tells her of it: she finds what was left
+//! when she is next told what is around her there. Its names and notes, and
+//! what she says she is doing, are in her language, and each carries the
+//! person's form beside it when they read another, as a message does.
 
 use p02_core::{SpeakerName, Timestamp};
 use p02_shared::Identifier;
@@ -85,10 +85,11 @@ pub struct WorldPlace {
 }
 
 /// A thing in a place: the id the world gave it, its name, icon and tint,
-/// whom it is from, when it came, the note the person left with it when
-/// they wrote one, and, for a thing the person left, the characters who
-/// have been told of it where it is. Until a character has, it is new to
-/// her; what the world itself brought and what she made never are.
+/// how many times it is enough for when it runs out, whom it is from, when
+/// it came, the note the person left with it when they wrote one, and, for
+/// a thing the person left, the characters who have been told of it where
+/// it is. Until a character has, it is new to her; what the world itself
+/// brought and what she made never are.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
@@ -97,11 +98,22 @@ pub struct WorldThing {
     pub name: WorldWords,
     pub icon: String,
     pub tint: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enough: Option<WorldEnough>,
     pub from: WorldHand,
     pub came: Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<WorldWords>,
     pub seen: Vec<Identifier>,
+}
+
+/// How many times a thing that runs out is enough for: how many of them
+/// are left, of how many it was. Each use takes one, and the last takes the
+/// thing.
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema, TS)]
+pub struct WorldEnough {
+    pub left: u32,
+    pub of: u32,
 }
 
 /// A hand that changes a world: the world itself, the person, or a
@@ -116,13 +128,27 @@ pub enum WorldHand {
 }
 
 /// A character living in a world: her id and display name, the place she
-/// is in, by its id, and since when.
+/// is in, by its id, and since when; what she said she started doing, while
+/// she does it, and since when she has been asleep, while she is. She is
+/// never doing something while asleep.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
 pub struct WorldCharacter {
     pub id: Identifier,
     pub display_name: SpeakerName,
     pub place: Identifier,
+    pub since: Timestamp,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<WorldDoing>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asleep_since: Option<Timestamp>,
+}
+
+/// What a character said she started doing, in her words, and since when.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+pub struct WorldDoing {
+    pub what: WorldWords,
     pub since: Timestamp,
 }
 
@@ -172,20 +198,25 @@ pub struct WorldNamed {
     pub name: WorldWords,
 }
 
-/// A kind a thing can be left as: its id, the name a person reads, and the
-/// icon and the tint a thing of it is drawn with.
+/// A kind a thing can be left as: its id, the name a person reads, the
+/// icon and the tint a thing of it is drawn with, and whether a thing of it
+/// runs out, being enough for a number of times.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct WorldKind {
     pub id: Identifier,
     pub name: String,
     pub icon: String,
     pub tint: String,
+    pub runs_out: bool,
 }
 
 /// A thing the person leaves her in a place of her world: its name, one
 /// line of 128 characters at most; its kind, by the id of one of the
-/// world's kinds; the place, by its id; and their note, when they write
-/// one, not blank and 280 characters at most, which may have several lines.
+/// world's kinds; the place, by its id; their note, when they write one,
+/// not blank and 280 characters at most, which may have several lines; and,
+/// for a kind that runs out, how many times it is enough for, from 1 to 12,
+/// once when they say nothing.
 #[derive(Debug, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(optional_fields)]
@@ -195,6 +226,8 @@ pub struct LeaveThingBody {
     pub place: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enough: Option<u32>,
 }
 
 /// What came of leaving her a thing: the thing as her world now holds it,
@@ -233,6 +266,9 @@ pub enum LeaveThingRefusal {
     InvalidName,
     /// The note is blank or longer than 280 characters.
     InvalidNote,
+    /// A number of times outside 1 to 12, or for a kind that does not run
+    /// out.
+    InvalidEnough,
     /// The place holds the most things it can.
     NoRoom,
     /// Its name or its note could not be put into her language.

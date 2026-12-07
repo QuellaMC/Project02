@@ -13,7 +13,7 @@ pub use living::{
     Deed, Enough, Entry, Hand, Here, LeaveError, Leaving, LivingWorld, Made, Named, NeedsError,
     Place, RemoveError, Thing, TimesError, Used, View, WorldError, Written,
 };
-pub use need::{NeedsDefinition, NeedsDefinitionError, Step};
+pub use need::{FULL, NeedsDefinition, NeedsDefinitionError, Speed, Step};
 
 /// The plugin a character lives in her world through: her package switches
 /// it on when it brings a world, and it runs for no character whose package

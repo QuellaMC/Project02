@@ -17,7 +17,11 @@
 //! Its words are hers. Beside a name the person did not write, the world
 //! keeps their words for it once they are made, and which language the
 //! person's setting said they were made in; beside a thing the person left
-//! in other words than hers, what they wrote.
+//! in other words than hers, what they wrote. Their words for what she said
+//! she is doing, or started, are kept in one table of its own file, by her
+//! words, since a line of the journal is never written again: only those
+//! that what each character is doing and the journal's newest lines still
+//! say.
 
 use std::collections::BTreeMap;
 use std::iter;
@@ -199,20 +203,23 @@ pub struct Named {
 /// A world as its files keep it, read for one character who lives there,
 /// and what of them did not read, a sentence each: its name, and the
 /// person's words for it, once they are made; its places; each character
-/// living there; the language the person's words kept with it are in, as
-/// their setting said it when they were made, none for Automatic; and
-/// whom it is read for, with what her package says of her needs when it
-/// says she has any.
+/// living there; the person's words for what is done there, by her words;
+/// the language the person's words kept with it are in, as their setting
+/// said it when they were made, none for Automatic; whom it is read for,
+/// with what her package says of her needs when it says she has any; and
+/// whether anything happened there by itself since it was last written.
 #[derive(Debug)]
 pub struct LivingWorld {
     name: String,
     translation: Option<String>,
     places: Vec<Place>,
     characters: BTreeMap<Identifier, Resident>,
+    doing_translations: BTreeMap<String, String>,
     translated_into: Option<LanguageTag>,
     passed_over: Vec<String>,
     her: Identifier,
     her_needs: Option<NeedsDefinition>,
+    happened_by_itself: bool,
 }
 
 /// `world.json` as it is written.
@@ -224,6 +231,8 @@ struct Document<'a> {
     translation: Option<&'a str>,
     places: &'a [Place],
     characters: &'a BTreeMap<Identifier, Resident>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    doing_translations: &'a BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     translated_into: Option<&'a LanguageTag>,
 }
@@ -242,8 +251,8 @@ pub struct Here {
 /// order, each with what is in it in the order it came, each character
 /// living there, where she is, what she is doing and whether she sleeps,
 /// and the newest lines of its journal, newest first; with the person's
-/// words kept for the names they did not write while those are in the
-/// language they read.
+/// words kept for the names they did not write, and for what is done
+/// there, while those are in the language they read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub name: String,
@@ -252,6 +261,9 @@ pub struct View {
     pub places: Vec<(Place, Vec<Thing>)>,
     pub characters: BTreeMap<Identifier, Resident>,
     pub journal: Vec<Entry>,
+    /// The person's words for what a character is doing, and for what a
+    /// line of the journal says she started, by her words.
+    pub doing_translations: BTreeMap<String, String>,
 }
 
 /// A thing she made, and the place it is in.
@@ -337,8 +349,8 @@ pub enum NeedsError {
     NoNeeds,
     #[error("she has no need \"{need}\"")]
     NoNeed { need: String },
-    #[error("a need grows from 0.25 to 4 times as quickly as usual")]
-    Ratio,
+    #[error("there is no speed \"{speed}\"")]
+    NoSpeed { speed: String },
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -612,12 +624,14 @@ impl Leaving {
 }
 
 impl View {
-    /// The names the person did not write that no words of theirs are kept
-    /// for: the world's, its places' and its things' from the world itself
-    /// or a character's hand, each once, in the view's order.
+    /// The words the person did not write that no words of theirs are kept
+    /// for, each once: the names of the world, of its places and of its
+    /// things from the world itself or a character's hand, in the view's
+    /// order; then what each character living there is doing, and what the
+    /// journal's lines say she started, newest first.
     #[must_use]
     pub fn untranslated(&self) -> Vec<&str> {
-        let named = self.places.iter().flat_map(|(place, things)| {
+        let in_places = self.places.iter().flat_map(|(place, things)| {
             iter::once((&place.name, &place.translation)).chain(
                 things
                     .iter()
@@ -625,11 +639,17 @@ impl View {
                     .map(|thing| (&thing.name, &thing.translation)),
             )
         });
+        let names = iter::once((&self.name, &self.translation))
+            .chain(in_places)
+            .filter(|(_, translation)| translation.is_none())
+            .map(|(name, _)| name.as_str());
+        let doing = doings(&self.characters, &self.journal)
+            .filter(|what| !self.doing_translations.contains_key(*what));
         let mut untranslated: Vec<&str> = Vec::new();
 
-        for (name, translation) in iter::once((&self.name, &self.translation)).chain(named) {
-            if translation.is_none() && !untranslated.contains(&name.as_str()) {
-                untranslated.push(name);
+        for words in names.chain(doing) {
+            if !untranslated.contains(&words) {
+                untranslated.push(words);
             }
         }
 
@@ -695,6 +715,14 @@ impl LivingWorld {
     #[must_use]
     pub fn passed_over(&self) -> &[String] {
         &self.passed_over
+    }
+
+    /// Whether anything happened by itself to anyone living there, found
+    /// as the world was brought up to an instant: when it was read, or
+    /// since.
+    #[must_use]
+    pub fn happened_by_itself(&self) -> bool {
+        self.happened_by_itself
     }
 
     /// Whether she is asleep, as she was the last time the world was
@@ -978,23 +1006,23 @@ impl LivingWorld {
         Ok(self.record(files, changed, &[])?)
     }
 
-    /// The person sets how quickly her need of id `need` grows from `now`
-    /// on, `ratio` in hundredths of the usual pace, from 25 to 400.
+    /// The person sets the speed her need of id `need` grows at from `now`
+    /// on, by the speed's id.
     ///
     /// # Errors
     ///
     /// [`NeedsError::NoNeeds`] when she has none, [`NeedsError::NoNeed`]
-    /// when she has no need of that id, [`NeedsError::Ratio`] for a ratio
-    /// outside 25 to 400, or the store's.
-    pub fn set_ratio(
+    /// when she has no need of that id, [`NeedsError::NoSpeed`] when no
+    /// speed has `speed` for its id, or the store's.
+    pub fn set_speed(
         &mut self,
         files: &mut dyn LeasedFiles,
         need: &str,
-        ratio: u32,
+        speed: &str,
         now: &Timestamp,
     ) -> Result<(), NeedsError> {
         self.settle(files, now)?;
-        self.her_mut().set_ratio(need, ratio, now)?;
+        self.her_mut().set_speed(need, speed, now)?;
         Ok(self.record(files, true, &[])?)
     }
 
@@ -1142,15 +1170,23 @@ impl LivingWorld {
             places,
             characters: self.characters.clone(),
             journal,
+            doing_translations: if theirs_kept {
+                self.doing_translations.clone()
+            } else {
+                BTreeMap::new()
+            },
         })
     }
 
-    /// Keeps `translations`, the person's words for names of the world's
-    /// they did not write, by the name each is for: with the world, and with
-    /// each place and each thing from the world itself or a character's hand
-    /// that goes by that name; and that they are in `theirs`, the language
-    /// the person chose, none for Automatic. Words kept in another language
-    /// than `theirs` that `translations` do not give again are let go.
+    /// Keeps `translations`, the person's words for what of the world's
+    /// they did not write, by the words each is for: with the world, and
+    /// with each place and each thing from the world itself or a character's
+    /// hand that goes by those words; for what a character is doing, or a
+    /// line of the journal's newest says she started, in the world's table
+    /// of them, which keeps no other; and that they are in `theirs`, the
+    /// language the person chose, none for Automatic. Words kept in another
+    /// language than `theirs` that `translations` do not give again are let
+    /// go.
     ///
     /// # Errors
     ///
@@ -1164,12 +1200,18 @@ impl LivingWorld {
         let current = current(self.translated_into.as_ref(), theirs);
         // The person's words for `name` from now on, where `held` were theirs
         // until now.
-        let theirs_for = |name: &str, held: &Option<String>| {
-            translations
-                .get(name)
-                .cloned()
-                .or_else(|| held.clone().filter(|_| current))
+        let theirs_for = |name: &str, held: Option<&String>| {
+            translations.get(name).or(held.filter(|_| current)).cloned()
         };
+        let journal = self.journal(files)?;
+
+        self.doing_translations = doings(&self.characters, &journal)
+            .filter_map(|what| {
+                let theirs = theirs_for(what, self.doing_translations.get(what))?;
+
+                Some((what.to_owned(), theirs))
+            })
+            .collect();
 
         for index in 0..self.places.len() {
             let place = self.places[index].clone();
@@ -1179,7 +1221,7 @@ impl LivingWorld {
                 .cloned()
                 .map(|mut thing| {
                     if thing.from != Hand::Person {
-                        thing.translation = theirs_for(&thing.name, &thing.translation);
+                        thing.translation = theirs_for(&thing.name, thing.translation.as_ref());
                     }
 
                     thing
@@ -1190,10 +1232,10 @@ impl LivingWorld {
                 files.write_json(&place.file(), &json!({"things": translated}))?;
             }
 
-            self.places[index].translation = theirs_for(&place.name, &place.translation);
+            self.places[index].translation = theirs_for(&place.name, place.translation.as_ref());
         }
 
-        self.translation = theirs_for(&self.name, &self.translation);
+        self.translation = theirs_for(&self.name, self.translation.as_ref());
         self.translated_into = theirs.cloned();
         self.write(files)
     }
@@ -1217,6 +1259,8 @@ impl LivingWorld {
             places: Vec<Value>,
             #[serde(default)]
             characters: Map<String, Value>,
+            #[serde(default)]
+            doing_translations: BTreeMap<String, String>,
             #[serde(default)]
             translated_into: Option<LanguageTag>,
         }
@@ -1265,10 +1309,12 @@ impl LivingWorld {
             translation: kept.translation,
             places,
             characters,
+            doing_translations: kept.doing_translations,
             translated_into: kept.translated_into,
             passed_over,
             her: her.clone(),
             her_needs: her_needs.cloned(),
+            happened_by_itself: false,
         })
     }
 
@@ -1310,10 +1356,12 @@ impl LivingWorld {
             translation: None,
             places: definition.places.iter().map(Place::of).collect(),
             characters: BTreeMap::new(),
+            doing_translations: BTreeMap::new(),
             translated_into: None,
             passed_over: Vec::new(),
             her: her.clone(),
             her_needs: her_needs.cloned(),
+            happened_by_itself: false,
         })
     }
 
@@ -1331,7 +1379,8 @@ impl LivingWorld {
     }
 
     /// What happened by itself to each character living there until `now`,
-    /// worked through, a line each, in the order of their instants.
+    /// worked through, a line each, in the order of their instants; the
+    /// world then says that something did.
     fn lived(&mut self, now: &Timestamp) -> Vec<Entry> {
         let mut happened: Vec<(Timestamp, Identifier, Deed)> = Vec::new();
 
@@ -1344,6 +1393,7 @@ impl LivingWorld {
             );
         }
 
+        self.happened_by_itself |= !happened.is_empty();
         happened.sort_by(|one, other| one.0.cmp(&other.0));
         happened
             .into_iter()
@@ -1425,6 +1475,7 @@ impl LivingWorld {
                 translation: self.translation.as_deref(),
                 places: &self.places,
                 characters: &self.characters,
+                doing_translations: &self.doing_translations,
                 translated_into: self.translated_into.as_ref(),
             }),
         )
@@ -1620,6 +1671,19 @@ impl LivingWorld {
 /// The line she woke on, when she did, and then `line`.
 fn lines(woke: Option<Entry>, line: Entry) -> Vec<Entry> {
     woke.into_iter().chain([line]).collect()
+}
+
+/// What each of `characters` is doing, then what each of `lines` says she
+/// started, in her words.
+fn doings<'a>(
+    characters: &'a BTreeMap<Identifier, Resident>,
+    lines: &'a [Entry],
+) -> impl Iterator<Item = &'a str> {
+    characters
+        .values()
+        .filter_map(|resident| resident.doing.as_ref())
+        .map(|doing| doing.what.as_str())
+        .chain(lines.iter().filter_map(|line| line.doing.as_deref()))
 }
 
 /// The document that keeps the things in the place of id `place`.
@@ -2463,9 +2527,9 @@ mod tests {
     }
 
     #[test]
-    fn the_persons_words_for_names_are_made_again_in_another_language_they_choose_and_stand_on_automatic()
+    fn the_persons_words_for_names_and_for_what_is_done_are_made_again_in_another_language_they_choose_and_stand_on_automatic()
      {
-        // The names of the world's that no words of the person's are kept
+        // The words of the world's that no words of the person's are kept
         // for, while they read `theirs`.
         fn untranslated(
             world: &mut LivingWorld,
@@ -2501,6 +2565,7 @@ mod tests {
             "Bike",
             "The Studio",
             "Proofs",
+            "Reading",
         ];
 
         world
@@ -2511,6 +2576,7 @@ mod tests {
                 &morning(),
             )
             .unwrap();
+        world.start(&mut files, "Reading", &morning()).unwrap();
         assert_eq!(
             untranslated(&mut world, &mut files, Some(&german)),
             every,
@@ -2527,6 +2593,7 @@ mod tests {
                 ("Bike", "Fahrrad"),
                 ("The Studio", "Das Studio"),
                 ("Proofs", "Probedrucke"),
+                ("Reading", "Lesen"),
             ],
             Some(&german),
         );
@@ -2568,12 +2635,45 @@ mod tests {
         keep(&mut world, &mut files, &[("Bike", "Vélo")], None);
         assert_eq!(
             untranslated(&mut world, &mut files, None),
-            ["The Flat", "Teapot", "The Studio", "Proofs"]
+            ["The Flat", "Teapot", "The Studio", "Proofs", "Reading"]
         );
         assert_eq!(
             untranslated(&mut world, &mut files, Some(&french)),
             every,
             "words made on Automatic are made again once a language is chosen"
+        );
+    }
+
+    #[test]
+    fn the_persons_words_for_what_is_done_are_kept_while_she_does_it_or_a_newest_line_says_she_started_it()
+     {
+        let mut files = Files::default();
+        let mut world = hers(&mut files, &morning());
+        let keep = |world: &mut LivingWorld, files: &mut Files, what: &str, theirs: &str| {
+            let words = BTreeMap::from([(what.to_owned(), theirs.to_owned())]);
+
+            world.keep_translations(files, &words, None).unwrap();
+        };
+
+        world.start(&mut files, "Reading", &morning()).unwrap();
+        keep(&mut world, &mut files, "Reading", "Lecture");
+        world.start(&mut files, "Sketching", &morning()).unwrap();
+        keep(&mut world, &mut files, "Sketching", "Croquis");
+        assert_eq!(
+            files.documents[WORLD]["doingTranslations"],
+            json!({"Reading": "Lecture", "Sketching": "Croquis"}),
+            "a line of the newest still says she started reading"
+        );
+
+        files
+            .logs
+            .get_mut(JOURNAL)
+            .unwrap()
+            .retain(|line| line["doing"] != "Reading");
+        keep(&mut world, &mut files, "Sketching", "Croquis");
+        assert_eq!(
+            files.documents[WORLD]["doingTranslations"],
+            json!({"Sketching": "Croquis"})
         );
     }
 
@@ -2832,8 +2932,9 @@ mod tests {
         read(&mut files, &mira(), "2026-12-07T06:00:00.000Z");
 
         let kept = (files.documents.clone(), files.logs.clone());
+        let mut quiet = read(&mut files, &mira(), "2026-12-07T18:00:00.000Z");
 
-        read(&mut files, &mira(), "2026-12-07T18:00:00.000Z")
+        quiet
             .here(&mut files, &at("2026-12-07T18:52:04.528Z"))
             .unwrap();
         assert_eq!(
@@ -2841,8 +2942,11 @@ mod tests {
             kept,
             "a look in which nothing happened by itself writes nothing"
         );
+        assert!(!quiet.happened_by_itself());
 
         let world = read(&mut files, &mira(), "2026-12-09T00:00:00.000Z");
+
+        assert!(world.happened_by_itself());
         // A line that happened by itself, at the flat where she is.
         let line = |when: &str, who: &str, what: &str| {
             json!({
@@ -3113,7 +3217,7 @@ mod tests {
 
         assert_eq!(files.documents, made, "kept as they are");
         world
-            .set_ratio(&mut files, "hunger", 300, &at(ten))
+            .set_speed(&mut files, "hunger", "very_quickly", &at(ten))
             .unwrap();
         read(&mut files, &mira(), Some(&sweet(12)), eleven);
         assert_eq!(
@@ -3122,7 +3226,7 @@ mod tests {
                 "on": true,
                 "asOf": eleven,
                 "levels": {
-                    "hunger": level(78_000, 300),
+                    "hunger": level(65_000, 200),
                     "tiredness": level(15_900, 100),
                     "boredom": level(45_000, 100),
                     "loneliness": level(12_000, 100),
@@ -3210,7 +3314,12 @@ mod tests {
         );
 
         world
-            .set_ratio(&mut files, "hunger", 200, &at("2026-12-07T16:00:00.000Z"))
+            .set_speed(
+                &mut files,
+                "hunger",
+                "very_quickly",
+                &at("2026-12-07T16:00:00.000Z"),
+            )
             .unwrap();
         assert_eq!(
             strengths(&mut world, &mut files, &at("2026-12-07T17:00:00.000Z"))[0],
@@ -3219,22 +3328,13 @@ mod tests {
 
         let five = at("2026-12-07T17:00:00.000Z");
 
-        for (need, ratio, refusal) in [
-            ("thirst", 100, "she has no need \"thirst\""),
-            (
-                "hunger",
-                24,
-                "a need grows from 0.25 to 4 times as quickly as usual",
-            ),
-            (
-                "hunger",
-                401,
-                "a need grows from 0.25 to 4 times as quickly as usual",
-            ),
+        for (need, speed, refusal) in [
+            ("thirst", "slowly", "she has no need \"thirst\""),
+            ("hunger", "at once", "there is no speed \"at once\""),
         ] {
             assert_eq!(
                 world
-                    .set_ratio(&mut files, need, ratio, &five)
+                    .set_speed(&mut files, need, speed, &five)
                     .unwrap_err()
                     .to_string(),
                 refusal

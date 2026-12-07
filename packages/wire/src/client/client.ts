@@ -27,6 +27,7 @@ import {
   type HistoryOutcome,
   type LeaveThingBody,
   type LeaveThingOutcome,
+  type NeedsOutcome,
   type OpenConversationBody,
   type OpenOutcome,
   type PairingRequest,
@@ -41,9 +42,11 @@ import {
   type RemoveCharacterOutcome,
   type RemoveThingOutcome,
   type ScreenOutcome,
+  type SetNeedSpeedBody,
   type StartOutcome,
   type StoreOutcome,
   type SubmitOutcome,
+  type SwitchNeedsBody,
   type WorldOutcome,
 } from '../contract/index.ts';
 import {createSseFrameSplitter} from './sse.ts';
@@ -209,6 +212,24 @@ export type GatewayClient = {
     thingId: string,
     options?: GatewayCallOptions,
   ): Promise<RemoveThingOutcome>;
+  /** Her needs as they stand, from her world whether she runs or not; `world_changed` naming her world says when to read them again. */
+  needs(
+    characterId: string,
+    options?: GatewayCallOptions,
+  ): Promise<NeedsOutcome>;
+  /** Switches her needs off, where they stand still, or on, where they go on from there; answers them as they then stand. */
+  switchNeeds(
+    characterId: string,
+    on: boolean,
+    options?: GatewayCallOptions,
+  ): Promise<NeedsOutcome>;
+  /** Sets the speed one of her needs grows at, by the ids of the need and of the speed; answers her needs as they then stand. */
+  setNeedSpeed(
+    characterId: string,
+    needId: string,
+    speed: string,
+    options?: GatewayCallOptions,
+  ): Promise<NeedsOutcome>;
   openDirectConversation(
     characterId: string,
     options?: GatewayCallOptions,
@@ -421,22 +442,7 @@ export function createGatewayClient(
         signIn,
         callOptions,
       ),
-    world: (characterId, callOptions) =>
-      route.get<WorldOutcome>(
-        `/api/characters/${segment(characterId)}/world`,
-        callOptions,
-      ),
-    leaveThing: (characterId, thing, callOptions) =>
-      route.post<LeaveThingOutcome>(
-        `/api/characters/${segment(characterId)}/world/things`,
-        thing,
-        callOptions,
-      ),
-    removeThing: (characterId, thingId, callOptions) =>
-      route.delete<RemoveThingOutcome>(
-        `/api/characters/${segment(characterId)}/world/things/${segment(thingId)}`,
-        callOptions,
-      ),
+    ...worldRoutes(route),
     openDirectConversation: (characterId, callOptions) =>
       route.post<OpenOutcome>(
         '/api/conversations/open',
@@ -520,6 +526,55 @@ export function createGatewayClient(
   };
 
   return client;
+}
+
+/** The routes of the world a character lives in, and of her needs, which her world keeps. */
+function worldRoutes(
+  route: ReturnType<typeof createRoutes>,
+): Pick<
+  GatewayClient,
+  | 'world'
+  | 'leaveThing'
+  | 'removeThing'
+  | 'needs'
+  | 'switchNeeds'
+  | 'setNeedSpeed'
+> {
+  return {
+    world: (characterId, callOptions) =>
+      route.get<WorldOutcome>(
+        `/api/characters/${segment(characterId)}/world`,
+        callOptions,
+      ),
+    leaveThing: (characterId, thing, callOptions) =>
+      route.post<LeaveThingOutcome>(
+        `/api/characters/${segment(characterId)}/world/things`,
+        thing,
+        callOptions,
+      ),
+    removeThing: (characterId, thingId, callOptions) =>
+      route.delete<RemoveThingOutcome>(
+        `/api/characters/${segment(characterId)}/world/things/${segment(thingId)}`,
+        callOptions,
+      ),
+    needs: (characterId, callOptions) =>
+      route.get<NeedsOutcome>(
+        `/api/characters/${segment(characterId)}/needs`,
+        callOptions,
+      ),
+    switchNeeds: (characterId, on, callOptions) =>
+      route.post<NeedsOutcome>(
+        `/api/characters/${segment(characterId)}/needs`,
+        {on} satisfies SwitchNeedsBody,
+        callOptions,
+      ),
+    setNeedSpeed: (characterId, needId, speed, callOptions) =>
+      route.post<NeedsOutcome>(
+        `/api/characters/${segment(characterId)}/needs/${segment(needId)}`,
+        {speed} satisfies SetNeedSpeedBody,
+        callOptions,
+      ),
+  };
 }
 
 /**

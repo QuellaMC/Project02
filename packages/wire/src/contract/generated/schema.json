@@ -2410,6 +2410,14 @@
             "string",
             "null"
           ]
+        },
+        "enough": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "required": [
@@ -2417,7 +2425,7 @@
         "kind",
         "place"
       ],
-      "description": "A thing the person leaves her in a place of her world: its name, one\nline of 128 characters at most; its kind, by the id of one of the\nworld's kinds; the place, by its id; and their note, when they write\none, not blank and 280 characters at most, which may have several lines."
+      "description": "A thing the person leaves her in a place of her world: its name, one\nline of 128 characters at most; its kind, by the id of one of the\nworld's kinds; the place, by its id; their note, when they write one,\nnot blank and 280 characters at most, which may have several lines; and,\nfor a kind that runs out, how many times it is enough for, from 1 to 12,\nonce when they say nothing."
     },
     "LeaveThingOutcome": {
       "oneOf": [
@@ -2510,6 +2518,11 @@
           "type": "string",
           "const": "invalid_note",
           "description": "The note is blank or longer than 280 characters."
+        },
+        {
+          "type": "string",
+          "const": "invalid_enough",
+          "description": "A number of times outside 1 to 12, or for a kind that does not run\nout."
         },
         {
           "type": "string",
@@ -2638,6 +2651,208 @@
         "fields"
       ],
       "description": "A service as a settings page lists it: its name, what it is and where a\nkey for it comes from, whether it is connected and as whom, and which of\nthe host's fields are its own, its model's among them."
+    },
+    "Need": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "grows": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "tint": {
+          "type": "string"
+        },
+        "strength": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "step": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "speed": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "grows",
+        "icon",
+        "tint",
+        "strength",
+        "step",
+        "speed"
+      ],
+      "description": "A need of hers as it stands: its id, its name and how it grows, which\nthe person reads, the icon and the tint it is drawn with, names of the\npage's own set, its strength, a whole number from 0, nothing, to 100, as\nstrong as it gets, the id of the step that is, and the id of the speed\nit grows at for her."
+    },
+    "NeedSpeed": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "description": "How quickly a need grows for her, in words: its id, and the name a\nperson reads."
+    },
+    "NeedStep": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "from": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "from"
+      ],
+      "description": "How strong a need is, in words: its id, the name a person reads, and the\nstrength it begins at, from 0 to 100."
+    },
+    "NeedsOutcome": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/NeedsView",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/NeedsRefusal"
+            },
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "status",
+            "reason",
+            "message"
+          ],
+          "description": "Nothing was changed."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "status",
+            "message"
+          ],
+          "description": "Her world could not be read or written: it is as it was."
+        }
+      ],
+      "description": "Her needs as they stand now, after the person's change when they made\none; or why they were not read, or not changed."
+    },
+    "NeedsRefusal": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unknown_character"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "no_needs",
+          "description": "Her package says nothing of needs, or brings no world, or her\nsettings do not run it."
+        },
+        {
+          "type": "string",
+          "const": "unknown_need",
+          "description": "She has no need of that id."
+        },
+        {
+          "type": "string",
+          "const": "unknown_speed",
+          "description": "No speed has that id."
+        }
+      ]
+    },
+    "NeedsView": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "her": {
+          "$ref": "#/$defs/WorldCharacter"
+        },
+        "where": {
+          "$ref": "#/$defs/WorldWords"
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Need"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NeedStep"
+          }
+        },
+        "speeds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NeedSpeed"
+          }
+        }
+      },
+      "required": [
+        "on",
+        "her",
+        "where",
+        "needs",
+        "steps",
+        "speeds"
+      ],
+      "description": "Her needs as the person reads them: whether they are on; she, as her\nworld's window has her, and the name of the place she is in; each need\nshe has, the four every character with needs has and then her own; and\nthe steps a need's strength reads as and the speeds it can grow at, each\nin order, from the weakest and the slowest."
     },
     "OpenConversationBody": {
       "type": "object",
@@ -4478,6 +4693,19 @@
       ],
       "description": "An app's tile as a screen draws it: its icon and its tint, names of the\npage's own set, as an app's on her home screen are."
     },
+    "SetNeedSpeedBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "speed": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "speed"
+      ],
+      "description": "The speed the person chooses for one of her needs, by its id."
+    },
     "Setup": {
       "type": "object",
       "properties": {
@@ -4769,6 +4997,19 @@
       ],
       "description": "What became of a line sent to a character: queued in her inbox, where\nshe takes it in its turn and the stream tells how that ended, or\nrefused at once."
     },
+    "SwitchNeedsBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "description": "The person's switch for her needs: on, they grow and are eased; off,\nthey stand still where they are."
+    },
     "Text": {
       "type": "string",
       "description": "A line's text, as long as a line may be."
@@ -5013,6 +5254,12 @@
         },
         "since": {
           "$ref": "#/$defs/Timestamp"
+        },
+        "doing": {
+          "$ref": "#/$defs/WorldDoing"
+        },
+        "asleepSince": {
+          "$ref": "#/$defs/Timestamp"
         }
       },
       "required": [
@@ -5021,7 +5268,7 @@
         "place",
         "since"
       ],
-      "description": "A character living in a world: her id and display name, the place she\nis in, by its id, and since when."
+      "description": "A character living in a world: her id and display name, the place she\nis in, by its id, and since when; what she said she started doing, while\nshe does it, and since when she has been asleep, while she is. She is\nnever doing something while asleep."
     },
     "WorldDeed": {
       "type": "string",
@@ -5038,6 +5285,42 @@
         "finished"
       ],
       "description": "What a line of the journal says happened: she went somewhere, made a\nthing, used one or finished it, using the last of it, started doing\nsomething, went to sleep, fell asleep or woke up; or the person left a\nthing or removed one."
+    },
+    "WorldDoing": {
+      "type": "object",
+      "properties": {
+        "what": {
+          "$ref": "#/$defs/WorldWords"
+        },
+        "since": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "what",
+        "since"
+      ],
+      "description": "What a character said she started doing, in her words, and since when."
+    },
+    "WorldEnough": {
+      "type": "object",
+      "properties": {
+        "left": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "of": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "left",
+        "of"
+      ],
+      "description": "How many times a thing that runs out is enough for: how many of them\nare left, of how many it was. Each use takes one, and the last takes the\nthing."
     },
     "WorldEntry": {
       "type": "object",
@@ -5128,15 +5411,19 @@
         },
         "tint": {
           "type": "string"
+        },
+        "runsOut": {
+          "type": "boolean"
         }
       },
       "required": [
         "id",
         "name",
         "icon",
-        "tint"
+        "tint",
+        "runsOut"
       ],
-      "description": "A kind a thing can be left as: its id, the name a person reads, and the\nicon and the tint a thing of it is drawn with."
+      "description": "A kind a thing can be left as: its id, the name a person reads, the\nicon and the tint a thing of it is drawn with, and whether a thing of it\nruns out, being enough for a number of times."
     },
     "WorldNamed": {
       "type": "object",
@@ -5270,6 +5557,9 @@
         "tint": {
           "type": "string"
         },
+        "enough": {
+          "$ref": "#/$defs/WorldEnough"
+        },
         "from": {
           "$ref": "#/$defs/WorldHand"
         },
@@ -5295,7 +5585,7 @@
         "came",
         "seen"
       ],
-      "description": "A thing in a place: the id the world gave it, its name, icon and tint,\nwhom it is from, when it came, the note the person left with it when\nthey wrote one, and, for a thing the person left, the characters who\nhave been told of it where it is. Until a character has, it is new to\nher; what the world itself brought and what she made never are."
+      "description": "A thing in a place: the id the world gave it, its name, icon and tint,\nhow many times it is enough for when it runs out, whom it is from, when\nit came, the note the person left with it when they wrote one, and, for\na thing the person left, the characters who have been told of it where\nit is. Until a character has, it is new to her; what the world itself\nbrought and what she made never are."
     },
     "WorldView": {
       "type": "object",

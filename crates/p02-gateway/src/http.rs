@@ -24,7 +24,7 @@ use p02_shared::DaemonToken;
 use p02_wire::{
     AnswerBody, AppSignInBody, AppWakeBody, ConfigChange, ConfigTarget, ConnectorBotsBody,
     ErrorBody, GatewayMessage, LeaveThingBody, OpenConversationBody, PairingRequestBody, ReadBody,
-    Refusal,
+    Refusal, SetNeedSpeedBody, SwitchNeedsBody,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -157,6 +157,8 @@ pub(crate) fn router(app: App) -> Router {
             "/api/characters/{id}/world/things/{thing}",
             delete(remove_thing),
         )
+        .route("/api/characters/{id}/needs", get(needs).post(switch_needs))
+        .route("/api/characters/{id}/needs/{need}", post(set_need_speed))
         .route("/api/conversations/open", post(open))
         .route("/api/turns", post(turn))
         .route("/api/conversations/{id}/messages", get(history))
@@ -417,6 +419,34 @@ async fn remove_thing(
     Path((id, thing)): Path<(String, String)>,
 ) -> Response {
     answer(&app.0.daemon.remove_thing(&id, &thing).await)
+}
+
+async fn needs(State(app): State<App>, Path(id): Path<String>) -> Response {
+    answer(&app.0.daemon.needs_of(&id).await)
+}
+
+async fn switch_needs(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match read::<SwitchNeedsBody>("The switch", body) {
+        Ok(SwitchNeedsBody { on }) => answer(&app.0.daemon.switch_needs(&id, on).await),
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+async fn set_need_speed(
+    State(app): State<App>,
+    Path((id, need)): Path<(String, String)>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match read::<SetNeedSpeedBody>("The speed", body) {
+        Ok(SetNeedSpeedBody { speed }) => {
+            answer(&app.0.daemon.set_need_speed(&id, &need, &speed).await)
+        }
+        Err(refusal) => refusal.into_response(),
+    }
 }
 
 async fn open(State(app): State<App>, body: Result<Bytes, BytesRejection>) -> Response {

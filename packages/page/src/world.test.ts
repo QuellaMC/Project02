@@ -139,8 +139,8 @@ const port: HerWorld = {
     entry('22T08:00', {kind: 'character', id: 'juno'}, 'went', 'The Bakery'),
   ],
   kinds: [
-    {id: 'gift', name: 'Gift', icon: 'gift', tint: 'pink'},
-    {id: 'food', name: 'Food', icon: 'fork', tint: 'orange'},
+    {id: 'gift', name: 'Gift', icon: 'gift', tint: 'pink', runsOut: false},
+    {id: 'food', name: 'Food', icon: 'fork', tint: 'orange', runsOut: true},
   ],
 };
 

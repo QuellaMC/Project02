@@ -9,6 +9,7 @@ mod conversation;
 mod diagnostic;
 mod event;
 mod health;
+mod needs;
 mod packages;
 mod pairing;
 mod phone;
@@ -48,6 +49,10 @@ pub use health::{
     CharacterState, CharacterSummary, ConfigHealth, ConnectorPresence, Health, MaintenanceFailure,
     PackageReport, PackagesHealth, PersonAccount, RosterState, StartOutcome, StartRefusal,
 };
+pub use needs::{
+    Need, NeedSpeed, NeedStep, NeedsOutcome, NeedsRefusal, NeedsView, SetNeedSpeedBody,
+    SwitchNeedsBody,
+};
 pub use packages::{
     AddCharacterOutcome, AddCharacterRefusal, CharacterFeature, CharacterInstalled,
     CharacterPreviewOutcome, CharacterPreviewRefusal, RemoveCharacterOutcome,
@@ -68,6 +73,6 @@ pub use refusal::{ErrorBody, Refusal};
 pub use text::{BotUsername, ParseBotUsernameError, ParseShortError, ParseTextError, Short, Text};
 pub use world::{
     LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, RemoveThingOutcome, RemoveThingRefusal,
-    WorldCharacter, WorldDeed, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
-    WorldPlace, WorldRefusal, WorldThing, WorldView, WorldWords,
+    WorldCharacter, WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind,
+    WorldNamed, WorldOutcome, WorldPlace, WorldRefusal, WorldThing, WorldView, WorldWords,
 };
