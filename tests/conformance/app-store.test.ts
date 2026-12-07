@@ -495,10 +495,11 @@ it("store.her-apps: a client reads each of her apps with the line she knows it b
   const listed = (
     id: string,
     summary: string,
+    version: string,
     source: string,
     wakes: boolean,
     mayWake = true,
-  ) => ({id, summary, version: '1.0.0', source, wakes, mayWake});
+  ) => ({id, summary, version, source, wakes, mayWake});
 
   expect(await wire.letAppWake('mira', 'clock', false)).toEqual({
     status: 'ok',
@@ -515,14 +516,16 @@ it("store.her-apps: a client reads each of her apps with the line she knows it b
       listed(
         'clock',
         'Alarms, timers, and the time anywhere',
+        '1.1.0',
         'built_in',
         true,
         false,
       ),
-      listed('notes', 'Notes, quietly', 'catalog', false),
+      listed('notes', 'Notes, quietly', '1.0.0', 'catalog', false),
       listed(
         'store',
         'More apps, each reviewed by Project02',
+        '1.0.0',
         'built_in',
         false,
       ),

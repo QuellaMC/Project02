@@ -40,6 +40,7 @@ fn a_screen_reads_into_the_pieces_the_phone_knows_and_back() {
         {"kind": "readout", "text": "00:00.00",
          "live": {"counts": "up", "from": 1_794_571_440_000_i64}},
         {"kind": "text", "text": "No alarms"},
+        {"kind": "text", "header": "Other", "text": "No Alarms"},
         {"kind": "glance", "title": "Seattle", "text": "12°", "caption": "Light Rain",
          "detail": "H: 14°  L: 8°"},
         {"kind": "glance", "title": "Seattle", "text": "12°"},
@@ -50,6 +51,10 @@ fn a_screen_reads_into_the_pieces_the_phone_knows_and_back() {
         {"kind": "ranges", "rows": [
             {"label": "Wed", "low": "5°", "high": "14°", "from": 0, "to": 100},
             {"label": "Thu", "low": "9°", "high": "9°", "from": 44, "to": 44},
+        ]},
+        {"kind": "times", "header": "Sleep", "times": [
+            {"tile": {"icon": "moon", "tint": "indigo"}, "name": "Wind Down", "time": "11:30 PM"},
+            {"tile": {"icon": "sun", "tint": "orange"}, "name": "Wake Up", "time": "7:10 AM"},
         ]},
         {"kind": "field", "text": "how long to steep green tea", "icon": "magnifier"},
         {"kind": "field", "text": "green tea"},
@@ -83,8 +88,8 @@ fn a_screen_with_what_the_phone_does_not_know_is_refused_by_name() {
         (
             "chart",
             "Notes showed a screen the phone does not take: unknown variant `chart`, expected \
-             one of `list`, `readout`, `text`, `app`, `glance`, `strip`, `ranges`, `field`, \
-             `note`, `bubble`",
+             one of `list`, `readout`, `text`, `app`, `glance`, `strip`, `ranges`, `times`, \
+             `field`, `note`, `bubble`",
         ),
         (
             "colour",
@@ -95,7 +100,7 @@ fn a_screen_with_what_the_phone_does_not_know_is_refused_by_name() {
         (
             "size",
             "Notes showed a screen the phone does not take: unknown field `size`, expected \
-             `text`",
+             `header` or `text`",
         ),
         (
             "mine",
@@ -143,6 +148,11 @@ fn a_screen_whose_piece_breaks_its_rule_is_refused_by_the_rule() {
         format!("{start}{}", "a".repeat(chars - start.len()))
     };
     let said = |text: &str| json!({"items": [{"kind": "bubble", "from": "them", "text": text}]});
+    let times = |count: usize| {
+        let time = json!({"tile": {"icon": "sun", "tint": "orange"}, "name": "Wake Up", "time": "7:10 AM"});
+
+        json!({"items": [{"kind": "times", "times": vec![time; count]}]})
+    };
     let phone = showing(&json!({
         "untitled": {"items": [{"kind": "list", "rows": [{"subtitle": "Weekdays"}]}]},
         "one": strip(1),
@@ -158,11 +168,15 @@ fn a_screen_whose_piece_breaks_its_rule_is_refused_by_the_rule() {
         "longer": linked(&address(2_049)),
         "blank": said(" \n "),
         "said": said("Steep it for two minutes."),
+        "lone": times(1),
+        "pair": times(2),
+        "three": times(3),
     }));
     let strips = "a strip has fewer than 2 cells or more than 8";
     let counted = "ranges have no row or more than 10";
     let addressed =
         "a row's `url` is not an https:// or http:// address of 2,048 characters at most";
+    let paired = "times hold other than 2 times of day";
 
     for (view, rule) in [
         (
@@ -182,6 +196,9 @@ fn a_screen_whose_piece_breaks_its_rule_is_refused_by_the_rule() {
         ("longer", Some(addressed)),
         ("blank", Some("a bubble's `text` is blank")),
         ("said", None),
+        ("lone", Some(paired)),
+        ("pair", None),
+        ("three", Some(paired)),
     ] {
         assert_eq!(
             phone

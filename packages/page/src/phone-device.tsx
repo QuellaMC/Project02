@@ -14,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from 'react';
 
@@ -26,6 +27,7 @@ import type {
   ScreenItem,
   ScreenRange,
   ScreenRow,
+  ScreenTime,
 } from '@project02/wire/contract';
 import {avatarColor, iconOf, initialOf} from './look.ts';
 import {
@@ -296,9 +298,9 @@ function ThreadView({
 /**
  * A piece of a screen. Text alone on its screen is a quiet line in the
  * middle of it, as a view with nothing in it yet says so, and among other
- * pieces a paragraph. A row or an app's header carrying the id of an app
- * she waits on the person to install says so in place of its status. A
- * bubble stands at the side of whom it is from.
+ * pieces, or under a header, a paragraph. A row or an app's header
+ * carrying the id of an app she waits on the person to install says so in
+ * place of its status. A bubble stands at the side of whom it is from.
  */
 function Piece({
   item,
@@ -318,10 +320,7 @@ function Piece({
   switch (item.kind) {
     case 'list':
       return (
-        <section className="ui-section">
-          {item.header === undefined ? null : (
-            <h3 className="ui-head">{item.header}</h3>
-          )}
+        <Headed header={item.header}>
           <div className="ui-card">
             {item.rows.map((row, at) => (
               <Row
@@ -332,7 +331,7 @@ function Piece({
               />
             ))}
           </div>
-        </section>
+        </Headed>
       );
     case 'readout':
       return item.live === undefined ? (
@@ -341,8 +340,12 @@ function Piece({
         <CountingReadout readout={item} live={item.live} />
       );
     case 'text':
-      return (
+      return item.header === undefined ? (
         <p className={alone ? 'phone-quiet' : 'phone-text'}>{item.text}</p>
+      ) : (
+        <Headed header={item.header}>
+          <p className="phone-text">{item.text}</p>
+        </Headed>
       );
     case 'app':
       return <AppHeader app={item} waiting={waiting.has(item.id)} />;
@@ -352,6 +355,12 @@ function Piece({
       return <Strip cells={item.cells} />;
     case 'ranges':
       return <Ranges rows={item.rows} />;
+    case 'times':
+      return (
+        <Headed header={item.header}>
+          <Times times={item.times} />
+        </Headed>
+      );
     case 'field':
       return <Field field={item} />;
     case 'note':
@@ -361,6 +370,22 @@ function Piece({
         <p className={`phone-bubble phone-bubble-${item.from}`}>{item.text}</p>
       );
   }
+}
+
+/** A piece under its header, when it has one, as a list stands under its own. */
+function Headed({
+  header,
+  children,
+}: {
+  readonly header: string | undefined;
+  readonly children: ReactNode;
+}) {
+  return (
+    <section className="ui-section">
+      {header === undefined ? null : <h3 className="ui-head">{header}</h3>}
+      {children}
+    </section>
+  );
 }
 
 /**
@@ -547,6 +572,27 @@ function Strip({cells}: {readonly cells: readonly ScreenCell[]}) {
         <span key={at} className="phone-cell">
           <span className="phone-cell-label">{cell.label}</span>
           <span className="phone-cell-value">{cell.value}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Two times of day side by side on one card, a hairline between: each its
+ * tile with its name beside it, and its clock reading under them, large
+ * and thin.
+ */
+function Times({times}: {readonly times: readonly ScreenTime[]}) {
+  return (
+    <div className="ui-card phone-times">
+      {times.map((time, at) => (
+        <span key={at} className="phone-time">
+          <span className="phone-time-name">
+            <SolidTile icon={time.tile.icon} tint={time.tile.tint} size={22} />
+            {time.name}
+          </span>
+          <Clock time={time.time} className="phone-time-reading" />
         </span>
       ))}
     </div>

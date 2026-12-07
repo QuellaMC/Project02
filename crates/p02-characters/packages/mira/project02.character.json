@@ -45,5 +45,6 @@
       ]}
     ]
   },
-  "needs": {}
+  "needs": {},
+  "sleep": {"windDown": "23:30", "wakeUp": "07:10"}
 }

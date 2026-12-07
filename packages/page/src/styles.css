@@ -3668,6 +3668,55 @@ body:has(> #root > :is(.phone-window, .world-window)) {
 }
 
 /*
+ * Times: two times of day side by side on one card, a hairline between,
+ * each its tile with its name beside it, and its reading under them, large
+ * and thin, its AM or PM after it. The tile's corner is a quarter of its
+ * size, as a larger tile's is.
+ */
+.phone-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.phone-time {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px var(--text-inset) 13px;
+}
+
+.phone-time + .phone-time {
+  box-shadow: inset 1px 0 0 var(--divider);
+}
+
+.phone-time-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.phone-time-name > .tile {
+  border-radius: 5.5px;
+}
+
+.phone-time-reading {
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 300;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-time-reading .phone-period {
+  font-size: 15px;
+}
+
+/*
  * Ranges: rows on one card, 42 tall, each its label, its low, a bar and its
  * high. The rows share the card's columns, each as wide as its widest
  * words, so every bar is drawn on the same track and the rows' scale reads

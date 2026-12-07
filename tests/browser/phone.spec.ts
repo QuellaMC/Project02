@@ -321,6 +321,88 @@ test('page.phone-view-end: a view of an app whose views are tabs, longer than he
   });
 });
 
+test('page.phone-sleep: while her Clock keeps her sleep times, its Alarms view draws them on a card under Sleep, Wind Down and Wake Up side by side with a hairline between, each its tile beside its name, on indigo and on orange, and its time under them; her alarms stand under Other, below it', async ({
+  page,
+}) => {
+  const model = await startModelServer();
+  // Her Clock keeps her sleep times, 10:30 PM and 7:00 AM, and alarm a1,
+  // Yoga at 6:30 AM on weekdays, switched off.
+  const daemon = await startDaemon(
+    quietHome(model, {
+      storage: {
+        issued: {a: 1},
+        sleep: {
+          windDown: {hour: 22, minute: 30},
+          wakeUp: {hour: 7, minute: 0},
+        },
+        alarms: [
+          {
+            id: 'a1',
+            hour: 6,
+            minute: 30,
+            label: 'Yoga',
+            days: [1, 2, 3, 4, 5],
+            on: false,
+          },
+        ],
+      },
+    }),
+  );
+  const halves = page.locator('.phone-time');
+  const tiles = halves.locator('.tile');
+
+  await page.goto(phoneOf(daemon, 'mira'));
+  await clockIcon(page).click();
+  await expect(page.locator('.ui-head')).toHaveText(['Sleep', 'Other']);
+  await expect(halves).toHaveText(['Wind Down10:30 PM', 'Wake Up7:00 AM']);
+  await expect(page.locator('.ui-row')).toHaveText(['6:30 AMYoga, weekdays']);
+
+  const [card, other, alarms, drawn, drawnTiles, names, readings] =
+    await Promise.all([
+      boxOf(page.locator('.phone-times')),
+      boxOf(page.getByRole('heading', {name: 'Other'})),
+      boxOf(page.locator('.ui-row')),
+      boxesOf(halves),
+      boxesOf(tiles),
+      boxesOf(page.locator('.phone-time-name')),
+      boxesOf(page.locator('.phone-time-reading')),
+    ]);
+
+  expect({
+    halvesSideBySide: inTurn(drawn, beside),
+    halvesWhole: drawn.every(half => holds(card, half)),
+    tilesStartNames: drawnTiles.every((tile, at) => {
+      const name = names[at];
+
+      return (
+        name !== undefined &&
+        holds(name, tile) &&
+        Math.abs(tile.x - name.x) <= near
+      );
+    }),
+    timesUnderNames: names.every((name, at) => {
+      const reading = readings[at];
+
+      return reading !== undefined && under(name, reading);
+    }),
+    otherUnderCard: under(card, other),
+    alarmsUnderOther: under(other, alarms),
+  }).toEqual({
+    halvesSideBySide: true,
+    halvesWhole: true,
+    tilesStartNames: true,
+    timesUnderNames: true,
+    otherUnderCard: true,
+    alarmsUnderOther: true,
+  });
+  await expect(halves.last()).toHaveCSS(
+    'box-shadow',
+    `${await colourOf(page, '--divider')} 1px 0px 0px 0px inset`,
+  );
+  await expect(tiles.first()).toHaveCSS('background-color', 'rgb(86, 74, 222)');
+  await expect(tiles.last()).toHaveCSS('background-color', 'rgb(197, 83, 0)');
+});
+
 test("page.phone-button: her chat's Her Phone button opens her phone's address in a window and is pressed while that window shows her phone, a browser's popup with no pin; closing the window, or clicking the button again, leaves it plain; with her phone open, another character's takes the same window; a browser that blocks the window is told what to allow; once her settings switch her phone off, her chat has no button", async ({
   context,
   page,

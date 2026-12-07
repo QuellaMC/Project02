@@ -6,6 +6,7 @@ mod id;
 mod message;
 mod selection;
 mod session;
+mod sleep;
 
 pub use conversation::{Conversation, ParseConversationError, Participant};
 pub use event::{
@@ -23,3 +24,4 @@ pub use message::{
 };
 pub use selection::{SelectCharacterError, select_character};
 pub use session::{AppendMessageError, Session};
+pub use sleep::{SleepTimes, time_of_day};

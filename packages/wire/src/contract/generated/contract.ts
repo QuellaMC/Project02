@@ -1053,7 +1053,7 @@ text: string, caption?: string,
 /**
  * How the reading moves, when it does.
  */
-live?: LiveReading, } | { "kind": "text", text: string, } | { "kind": "app", 
+live?: LiveReading, } | { "kind": "text", header?: string, text: string, } | { "kind": "app", 
 /**
  * The app's own id, which she passes to an action.
  */
@@ -1069,7 +1069,7 @@ caption?: string,
 /**
  * A quieter line under the caption.
  */
-detail?: string, } | { "kind": "strip", cells: ReadonlyArray<ScreenCell>, } | { "kind": "ranges", rows: ReadonlyArray<ScreenRange>, } | { "kind": "field", text: string, icon?: string, } | { "kind": "note", text: string, } | { "kind": "bubble", from: BubbleFrom, text: string, };
+detail?: string, } | { "kind": "strip", cells: ReadonlyArray<ScreenCell>, } | { "kind": "ranges", rows: ReadonlyArray<ScreenRange>, } | { "kind": "times", header?: string, times: ReadonlyArray<ScreenTime>, } | { "kind": "field", text: string, icon?: string, } | { "kind": "note", text: string, } | { "kind": "bubble", from: BubbleFrom, text: string, };
 
 /**
  * One view of an app on her phone, as a person looking around it sees it:
@@ -1129,6 +1129,12 @@ url?: string, };
  * page's own set, as an app's on her home screen are.
  */
 export type ScreenTile = { icon: string, tint: string, };
+
+/**
+ * A time of day of a times piece: its tile, its name beside it, and its
+ * clock reading under them, large.
+ */
+export type ScreenTime = { tile: ScreenTile, name: string, time: string, };
 
 /**
  * The speed the person chooses for one of her needs, by its id.

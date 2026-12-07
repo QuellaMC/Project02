@@ -7,6 +7,7 @@ use p02_contracts::{
     PluginToolDefinitions, ProvidedTool, Registration, RegistrationError, RuntimePlugin,
     SessionHistoryFeed, StoreAccess,
 };
+use p02_core::SleepTimes;
 use p02_phone::Chats;
 use p02_shared::Identifier;
 use p02_world::{NeedsDefinition, WORLD_PLUGIN, WorldDefinition};
@@ -51,6 +52,7 @@ pub struct PluginHostBuilder {
         Option<NeedsDefinition>,
         Arc<dyn FileStoreBackend>,
     )>,
+    sleep: Option<SleepTimes>,
 }
 
 /// A plugin as it is enabled: its manifest, the values its character's
@@ -153,6 +155,7 @@ impl PluginHost {
             connections,
             chats,
             world: None,
+            sleep: None,
         }
     }
 
@@ -198,14 +201,22 @@ impl PluginHostBuilder {
         self
     }
 
+    /// When her package says she winds down and gets up, none when it says
+    /// nothing: what her phone is built with, for her Clock to take once.
+    #[must_use]
+    pub fn sleep(mut self, sleep: Option<SleepTimes>) -> Self {
+        self.sleep = sleep;
+        self
+    }
+
     /// Enables a plugin, to be built from `manifest` and `authored`, the
     /// values its character's settings give it by field name. Its hooks run
     /// after those of every plugin added before it. The host's own plugin,
     /// `runtime.plugin`, the host builds itself, linked to it; her phone,
-    /// with the App Store's catalog, the internet her apps reach and the
-    /// person's connections they ask a model through; and the world's, with
-    /// the world her package brings and what it says of her needs, whatever
-    /// factory comes with them.
+    /// with the App Store's catalog, the internet her apps reach, the
+    /// person's connections they ask a model through and when her package
+    /// says she sleeps; and the world's, with the world her package brings
+    /// and what it says of her needs, whatever factory comes with them.
     #[must_use]
     pub fn plugin(
         mut self,
@@ -269,6 +280,7 @@ impl PluginHostBuilder {
                         Arc::clone(&self.internet),
                         Arc::clone(&self.connections),
                         Arc::clone(&self.chats),
+                        self.sleep,
                     ),
                     None,
                 ),
@@ -443,6 +455,7 @@ impl fmt::Debug for PluginHostBuilder {
             .field("connections", &self.connections)
             .field("chats", &self.chats)
             .field("world", &self.world)
+            .field("sleep", &self.sleep)
             .finish()
     }
 }

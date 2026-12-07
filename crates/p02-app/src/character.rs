@@ -1478,7 +1478,8 @@ fn assemble(
         Arc::clone(&world.internet),
         Arc::new(connections),
         Arc::new(chats),
-    );
+    )
+    .sleep(definition.sleep);
     let builder = match &definition.world {
         Some(hers) => builder.world(
             hers.clone(),

@@ -125,8 +125,9 @@ impl MiraHome {
     /// Mira's host as her daemon builds it once her start merged her
     /// package's settings into hers: every listed plugin her settings run,
     /// with the values they give it, `asking` asking the person, her
-    /// settings handed to the host's own plugin, and the world her package
-    /// brings, with what it says of her needs, to the world's.
+    /// settings handed to the host's own plugin, the world her package
+    /// brings, with what it says of her needs, to the world's, and when it
+    /// says she sleeps to her phone.
     pub(crate) fn mira(&self, asking: Arc<dyn Confirmer>) -> PluginHost {
         let discovery = discover(self.home.root());
         let mira = discovery.find("mira").unwrap();
@@ -152,7 +153,8 @@ impl MiraHome {
                     Arc::new(Unconnected),
                     Arc::new(Quiet),
                 )
-                .world(world, mira.needs.clone(), files),
+                .world(world, mira.needs.clone(), files)
+                .sleep(mira.sleep),
                 |builder, (plugin, values)| {
                     let (manifest, _, factory) = bundled(plugin.as_str());
 

@@ -4335,6 +4335,9 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "header": {
+              "type": "string"
+            },
             "text": {
               "type": "string"
             },
@@ -4347,7 +4350,7 @@
             "kind",
             "text"
           ],
-          "description": "Plain words: a line alone on a view with nothing in it yet, or a\nparagraph among other pieces."
+          "description": "Plain words: a line alone on a view with nothing in it yet, or a\nparagraph among other pieces, under a header when it has one, as a\npart of a view that holds nothing yet."
         },
         {
           "type": "object",
@@ -4456,6 +4459,30 @@
             "rows"
           ],
           "description": "1 to 10 rows on one card, each a bar between its low and its high on\na scale the rows share, as the days ahead."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "header": {
+              "type": "string"
+            },
+            "times": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ScreenTime"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "times"
+            }
+          },
+          "required": [
+            "kind",
+            "times"
+          ],
+          "description": "Two times of day side by side on one card, under a header if it has\none, as when she winds down and when she gets up."
         },
         {
           "type": "object",
@@ -4692,6 +4719,27 @@
         "tint"
       ],
       "description": "An app's tile as a screen draws it: its icon and its tint, names of the\npage's own set, as an app's on her home screen are."
+    },
+    "ScreenTime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tile": {
+          "$ref": "#/$defs/ScreenTile"
+        },
+        "name": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tile",
+        "name",
+        "time"
+      ],
+      "description": "A time of day of a times piece: its tile, its name beside it, and its\nclock reading under them, large."
     },
     "SetNeedSpeedBody": {
       "type": "object",

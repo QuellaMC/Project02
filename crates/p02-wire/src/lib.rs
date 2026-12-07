@@ -66,7 +66,7 @@ pub use phone::{
     AppAccount, AppConnection, AppModel, AppSignIn, AppSignedIn, AppSource, AppView, BubbleFrom,
     LiveReading, PhoneApp, PhoneDid, PhoneFront, PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing,
     Screen, ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow,
-    ScreenTile,
+    ScreenTile, ScreenTime,
 };
 pub use protocol::{PROTOCOL_VERSION, ProtocolVersion};
 pub use refusal::{ErrorBody, Refusal};

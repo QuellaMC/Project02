@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use p02_core::{CharacterProfile, LanguageTag, SpeakerName};
+use p02_core::{CharacterProfile, LanguageTag, SleepTimes, SpeakerName, time_of_day};
 use p02_shared::Identifier;
 use p02_world::{
     NeedsDefinition, NeedsDefinitionError, WORLD_PLUGIN, WorldDefinition, WorldDefinitionError,
@@ -18,7 +18,8 @@ pub(crate) const MAX_DESCRIPTOR_BYTES: usize = 64 * 1024;
 /// when it gives one, the language she speaks when it names one, the
 /// persona the model is given, the version of that content, the plugins
 /// she expects, her translation notes, the world she comes from when it
-/// brings one, and her needs when it says she has any.
+/// brings one, her needs when it says she has any, and when she sleeps
+/// when it says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterDefinition {
     pub profile: CharacterProfile,
@@ -39,6 +40,9 @@ pub struct CharacterDefinition {
     /// What her package says of her needs: only a package that brings a
     /// world says she has any.
     pub needs: Option<NeedsDefinition>,
+    /// When she winds down and when she gets up: her phone's Clock takes
+    /// them as its own once, and from then on they are hers.
+    pub sleep: Option<SleepTimes>,
 }
 
 /// A character's persona: one section or more, in order, none blank.
@@ -188,6 +192,11 @@ pub enum ParseDescriptorError {
     NeedsWithoutWorld,
     #[error("character package {0}")]
     Needs(NeedsDefinitionError),
+    #[error(
+        "character package sleep.{0} must be a time of day on a 24-hour clock, written HH:MM, \
+         such as \"07:00\""
+    )]
+    InvalidSleepTime(&'static str),
 }
 
 impl ParseDescriptorError {
@@ -219,6 +228,9 @@ impl ParseDescriptorError {
             }
             Self::NotAnObject("translation") => {
                 "This file gives the character's translation notes in a way the app cannot read."
+            }
+            Self::NotAnObject("sleep") | Self::InvalidSleepTime(_) => {
+                "This file gives the character's sleep times in a way the app cannot read."
             }
             Self::NotAnObject(_)
             | Self::InvalidPluginList(_)
@@ -264,6 +276,7 @@ impl CharacterDefinition {
         let translation = translation(descriptor)?;
         let world = world(descriptor)?;
         let needs = needs(descriptor, world.as_ref())?;
+        let sleep = sleep(descriptor)?;
 
         Ok(Self {
             profile,
@@ -275,6 +288,7 @@ impl CharacterDefinition {
             translation,
             world,
             needs,
+            sleep,
         })
     }
 
@@ -483,6 +497,26 @@ fn needs(
     NeedsDefinition::from_value(needs)
         .map(Some)
         .map_err(ParseDescriptorError::Needs)
+}
+
+/// When she sleeps, when her package says: both times, each as a package
+/// writes a time of day, whether or not it brings a world.
+fn sleep(descriptor: &Map<String, Value>) -> Result<Option<SleepTimes>, ParseDescriptorError> {
+    if descriptor.get("sleep").is_none() {
+        return Ok(None);
+    }
+
+    let sleep = object(descriptor.get("sleep"), "sleep")?;
+    let time = |member: &'static str| {
+        text(sleep, member)
+            .and_then(time_of_day)
+            .ok_or(ParseDescriptorError::InvalidSleepTime(member))
+    };
+
+    Ok(Some(SleepTimes {
+        wind_down: time("windDown")?,
+        wake_up: time("wakeUp")?,
+    }))
 }
 
 /// The object `value` holds, or the refusal naming `part`.
@@ -851,6 +885,71 @@ mod tests {
                 .plainly(),
             "This file says the character has needs, but gives her no world to have them in."
         );
+    }
+
+    #[test]
+    fn her_sleep_times_are_read_with_or_without_a_world_and_refused_naming_the_member() {
+        let times = |bytes: &[u8]| {
+            CharacterDefinition::from_descriptor(bytes)
+                .unwrap()
+                .sleep
+                .map(|sleep| (sleep.wind_down.to_string(), sleep.wake_up.to_string()))
+        };
+        let sleep = |given: Value| with(&[("/sleep", given)]);
+        let mut in_a_world = descriptor();
+
+        in_a_world["world"] = json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]});
+        in_a_world["sleep"] = json!({"windDown": "00:05", "wakeUp": "09:45"});
+
+        assert_eq!(
+            times(&sleep(
+                json!({"windDown": "23:30", "wakeUp": "07:00", "nap": "14:00"})
+            )),
+            Some(("23:30:00".to_owned(), "07:00:00".to_owned()))
+        );
+        assert_eq!(
+            times(in_a_world.to_string().as_bytes()),
+            Some(("00:05:00".to_owned(), "09:45:00".to_owned()))
+        );
+        assert_eq!(times(descriptor().to_string().as_bytes()), None);
+
+        for (given, fragment) in [
+            (json!("23:30"), "character package sleep must be an object"),
+            (
+                json!({"wakeUp": "07:00"}),
+                "character package sleep.windDown must be a time of day on a 24-hour clock, \
+                 written HH:MM, such as \"07:00\"",
+            ),
+            (
+                json!({"windDown": "24:00", "wakeUp": "07:00"}),
+                "sleep.windDown",
+            ),
+            (
+                json!({"windDown": "23:60", "wakeUp": "07:00"}),
+                "sleep.windDown",
+            ),
+            (json!({"windDown": "23:30"}), "sleep.wakeUp"),
+            (
+                json!({"windDown": "23:30", "wakeUp": "7:00"}),
+                "sleep.wakeUp",
+            ),
+            (
+                json!({"windDown": "23:30", "wakeUp": "07:00:00"}),
+                "sleep.wakeUp",
+            ),
+            (json!({"windDown": "23:30", "wakeUp": 700}), "sleep.wakeUp"),
+        ] {
+            let refusal = CharacterDefinition::from_descriptor(&sleep(given)).unwrap_err();
+
+            assert!(
+                refusal.to_string().contains(fragment),
+                "{refusal} lacks {fragment}"
+            );
+            assert_eq!(
+                refusal.plainly(),
+                "This file gives the character's sleep times in a way the app cannot read."
+            );
+        }
     }
 
     #[test]

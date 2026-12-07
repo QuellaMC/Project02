@@ -37,7 +37,7 @@ use p02_wire::{
     ReadOutcome, ReadRefusal, Ready, Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal,
     RemoveThingOutcome, RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen,
     ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile,
-    SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
+    ScreenTime, SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
     StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
     TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
     WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace,
@@ -1197,7 +1197,8 @@ fn phone() -> (PhoneApp, Screen) {
                     live: Some(LiveReading::Up { from: then }),
                 },
                 ScreenItem::Text {
-                    text: "No World Clocks".to_owned(),
+                    header: words("Other"),
+                    text: "No Alarms".to_owned(),
                 },
                 ScreenItem::Glance {
                     title: "Seattle".to_owned(),
@@ -1225,6 +1226,27 @@ fn phone() -> (PhoneApp, Screen) {
                         from: 33,
                         to: 100,
                     }],
+                },
+                ScreenItem::Times {
+                    header: words("Sleep"),
+                    times: vec![
+                        ScreenTime {
+                            tile: ScreenTile {
+                                icon: "moon".to_owned(),
+                                tint: "indigo".to_owned(),
+                            },
+                            name: "Wind Down".to_owned(),
+                            time: "11:30 PM".to_owned(),
+                        },
+                        ScreenTime {
+                            tile: ScreenTile {
+                                icon: "sun".to_owned(),
+                                tint: "orange".to_owned(),
+                            },
+                            name: "Wake Up".to_owned(),
+                            time: "7:10 AM".to_owned(),
+                        },
+                    ],
                 },
                 ScreenItem::Field {
                     text: "how long to steep green tea".to_owned(),
