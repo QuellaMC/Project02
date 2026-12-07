@@ -791,30 +791,40 @@ test('page.settings-feature-switch: Reply Style switched on from her page, with 
   );
 });
 
-test('page.settings-heartbeat: her page has a Heartbeat group whose A Moment to Herself is 30 min on a new home; another choice saves at the click and is still chosen after a reload, and the group is hidden while she is off', async ({
+test('page.settings-heartbeat: her page has a Heartbeat group whose A Moment to Herself is a menu of its six choices, 5 min on a new home, with what it is for under the card; another choice saves at the choice and is still chosen after a reload, and the group is hidden while she is off', async ({
   page,
 }) => {
   const {home, daemon} = await miraHome({});
   const group = page.getByRole('heading', {name: 'Heartbeat', exact: true});
-  const choice = (name: string) =>
-    page
-      .getByRole('radiogroup', {name: 'A Moment to Herself'})
-      .getByRole('radio', {name, exact: true});
+  const menu = page.getByRole('combobox', {name: 'A Moment to Herself'});
 
   await page.goto(daemon.url);
   await page.getByRole('button', {name: 'Settings for Mira'}).click();
   await expect(group).toBeVisible();
-  await expect(choice('30 min')).toHaveAttribute('aria-checked', 'true');
+  await expect(menu.locator('option')).toHaveText([
+    'Off',
+    '5 min',
+    '10 min',
+    '15 min',
+    '30 min',
+    '1 hour',
+  ]);
+  await expect(menu.locator('option:checked')).toHaveText('5 min');
+  await expect(
+    page.getByText(
+      'How often she gets a moment of her own while you are quiet, to think, use what she has, or write to you. Asleep, she gets one an hour. Each moment uses your AI model.',
+      {exact: true},
+    ),
+  ).toBeVisible();
 
-  await choice('2 hours').click();
+  await menu.selectOption({label: '10 min'});
   await expect
     .poll(() => characterConfig(home, 'mira'))
-    .toMatchObject({project02: {heartbeat: '2h'}});
+    .toMatchObject({project02: {heartbeat: '10m'}});
 
   await page.reload();
   await page.getByRole('button', {name: 'Settings for Mira'}).click();
-  await expect(choice('2 hours')).toHaveAttribute('aria-checked', 'true');
-  await expect(choice('30 min')).toHaveAttribute('aria-checked', 'false');
+  await expect(menu.locator('option:checked')).toHaveText('10 min');
 
   await page.getByRole('switch', {name: 'Mira is on'}).click();
   await expect(

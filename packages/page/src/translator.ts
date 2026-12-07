@@ -8,8 +8,8 @@
  */
 import type {CharacterSummary} from '@project02/wire/contract';
 import {
+  menuChoices,
   servicesOffered,
-  suggestedChoices,
   valueNow,
   type Option,
   type ServiceChoice,
@@ -87,7 +87,7 @@ export function languageAt(
   return {
     field,
     ...(value === undefined ? {} : {value}),
-    options: suggestedChoices(field, value, languageName),
+    options: menuChoices(field, value, languageName),
   };
 }
 

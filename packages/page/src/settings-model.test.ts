@@ -18,6 +18,7 @@ import {
   keyPlaceholder,
   labelOf,
   marks,
+  menuChoices,
   offerOf,
   ownModelExtras,
   ownModelRows,
@@ -30,7 +31,6 @@ import {
   servicesListed,
   setupPage,
   sidebarOf,
-  suggestedChoices,
   switchedOn,
   telegramNotRunning,
   telegramOn,
@@ -799,18 +799,27 @@ describe('settings model', () => {
     expect(serviceArt('elsewhere')).toEqual({icon: 'grid', tint: 'gray'});
   });
 
-  it('offers a model from the list its service suggests, in their words, and one typed in among them as it is', () => {
+  it('offers a model from the list its service suggests, in their words, and one typed in among them as it is; a choice offers what it allows, and a value kept that it no longer takes among them as it is', () => {
     const model = field('openaiModel', openaiModel, 'gpt-6-luna');
     const listed = Object.entries(openaiModels).map(([value, label]) => ({
       value,
       label,
     }));
+    const pace = field('heartbeat', {
+      allowedValues: ['off', '5m'],
+      choices: {off: 'Off', '5m': '5 min'},
+    });
 
-    expect(suggestedChoices(model, 'gpt-6-luna')).toEqual(listed);
-    expect(suggestedChoices(model, undefined)).toEqual(listed);
-    expect(suggestedChoices(model, 'gpt-7-preview')).toEqual([
+    expect(menuChoices(model, 'gpt-6-luna')).toEqual(listed);
+    expect(menuChoices(model, undefined)).toEqual(listed);
+    expect(menuChoices(model, 'gpt-7-preview')).toEqual([
       ...listed,
       {value: 'gpt-7-preview', label: 'gpt-7-preview'},
+    ]);
+    expect(menuChoices(pace, '2h')).toEqual([
+      {value: 'off', label: 'Off'},
+      {value: '5m', label: '5 min'},
+      {value: '2h', label: '2h'},
     ]);
   });
 

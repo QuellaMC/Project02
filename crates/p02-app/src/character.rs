@@ -3,8 +3,9 @@
 //! confirmations and her phone's rings, which answers what it is asked in
 //! the order it was asked, takes the lines in her inbox one at a time while
 //! she is ready, gives her a moment of her own whenever something on her
-//! phone rings or she has been quiet for as long as her heartbeat says, and
-//! between two steps reads whether she is to stop.
+//! phone rings or she has been quiet for as long as her heartbeat says, an
+//! hour while she is asleep in her world, and between two steps reads
+//! whether she is to stop.
 
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,10 +49,15 @@ use crate::phone::HerChats;
 use crate::reconcile::settings_now;
 use crate::rings::{Rings, rang, ringing};
 use crate::translator::Between;
+use crate::world::asleep;
 
 /// What a character whose settings choose no AI service needs, which the
 /// settings page answers.
 const NO_SERVICE: &str = "Choose an AI service.";
+
+/// How many minutes apart her moments of her own come while she is asleep
+/// in her world, whatever her heartbeat says.
+const ASLEEP: u32 = 60;
 
 /// What a character's actor publishes of her, read without a round trip.
 #[derive(Clone, Debug)]
@@ -317,13 +323,32 @@ struct Actor {
     her: Her,
     commands: mpsc::UnboundedReceiver<Command>,
     parts: Option<Parts>,
-    /// Since when she has been quiet in this run: since her thread with the
-    /// person opened, her last turn ended, or her boot found her thread
-    /// made before; none while her thread has never been made.
-    quiet: Option<Instant>,
+    /// How she has been quiet in this run: since her thread with the person
+    /// opened, her last turn ended, or her boot found her thread made
+    /// before; none while her thread has never been made.
+    quiet: Option<Quiet>,
     /// Her phone's rings, which this run keeps: a restart after a turn the
     /// runtime failed is not a start, so a ring held stays held.
     rings: Rings,
+}
+
+/// A stretch in which she has been quiet: since when, and whether her world
+/// said she was asleep when a moment of her own came due in it, which then
+/// waits for the hour.
+#[derive(Clone, Copy, Debug)]
+struct Quiet {
+    since: Instant,
+    asleep: bool,
+}
+
+impl Quiet {
+    /// One that begins now, in which no moment has come due yet.
+    fn now() -> Self {
+        Self {
+            since: Instant::now(),
+            asleep: false,
+        }
+    }
 }
 
 /// What begins a turn of hers: the person's line, what rang on her phone,
@@ -416,21 +441,24 @@ impl Actor {
 
     /// She woke by herself: what rang on her phone by the wall clock begins
     /// a moment of her own, and when nothing did, her heartbeat begins one
-    /// once it is due.
+    /// once it is due, unless it waits for the hour.
     async fn wake(&mut self) {
         let rang = self.rings.due(&Timestamp::now());
 
         if !rang.is_empty() {
             self.moment(Cause::Rang(rang)).await;
-        } else if self.due().is_some_and(|due| due <= Instant::now()) {
+        } else if self.due().is_some_and(|due| due <= Instant::now())
+            && !self.waits_for_the_hour().await
+        {
             self.moment(Cause::Heartbeat).await;
         }
     }
 
     /// When her next moment of her own is due: one period of her heartbeat
-    /// after she has been quiet since, while she is ready and her heartbeat
-    /// is not off. A moment missed is never made up: she has been quiet
-    /// since an instant of this run.
+    /// after she has been quiet since, or an hour once her world said she
+    /// was asleep, while she is ready and her heartbeat is not off. A
+    /// moment missed is never made up: she has been quiet since an instant
+    /// of this run.
     fn due(&self) -> Option<Instant> {
         let minutes = self
             .parts
@@ -440,14 +468,38 @@ impl Actor {
             .settings
             .host()
             .heartbeat?;
+        let quiet = self.quiet?;
+        let minutes = if quiet.asleep { ASLEEP } else { minutes.get() };
 
-        self.quiet?.checked_add(
-            self.her
-                .world
-                .durations
-                .minute
-                .saturating_mul(minutes.get()),
-        )
+        quiet
+            .since
+            .checked_add(self.her.world.durations.minute.saturating_mul(minutes))
+    }
+
+    /// Whether the moment of her own that came due waits for the hour: her
+    /// world, asked now, says she is asleep, less than an hour into her
+    /// quiet, which keeps that she was until it ends, at her next turn.
+    async fn waits_for_the_hour(&mut self) -> bool {
+        let hour = self.her.world.durations.minute.saturating_mul(ASLEEP);
+        let Some(quiet) = self.quiet.filter(|quiet| {
+            quiet
+                .since
+                .checked_add(hour)
+                .is_some_and(|hour| Instant::now() < hour)
+        }) else {
+            return false;
+        };
+        let (world, id) = (Arc::clone(&self.her.world), self.her.id.clone());
+
+        if !blocking(move || asleep(&world, &id)).await {
+            return false;
+        }
+
+        self.quiet = Some(Quiet {
+            asleep: true,
+            ..quiet
+        });
+        true
     }
 
     async fn handle(&mut self, command: Command) {
@@ -540,7 +592,7 @@ impl Actor {
             }
             Err(error) => {
                 self.parts = Some(parts);
-                self.quiet = Some(Instant::now());
+                self.quiet = Some(Quiet::now());
 
                 if let Cause::Rang(told) = cause {
                     self.rings.hold(told);
@@ -599,7 +651,7 @@ impl Actor {
         let phone = parts.built.phone();
 
         self.parts = Some(parts);
-        self.quiet = Some(Instant::now());
+        self.quiet = Some(Quiet::now());
 
         let (ending, failure) = self.ended(taken);
         let (removed, told) = match cause {
@@ -762,7 +814,7 @@ impl Actor {
                 self.her.note_maintenance(skipped.to_owned());
             }
 
-            self.quiet = Some(Instant::now());
+            self.quiet = Some(Quiet::now());
             opened
         };
 
@@ -777,7 +829,7 @@ impl Actor {
             Ok(Assembled { built, state }) => {
                 let phone = built.phone();
 
-                self.quiet = self.her.met(&built.character).await.then(Instant::now);
+                self.quiet = self.her.met(&built.character).await.then(Quiet::now);
                 self.parts = Some(Parts {
                     built,
                     thread: None,

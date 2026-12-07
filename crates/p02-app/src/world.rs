@@ -1,10 +1,11 @@
-//! The world a character lives in as a client reads it, from the home's
+//! The world a character lives in as the daemon reads it, from the home's
 //! files of it whether she runs or not: everything a person sees of it;
-//! and the person's hand in it, a thing left in a place with a note, and a
-//! thing removed, whoever it is from. Each is their own act, which asks
-//! nobody, made under a lease of the world's files, and each that changed
-//! the world says so on the stream. Nothing tells her: she finds what was
-//! left when she is next told what is around her there.
+//! whether she is asleep there, which her heartbeat asks; and the person's
+//! hand in it, a thing left in a place with a note, and a thing removed,
+//! whoever it is from. Each is their own act, which asks nobody, made under
+//! a lease of the world's files, and each that changed the world says so on
+//! the stream. Nothing tells her: she finds what was left when she is next
+//! told what is around her there.
 //!
 //! While her translator stands between her and the person, by the rule
 //! that says so for their messages, her world is in her language and the
@@ -266,6 +267,16 @@ impl Daemon {
             .words_for_person(model.as_ref(), &names, newest.as_ref())
             .await
     }
+}
+
+/// Whether `character` is asleep in the world she lives in, as it says
+/// brought up to now, so one who fell asleep by herself, or woke, is as she
+/// is; no while she has none, or it cannot be read. Read on the calling
+/// thread, which waits on the disk.
+pub(crate) fn asleep(world: &World, character: &Identifier) -> bool {
+    HerWorld::of(world, &discover(world.home.root()), character.as_str())
+        .and_then(|her| her.with(|living, _, _| Ok(living.is_asleep())))
+        .unwrap_or(false)
 }
 
 impl WorldTranslator {

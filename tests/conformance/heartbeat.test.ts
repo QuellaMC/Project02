@@ -10,18 +10,22 @@ import {
   openEvents,
   own,
   silent,
+  type Events,
   type Frame,
 } from './harness/events.ts';
 import {
   characterJson,
   configJson,
   createHome,
+  level,
+  needsStood,
   sessionLog,
 } from './harness/home.ts';
 import {
   calling,
   finish,
   headed,
+  herself,
   messagesOf,
   reply,
   startModelServer,
@@ -45,6 +49,8 @@ import {
 const minute = 100;
 /** A heartbeat of a quarter of an hour, in milliseconds. */
 const heartbeat = 15 * minute;
+/** An hour, in milliseconds: how far apart her moments come while she is asleep. */
+const hour = 60 * minute;
 const shortened = {PROJECT02_TEST_DURATIONS: `minute=${String(minute)}`};
 /** The minute shortened, and a ping each half second the stream is silent: a clock to outlast a heartbeat by. */
 const pinging = {
@@ -65,6 +71,23 @@ function heartbeatHome(model: ModelServer): string {
       mira: {'config.json': configJson({project02: {heartbeat: '15m'}})},
     },
   });
+}
+
+/** A daemon at the shortened minute, of a home where Mira answers through `model` at the heartbeat she has unless she chooses one, and her world says her needs stood a minute ago as `levels` says; her thread with the person is not open yet, so no moment of hers has begun. */
+async function needing(
+  model: ModelServer,
+  levels: Readonly<Record<string, object>>,
+): Promise<{readonly wire: Wire; readonly events: Events}> {
+  const home = createHome({
+    'config.json': configJson({project02: model.settings}),
+  });
+  const daemon = await startDaemon(home, shortened);
+  const wire = wireOf(daemon);
+
+  await wire.world('mira');
+  needsStood(home, 'the-port', 'mira', levels);
+
+  return {wire, events: await openEvents(daemon)};
 }
 
 function dataOf(frame: Frame | undefined): Record<string, unknown> {
@@ -484,7 +507,7 @@ it('heartbeat.person-first: a line that comes while a moment of hers runs is ans
   ).toEqual(['morning', 'her own', 'there', 'now']);
 });
 
-it("heartbeat.setting: off means no moment, each character's heartbeat is her own and the home has none, half an hour unless she has one, a change while she runs applies without a restart, and a value not among the choices is refused", async () => {
+it("heartbeat.setting: off means no moment, each character's heartbeat is her own and the home has none, five minutes unless she has one, a change while she runs applies without a restart, and a value not among the choices is refused", async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -510,11 +533,11 @@ it("heartbeat.setting: off means no moment, each character's heartbeat is her ow
   expect(await hostField(wire, nova, 'heartbeat')).toMatchObject({
     label: 'A Moment to Herself',
     authored: {configured: false},
-    effective: {source: 'default', value: '30m'},
+    effective: {source: 'default', value: '5m'},
   });
   expect(await hostField(wire, {scope: 'global'}, 'heartbeat')).toBe(undefined);
 
-  // Two of Nova's moments, half an hour apart, and none of Mira's.
+  // Two of Nova's moments, five minutes apart, and none of Mira's.
   await events.next(own('turn_completed', 'nova'));
   await events.next(own('turn_completed', 'nova'));
   expect(events.frames.filter(own('turn_running', 'mira'))).toEqual([]);
@@ -526,6 +549,14 @@ it("heartbeat.setting: off means no moment, each character's heartbeat is her ow
     path: 'project02.heartbeat',
     value: 'off',
   });
+  // Nova built again, her heartbeat off: a moment of hers may have begun
+  // before, and none begins after.
+  await events.next(
+    frameOf('state_changed', {characterId: 'nova', state: 'ready'}),
+  );
+
+  const off = events.frames.length;
+
   await saveConfig(wire, mira, {
     kind: 'set',
     path: 'project02.heartbeat',
@@ -533,14 +564,14 @@ it("heartbeat.setting: off means no moment, each character's heartbeat is her ow
   });
   await events.next(own('turn_completed', 'mira'));
   await events.next(own('turn_completed', 'mira'));
-  expect(
-    events.frames.slice(changed).filter(own('turn_running', 'nova')),
-  ).toEqual([]);
+  expect(events.frames.slice(off).filter(own('turn_running', 'nova'))).toEqual(
+    [],
+  );
   expect(statesSince(changed, 'mira')).toEqual(['ready']);
   expect(statesSince(changed, 'nova')).toEqual(['ready']);
 
   for (const [target, value] of [
-    [mira, '10m'],
+    [mira, '2h'],
     [{scope: 'global'}, '15m'],
   ] as const) {
     expect(
@@ -558,6 +589,36 @@ it("heartbeat.setting: off means no moment, each character's heartbeat is her ow
   expect(await hostField(wire, mira, 'heartbeat')).toMatchObject({
     authored: {configured: true, value: '15m'},
   });
+});
+
+it('heartbeat.asleep: once she goes to sleep in a moment of her own, her next comes an hour after it, not five minutes, and finds her asleep', async () => {
+  const model = await startModelServer();
+  // Tired enough to sleep for hours: she wakes by herself in no test.
+  const {wire, events} = await needing(model, {tiredness: level(90_000)});
+
+  model.answer(calling(['world_sleep', {}]), nothing, nothing);
+  await conversationOf(wire, 'mira');
+  await nextMoment(events);
+
+  const slept = performance.now();
+
+  await events.next(own('turn_running'));
+  expect(performance.now() - slept).toBeGreaterThanOrEqual(hour / 2);
+  await events.next(own('turn_completed'));
+  expect(herself(model.requests[2])).toBe(
+    '- You are asleep. You fell asleep just now.',
+  );
+});
+
+it("heartbeat.lonely: a moment of her own, which no line of the person's begins, leaves her loneliness as it stands: she is told she feels very lonely", async () => {
+  const model = await startModelServer();
+  const {wire, events} = await needing(model, {loneliness: level(90_000)});
+
+  model.answer(nothing);
+  await conversationOf(wire, 'mira');
+  await nextMoment(events);
+
+  expect(herself(model.requests[0])).toBe('- You feel very lonely.');
 });
 
 it('heartbeat.not-before-met: a character whose thread was never opened has no moment, and after a restart with no client opening anything, one whose thread was has hers a heartbeat after her start', async () => {

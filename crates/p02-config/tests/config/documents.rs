@@ -112,7 +112,7 @@ fn a_hand_written_document_keeps_every_value_its_fields_take() {
             &document(json!({"project02": {
                 "userLanguage": "ja",
                 "enabled": false,
-                "heartbeat": "2h",
+                "heartbeat": "10m",
                 "roleModelProvider": "openai",
                 "openaiModel": "gpt-5.6-terra",
                 "translationWords": [{"hers": "ダーリン", "shown": "Darling"}],
@@ -177,7 +177,7 @@ fn a_hand_written_document_keeps_every_value_its_fields_take() {
     );
     assert_eq!(host.nvidia_model.as_deref(), Some("meta/llama"));
     assert!(!host.enabled);
-    assert_eq!(host.heartbeat, NonZeroU32::new(120));
+    assert_eq!(host.heartbeat, NonZeroU32::new(10));
     assert_eq!(host.context_window_tokens.get(), 4096);
     assert_eq!(
         host.nvidia_base_url

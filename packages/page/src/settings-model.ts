@@ -70,24 +70,25 @@ export function controlOf(field: Field): Control {
 }
 
 /**
- * What a select of a field's suggested values offers: each in its words,
- * then the value in effect when it is none of them, so a value typed in is
- * one of the choices, in the words `named` gives it: as it is, unless
+ * What a menu of a field's values offers: each it allows, else each it
+ * suggests, in its words, then the value in effect when it is none of
+ * them, so a value typed in, or one kept that the field no longer takes,
+ * is one of the choices, in the words `named` gives it: as it is, unless
  * another name says it better.
  */
-export function suggestedChoices(
+export function menuChoices(
   field: Field,
   value: string | undefined,
   named: (unlisted: string) => string = unlisted => unlisted,
 ): readonly Option[] {
-  const suggested = field.suggestedValues ?? [];
+  const listed = field.allowedValues ?? field.suggestedValues ?? [];
 
   return [
-    ...suggested.map(choice => ({
+    ...listed.map(choice => ({
       value: choice,
       label: choiceWords(field, choice),
     })),
-    ...(value === undefined || suggested.includes(value)
+    ...(value === undefined || listed.includes(value)
       ? []
       : [{value, label: named(value)}]),
   ];

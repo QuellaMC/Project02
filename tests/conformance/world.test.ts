@@ -1,17 +1,25 @@
-import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
 import {startDaemon, type Daemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
-import {characterJson, configJson, createHome} from './harness/home.ts';
+import {
+  characterJson,
+  configJson,
+  createHome,
+  level,
+  needsStood,
+} from './harness/home.ts';
 import {
   calling,
   completion,
+  herself,
   messagesOf,
   reply,
   startModelServer,
+  systemLines,
   toolResults,
   type Answer,
   type ModelRequest,
@@ -115,54 +123,9 @@ function yardHome(model: ModelServer): string {
   });
 }
 
-/** The lines of the system messages the model was shown. */
-function systemLines(request: ModelRequest | undefined): readonly string[] {
-  return messagesOf(request)
-    .filter(message => message.role === 'system')
-    .flatMap(message => String(message.content).split('\n'));
-}
-
 /** The note on where she is that a request showed her, none when it showed none. */
 function whereShe(request: ModelRequest | undefined): string | undefined {
   return systemLines(request).find(line => line.startsWith('- You are in '));
-}
-
-/** The note just before the one on where she is, which is the note of herself when her world has anything to say of her. */
-function herself(request: ModelRequest | undefined): string | undefined {
-  const lines = systemLines(request);
-
-  return lines[lines.findIndex(line => line.startsWith('- You are in ')) - 1];
-}
-
-/** A need as her world keeps it at its ordinary pace, at `strength`. */
-function level(strength: number): {
-  readonly strength: number;
-  readonly ratio: number;
-} {
-  return {strength, ratio: 100};
-}
-
-/** Writes into the world `world` keeps in `home` that the needs of `character`, who lives there, stood a minute ago as `levels` says, by need id; her world gives any need of hers they leave out at nothing. */
-function needsStood(
-  home: string,
-  world: string,
-  character: string,
-  levels: Readonly<Record<string, object>>,
-): void {
-  const file = join(home, 'world-data', world, 'world.json');
-  const kept = JSON.parse(readFileSync(file, 'utf8')) as {
-    readonly characters: Record<string, object>;
-  };
-
-  kept.characters[character] = {
-    ...kept.characters[character],
-    needs: {
-      on: true,
-      asOf: new Date(Date.now() - 60_000).toISOString(),
-      levels,
-    },
-  };
-  writeFileSync(file, JSON.stringify(kept));
 }
 
 function toolNames(request: ModelRequest | undefined): readonly string[] {
