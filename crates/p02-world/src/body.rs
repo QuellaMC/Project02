@@ -11,8 +11,6 @@
 //! so nothing drifts however often it is read; a clock that went back
 //! counts as no time gone by.
 
-use std::cmp::Ordering;
-
 use p02_core::{SpeakerName, Timestamp};
 use p02_shared::Identifier;
 use serde::{Deserialize, Serialize, Serializer};
@@ -194,7 +192,15 @@ impl Resident {
     }
 
     pub(crate) fn is_asleep(&self) -> bool {
-        self.sleep.as_ref().is_some_and(|sleep| sleep.asleep)
+        self.slept().is_some()
+    }
+
+    /// Since when she has been asleep: none while she is awake.
+    fn slept(&self) -> Option<&Timestamp> {
+        self.sleep
+            .as_ref()
+            .filter(|sleep| sleep.asleep)
+            .map(|sleep| &sleep.since)
     }
 
     /// She goes to `place` at `at`: what she was doing is over.
@@ -251,15 +257,16 @@ impl Resident {
 
     /// What happens to her by itself until `now`, worked through in order,
     /// each at its own instant: awake, she falls asleep the instant her
-    /// tiredness is full; asleep, she wakes the instant it is gone. Nothing
-    /// happens by itself to one with no needs, or with them off.
+    /// tiredness is full; asleep, she wakes once she has slept as long as
+    /// the most tired needs to be rested, however tired she went to sleep.
+    /// Nothing happens by itself to one with no needs, or with them off.
     pub(crate) fn lived_until(&mut self, now: &Timestamp) -> Vec<(Timestamp, Deed)> {
         let mut happened = Vec::new();
 
         while let Some(at) = self
             .needs
             .as_ref()
-            .and_then(|needs| needs.turns(self.is_asleep()))
+            .and_then(|needs| needs.turns(self.slept()))
             .filter(|at| at <= now)
         {
             let deed = if self.is_asleep() {
@@ -505,12 +512,14 @@ impl Needs {
         self.as_of = at.clone();
     }
 
-    /// The instant her tiredness reaches the end it moves toward, from the
-    /// instant they are at, she awake, or asleep: full while she is awake,
-    /// nothing while she sleeps. None while they are off, or when it does
-    /// not move toward that end: one who sleeps with no tiredness has
-    /// nothing to come down from.
-    fn turns(&self, asleep: bool) -> Option<Timestamp> {
+    /// The instant the next thing happens to her by itself. Awake, her
+    /// tiredness is full, from the instant they are at. Asleep since
+    /// `slept`, she has slept as long as full tiredness takes to be gone:
+    /// a sleep she went to hardly tired lasts as long, since its end is
+    /// hers, or her alarm's, before it is her body's. Never sooner than the
+    /// instant they are at, which is later when they were off, or are new.
+    /// None while they are off.
+    fn turns(&self, slept: Option<&Timestamp>) -> Option<Timestamp> {
         if !self.on {
             return None;
         }
@@ -519,19 +528,21 @@ impl Needs {
             .levels
             .iter()
             .find(|level| level.growth == Growth::Listed(Need::TIREDNESS))?;
-        let pace = tiredness.pace(asleep);
-        let distance = match pace.cmp(&0) {
-            Ordering::Greater => FULL.saturating_sub(tiredness.strength),
-            Ordering::Less if tiredness.strength > 0 => tiredness.strength,
-            _ => return None,
+        let (from, distance, pace) = match slept {
+            Some(slept) => (slept, FULL, tiredness.pace(true)),
+            None => (
+                &self.as_of,
+                FULL.saturating_sub(tiredness.strength),
+                tiredness.pace(false),
+            ),
         };
         let millis = (u128::from(distance) * HOUR_IN_HUNDREDTHS.unsigned_abs())
             .div_ceil(pace.unsigned_abs());
         let at = i64::try_from(millis)
             .ok()?
-            .checked_add(self.as_of.unix_millis())?;
+            .checked_add(from.unix_millis())?;
 
-        Timestamp::from_unix_millis(at)
+        Timestamp::from_unix_millis(at.max(self.as_of.unix_millis()))
     }
 
     /// Each need she has and no level for, as `package` says, begins at
@@ -844,7 +855,8 @@ mod tests {
     }
 
     #[test]
-    fn she_falls_asleep_the_instant_her_tiredness_is_full_and_wakes_the_instant_it_is_gone() {
+    fn she_falls_asleep_the_instant_her_tiredness_is_full_and_wakes_once_she_has_slept_a_full_rest()
+    {
         let midnight = at("2026-12-07T00:00:00.000Z");
         let three_days = at("2026-12-10T00:00:00.000Z");
         let mut her = mira(&midnight);
@@ -871,21 +883,38 @@ mod tests {
             })
         );
 
-        let mut without = Resident::new(Identifier::new("flat").unwrap(), &midnight);
-        let mut off = mira(&midnight);
         let mut rested = mira(&midnight);
 
-        off.switched(false, &midnight).unwrap();
         rested.fell_asleep(&midnight);
+        assert_eq!(
+            rested.clone().lived_until(&at("2026-12-07T09:26:02.264Z")),
+            [],
+            "one who went to sleep hardly tired sleeps as long"
+        );
+        assert_eq!(
+            rested.lived_until(&at("2026-12-07T12:00:00.000Z")),
+            [(at("2026-12-07T09:26:02.265Z"), Deed::WokeUp)]
+        );
 
-        for (who, her) in [
-            ("without needs", &mut without),
-            ("with them off", &mut off),
-            ("asleep with no tiredness to come down from", &mut rested),
-        ] {
-            assert_eq!(her.lived_until(&three_days), [], "{who}");
+        let mut without = Resident::new(Identifier::new("flat").unwrap(), &midnight);
+        let mut off = mira(&midnight);
+
+        off.switched(false, &midnight).unwrap();
+
+        for (who, her) in [("without needs", &mut without), ("with them off", &mut off)] {
+            assert_eq!(her.lived_until(&three_days), [], "{who}, awake");
+            her.fell_asleep(&midnight);
+            assert_eq!(her.lived_until(&three_days), [], "{who}, asleep");
+            assert!(her.is_asleep(), "{who}");
         }
 
-        assert!(rested.is_asleep());
+        let noon = at("2026-12-09T12:00:00.000Z");
+
+        off.switched(true, &noon).unwrap();
+        assert_eq!(
+            off.lived_until(&three_days),
+            [(noon, Deed::WokeUp)],
+            "she had slept as long while they were off, and wakes when they are on again"
+        );
     }
 }

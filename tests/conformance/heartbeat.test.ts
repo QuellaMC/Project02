@@ -593,8 +593,7 @@ it("heartbeat.setting: off means no moment, each character's heartbeat is her ow
 
 it('heartbeat.asleep: once she goes to sleep in a moment of her own, her next comes an hour after it, not five minutes, and finds her asleep', async () => {
   const model = await startModelServer();
-  // Tired enough to sleep for hours: she wakes by herself in no test.
-  const {wire, events} = await needing(model, {tiredness: level(90_000)});
+  const {wire, events} = await needing(model, {});
 
   model.answer(calling(['world_sleep', {}]), nothing, nothing);
   await conversationOf(wire, 'mira');
