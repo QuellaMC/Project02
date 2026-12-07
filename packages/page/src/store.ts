@@ -20,6 +20,7 @@ import type {
   GatewayHealth,
   GatewayReady,
   HistoryOutcome,
+  NeedsOutcome,
   OpenOutcome,
   PairingRequest,
   PairingSettleOutcome,
@@ -150,6 +151,8 @@ export type SettingsPage =
   | {readonly kind: 'character-model'; readonly characterId: string}
   /** How her words are put into the person's language, from her page. */
   | {readonly kind: 'translation-notes'; readonly characterId: string}
+  /** How her needs stand and how quickly each grows, from her page. */
+  | {readonly kind: 'needs'; readonly characterId: string}
   /** What does the translating, from AI Model. */
   | {readonly kind: 'translator'}
   /** A bot's page: the home's own, or a character's. */
@@ -273,6 +276,8 @@ export type Settings = {
   readonly phones: ReadonlyMap<string, PhoneOutcome>;
   /** Character id → the App Store's apps for her as last read, by Get More Apps or an app's page. */
   readonly catalogs: ReadonlyMap<string, StoreOutcome>;
+  /** Character id → her needs as last read, or as the person's change left them, by her page or her Needs page. */
+  readonly needs: ReadonlyMap<string, NeedsOutcome>;
 };
 
 /**
@@ -1331,6 +1336,7 @@ function characterOfPage(page: SettingsPage): string | undefined {
     case 'feature':
     case 'character-model':
     case 'translation-notes':
+    case 'needs':
     case 'app':
     case 'get-apps':
     case 'app-file':

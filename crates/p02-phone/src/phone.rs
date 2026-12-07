@@ -19,7 +19,7 @@ use crate::error::PhoneError;
 use crate::exchange::{Ask, Asking, End, Exchange};
 use crate::front::PhoneState;
 use crate::host::{Access, Host};
-use crate::manifest::View;
+use crate::manifest::{Action, View};
 use crate::store;
 use crate::time::Now;
 
@@ -67,6 +67,13 @@ pub struct Acted {
 #[derive(Debug)]
 pub enum Acting {
     Acted(Acted),
+    Asks(Ask),
+}
+
+/// What an action taken as nobody's deed came to: its answer, or one more
+/// thing it asks for, its run keeping nothing.
+pub(crate) enum Taken {
+    Answered(Value),
     Asks(Ask),
 }
 
@@ -238,15 +245,33 @@ impl Phone {
         now: &Now,
     ) -> Result<Acting, PhoneError> {
         let app = self.app(files, chats, app)?;
-        let action = app
-            .actions()
-            .iter()
-            .find(|kept| kept.name().as_str() == action)
-            .ok_or_else(|| PhoneError::NoAction {
-                app: app.name().to_owned(),
-                action: action.to_owned(),
-            })?;
+        let action = action_of(&app, action)?;
+        let answer = match self.take(files, &app, action, input, exchanges, now)? {
+            Taken::Answered(answer) => answer,
+            Taken::Asks(ask) => return Ok(Acting::Asks(ask)),
+        };
+        let unkept = PhoneState::put(files, &app, action.view(), action.did(), now).err();
 
+        Ok(Acting::Acted(Acted {
+            answer,
+            view: action.view().clone(),
+            screen: self.screen(files, chats, &app, action.view(), now),
+            unkept,
+        }))
+    }
+
+    /// Takes `app`'s `action` on `input` as [`Phone::act`] does, but as
+    /// nobody's deed: what it changed is saved, and nothing is put in front
+    /// of her or said of what she did.
+    pub(crate) fn take(
+        &self,
+        files: &mut dyn LeasedFiles,
+        app: &App,
+        action: &Action,
+        input: &Map<String, Value>,
+        exchanges: &[Exchange],
+        now: &Now,
+    ) -> Result<Taken, PhoneError> {
         action
             .input()
             .validate(action.name(), input)
@@ -272,7 +297,7 @@ impl Phone {
                 );
 
                 match host.end() {
-                    Some(End::Asks(ask)) => return Ok(Acting::Asks(ask)),
+                    Some(End::Asks(ask)) => return Ok(Taken::Asks(ask)),
                     Some(End::Fails(words)) => {
                         return Err(PhoneError::Threw {
                             app: app.name().to_owned(),
@@ -283,7 +308,7 @@ impl Phone {
                 }
 
                 let answer = ran
-                    .map_err(|failure| failed(&app, failure))?
+                    .map_err(|failure| failed(app, failure))?
                     .and_then(|answer| {
                         bound_json(answer, "answer", JsonLimits::default(), Credentials::Keep)
                             .map_err(|problem| problem.to_string())
@@ -314,14 +339,7 @@ impl Phone {
             after.write(files, app.id())?;
         }
 
-        let unkept = PhoneState::put(files, &app, action.view(), action.did(), now).err();
-
-        Ok(Acting::Acted(Acted {
-            answer,
-            view: action.view().clone(),
-            screen: self.screen(files, chats, &app, action.view(), now),
-            unkept,
-        }))
+        Ok(Taken::Answered(answer))
     }
 
     /// Every ring that may wake her, of all her phone's apps, soonest first,
@@ -424,7 +442,7 @@ impl Phone {
     }
 
     /// The app of `id` compiled into the daemon, or the App Store.
-    fn compiled(&self, id: &str) -> Option<&Arc<App>> {
+    pub(crate) fn compiled(&self, id: &str) -> Option<&Arc<App>> {
         self.bundled
             .iter()
             .chain(iter::once(&self.store))
@@ -477,6 +495,17 @@ fn view_of<'a>(app: &'a App, view: &str) -> Result<&'a Identifier, PhoneError> {
         .ok_or_else(|| PhoneError::NoView {
             app: app.name().to_owned(),
             view: view.to_owned(),
+        })
+}
+
+/// The action of `app` named `action`.
+pub(crate) fn action_of<'a>(app: &'a App, action: &str) -> Result<&'a Action, PhoneError> {
+    app.actions()
+        .iter()
+        .find(|kept| kept.name().as_str() == action)
+        .ok_or_else(|| PhoneError::NoAction {
+            app: app.name().to_owned(),
+            action: action.to_owned(),
         })
 }
 

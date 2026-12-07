@@ -125,6 +125,16 @@ impl fmt::Display for UserLine {
     }
 }
 
+/// Whether `text` is one line of 1 to `most` characters with no blank space
+/// at either end.
+#[must_use]
+pub fn is_one_line(text: &str, most: usize) -> bool {
+    !text.is_empty()
+        && text.chars().count() <= most
+        && text.trim() == text
+        && !text.contains(LINE_BREAKS)
+}
+
 /// The name a speaker goes by on a message: one line of at most 128
 /// characters, without blank space at either end. It is set before a
 /// colon in chat, which is why a line break is refused.
@@ -147,12 +157,7 @@ impl SpeakerName {
     /// [`ParseSpeakerNameError`] when `value` is empty, longer than 128
     /// characters, has blank space at either end, or breaks a line.
     pub fn new(value: &str) -> Result<Self, ParseSpeakerNameError> {
-        let valid = !value.is_empty()
-            && value.chars().count() <= Self::MAX_CHARS
-            && value.trim() == value
-            && !value.contains(LINE_BREAKS);
-
-        if valid {
+        if is_one_line(value, Self::MAX_CHARS) {
             Ok(Self(value.to_owned()))
         } else {
             Err(ParseSpeakerNameError)

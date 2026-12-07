@@ -9,6 +9,8 @@ import {
   characterJson,
   configJson,
   createHome,
+  level,
+  needsStood,
 } from '../conformance/harness/home.ts';
 import {startMem0Server} from '../conformance/harness/mem0-server.ts';
 import {messaged, replyUse} from '../conformance/harness/messages.ts';
@@ -23,6 +25,7 @@ import {
   replying,
 } from '../conformance/harness/responses.ts';
 import {startTelegramServer} from '../conformance/harness/telegram-server.ts';
+import {wireOf} from '../conformance/harness/wire.ts';
 import {test} from './fixture.ts';
 
 /**
@@ -791,36 +794,161 @@ test('page.settings-feature-switch: Reply Style switched on from her page, with 
   );
 });
 
-test('page.settings-heartbeat: her page has a Heartbeat group whose A Moment to Herself is 30 min on a new home; another choice saves at the click and is still chosen after a reload, and the group is hidden while she is off', async ({
+test('page.settings-heartbeat: her page has a Heartbeat group whose A Moment to Herself is a menu of its six choices, 5 min on a new home, with what it is for under the card; another choice saves at the choice and is still chosen after a reload, and the group is hidden while she is off', async ({
   page,
 }) => {
   const {home, daemon} = await miraHome({});
   const group = page.getByRole('heading', {name: 'Heartbeat', exact: true});
-  const choice = (name: string) =>
-    page
-      .getByRole('radiogroup', {name: 'A Moment to Herself'})
-      .getByRole('radio', {name, exact: true});
+  const menu = page.getByRole('combobox', {name: 'A Moment to Herself'});
 
   await page.goto(daemon.url);
   await page.getByRole('button', {name: 'Settings for Mira'}).click();
   await expect(group).toBeVisible();
-  await expect(choice('30 min')).toHaveAttribute('aria-checked', 'true');
+  await expect(menu.locator('option')).toHaveText([
+    'Off',
+    '5 min',
+    '10 min',
+    '15 min',
+    '30 min',
+    '1 hour',
+  ]);
+  await expect(menu.locator('option:checked')).toHaveText('5 min');
+  await expect(
+    page.getByText(
+      'How often she gets a moment of her own while you are quiet, to think, use what she has, or write to you. Asleep, she gets one an hour. Each moment uses your AI model.',
+      {exact: true},
+    ),
+  ).toBeVisible();
 
-  await choice('2 hours').click();
+  await menu.selectOption({label: '10 min'});
   await expect
     .poll(() => characterConfig(home, 'mira'))
-    .toMatchObject({project02: {heartbeat: '2h'}});
+    .toMatchObject({project02: {heartbeat: '10m'}});
 
   await page.reload();
   await page.getByRole('button', {name: 'Settings for Mira'}).click();
-  await expect(choice('2 hours')).toHaveAttribute('aria-checked', 'true');
-  await expect(choice('30 min')).toHaveAttribute('aria-checked', 'false');
+  await expect(menu.locator('option:checked')).toHaveText('10 min');
 
   await page.getByRole('switch', {name: 'Mira is on'}).click();
   await expect(
     page.getByText("She won't start or reply while she's off."),
   ).toBeVisible();
   await expect(group).toHaveCount(0);
+});
+
+test("page.settings-needs: her page's last row in Mind & Body says her needs are on and opens her Needs page: where she is, then each need's bar as long as her world says it stands, with its step's word; a speed chosen saves at the choice and is still chosen after a reload; switched off, Right Now keeps only where she is, What She Is Like is gone and her row says Off, and switched on, they are back", async ({
+  page,
+}) => {
+  const {home, daemon} = await miraHome({});
+  const row = link(group(page, 'Mind & Body'), 'Needs');
+  const now = group(page, 'Right Now');
+  const like = group(page, 'What She Is Like');
+  const needs = page.getByRole('switch', {name: 'Needs'});
+  const hunger = like.getByRole('combobox', {name: 'Gets Hungry'});
+
+  await wireOf(daemon).world('mira');
+  needsStood(home, 'the-port', 'mira', {
+    hunger: level(50_000),
+    tiredness: level(70_000),
+    boredom: level(90_000),
+  });
+  await page.goto(daemon.url);
+  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await expect(row.locator('.value')).toHaveText('On');
+  await row.click();
+  await expect(
+    page.getByText('She gets hungry, tired and bored, and wants company.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(needs).toHaveAttribute('aria-checked', 'true');
+  await expect(now.locator('.label')).toHaveText([
+    'At The Flat',
+    'Hunger',
+    'Tiredness',
+    'Boredom',
+    'Loneliness',
+  ]);
+  await expect(now.locator('.value')).toHaveText([/^since \d/u]);
+  await expect(now.locator('.need-word')).toHaveText([
+    'A Little',
+    'Strong',
+    'Very Strong',
+    'Quiet',
+  ]);
+  for (const [need, strength] of [
+    ['Hunger', '50'],
+    ['Tiredness', '70'],
+    ['Boredom', '90'],
+    ['Loneliness', '0'],
+  ] as const) {
+    await expect(now.getByRole('meter', {name: need})).toHaveAttribute(
+      'aria-valuenow',
+      strength,
+    );
+  }
+
+  await expect(like.getByRole('combobox')).toHaveCount(4);
+  await expect(hunger.locator('option')).toHaveText([
+    'Slowly',
+    'Normally',
+    'Quickly',
+    'Very Quickly',
+  ]);
+  await expect(hunger.locator('option:checked')).toHaveText('Normally');
+
+  const saved = page.waitForResponse(response =>
+    response.url().endsWith('/api/characters/mira/needs/hunger'),
+  );
+
+  await hunger.selectOption({label: 'Quickly'});
+  await (await saved).finished();
+  await page.reload();
+  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await row.click();
+  await expect(hunger.locator('option:checked')).toHaveText('Quickly');
+
+  await needs.click();
+  await expect(needs).toHaveAttribute('aria-checked', 'false');
+  await expect(now.locator('.label')).toHaveText(['At The Flat']);
+  await expect(like).toHaveCount(0);
+  await page
+    .getByRole('main')
+    .getByRole('button', {name: 'Mira', exact: true})
+    .click();
+  await expect(row.locator('.value')).toHaveText('Off');
+
+  await row.click();
+  await needs.click();
+  await expect(now.getByRole('meter')).toHaveCount(4);
+  await expect(like.getByRole('combobox')).toHaveCount(4);
+});
+
+test('page.settings-no-needs: a character whose package brings no world has no Needs row on her page', async ({
+  page,
+}) => {
+  const {daemon} = await miraHome(
+    {},
+    {
+      characters: {
+        nova: {'project02.character.json': characterJson('nova', 'Nova')},
+      },
+    },
+  );
+  const row = link(group(page, 'Mind & Body'), 'Needs');
+  const novas = page.waitForResponse(response =>
+    response.url().endsWith('/api/characters/nova/needs'),
+  );
+
+  await page.goto(daemon.url);
+  await page.getByRole('button', {name: 'Settings for Nova'}).click();
+  await (await novas).finished();
+  // Mira's needs, read once Nova's were answered, land after hers.
+  await entry(page, 'Mira').click();
+  await expect(row).toBeVisible();
+  await entry(page, 'Nova').click();
+  await expect(page.getByRole('switch', {name: 'Nova is on'})).toBeVisible();
+  await expect(row).toHaveCount(0);
 });
 
 test('page.settings-memory: Kept At shows only the boxes of the place chosen; switched on for her before it is set up, her row says Set Up and she still answers; set up, it is her switch again', async ({

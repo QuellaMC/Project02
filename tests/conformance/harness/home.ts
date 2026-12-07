@@ -81,6 +81,37 @@ export function characterJson(
   });
 }
 
+/** A need as her world keeps it at its ordinary pace, at `strength`. */
+export function level(strength: number): {
+  readonly strength: number;
+  readonly ratio: number;
+} {
+  return {strength, ratio: 100};
+}
+
+/** Writes into the world `world` keeps in `home` that the needs of `character`, who lives there, stood a minute ago as `levels` says, by need id; her world gives any need of hers they leave out at nothing. */
+export function needsStood(
+  home: string,
+  world: string,
+  character: string,
+  levels: Readonly<Record<string, object>>,
+): void {
+  const file = join(home, 'world-data', world, 'world.json');
+  const kept = JSON.parse(readFileSync(file, 'utf8')) as {
+    readonly characters: Record<string, object>;
+  };
+
+  kept.characters[character] = {
+    ...kept.characters[character],
+    needs: {
+      on: true,
+      asOf: new Date(Date.now() - 60_000).toISOString(),
+      levels,
+    },
+  };
+  writeFileSync(file, JSON.stringify(kept));
+}
+
 /** The records of one of a character's sessions, as its log holds them. */
 export function sessionLog(
   home: string,

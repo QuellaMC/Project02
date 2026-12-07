@@ -29,6 +29,7 @@
       "reasons": ["built_in_world"]
     },
     "requestedAccess": {
+      "turn_context": "read",
       "character_file_store": "write",
       "model_input": "write",
       "trusted_context": "write"

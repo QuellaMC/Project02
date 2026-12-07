@@ -75,6 +75,20 @@ const inherited = Object.fromEntries(
   ),
 );
 
+/**
+ * A time zone in which it is mid-afternoon now, which a daemon runs in
+ * unless its test names another: what rings on a character's phone at a
+ * time of her day, her sleep times among them, is then hours from any run,
+ * and begins no moment of hers that a test did not ask for.
+ */
+const afternoon = ((): string => {
+  const ahead = ((15 - new Date().getUTCHours() + 36) % 24) - 12;
+
+  return ahead === 0
+    ? 'UTC'
+    : `Etc/GMT${ahead > 0 ? '-' : '+'}${String(Math.abs(ahead))}`;
+})();
+
 /** `serve` with these arguments, started by the command `PROJECT02_SERVE_CMD` names. */
 export function serve(
   args: readonly string[],
@@ -185,7 +199,7 @@ function start(
   const [command = '', ...commandArgs] = commandLine;
   const child = spawn(command, commandArgs, {
     cwd: repositoryRoot,
-    env: {...inherited, ...env},
+    env: {...inherited, TZ: afternoon, ...env},
     detached: true,
     stdio: [stdin, 'pipe', 'pipe'],
   });

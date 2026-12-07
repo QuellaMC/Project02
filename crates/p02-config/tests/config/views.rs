@@ -575,7 +575,7 @@ fn inspect_reports_where_the_settings_come_from_the_host_values_and_each_connect
             "nvidiaApiKey": "[redacted]",
             "translatorProvider": "anthropic",
             "contextWindowTokens": 4096,
-            "heartbeatMinutes": 30,
+            "heartbeatMinutes": 5,
             "language": "ja",
         })
     );

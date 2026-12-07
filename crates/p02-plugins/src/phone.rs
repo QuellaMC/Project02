@@ -1,10 +1,11 @@
-//! The phone package: her phone in her hands. Before each model call she
-//! is told it is hers, a gift from the person while her settings say so,
-//! that the two of them write to each other on it, and the apps on it, and
-//! her tools let her open an app, to see its screen and what she can do in
-//! it, act in one, ask the person to sign an app in with a connection of
-//! theirs, and, unless her settings say otherwise, ask the person to
-//! install an app of the App Store. Her phone is the apps it comes with,
+//! The phone package: her phone in her hands. Before each model call her
+//! Clock takes the sleep times her package gives while it keeps none, and
+//! she is told her phone is hers, a gift from the person while her settings
+//! say so, that the two of them write to each other on it, and the apps on
+//! it, and her tools let her open an app, to see its screen and what she
+//! can do in it, act in one, ask the person to sign an app in with a
+//! connection of theirs, and, unless her settings say otherwise, ask the
+//! person to install an app of the App Store. Her phone is the apps it comes with,
 //! the apps messages come in and the App Store among them, and those
 //! installed on it, which this plugin's store keeps with what each app
 //! keeps, read and written under the lease of the hook that calls it. Which
@@ -31,7 +32,7 @@ use p02_contracts::{
     EvidenceStatus, FactoryInput, FileStore, HookContext, LeasedFiles, LeasedStore, PluginError,
     ProvidedTool, RuntimePlugin, StoreError, ToolCall, ToolCallOutcome, ToolPreparation,
 };
-use p02_core::SpeakerName;
+use p02_core::{SleepTimes, SpeakerName};
 use p02_phone::{
     Account, AccountKind, Acted, Acting, Action, Ask, Catalog, Chats, Exchange, Fetch, Fetched,
     Listed, Now, OnPhone, Opened, Phone, PhoneError, Question, STORE, SignedIn, View,
@@ -86,14 +87,16 @@ pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>
 /// apps installed on hers and the apps `chats` says carry her messages,
 /// reading the App Store's catalog through `catalog`, making her apps'
 /// requests through `internet` with the keys the home's settings give,
-/// asking their questions through the person's `connections`, and offering
-/// her the tool to ask to sign an app in, and the tool to ask to install an
-/// app while her settings do.
+/// asking their questions through the person's `connections`, her Clock
+/// taking `sleep`, when her package says she sleeps, and offering her the
+/// tool to ask to sign an app in, and the tool to ask to install an app
+/// while her settings do.
 pub(crate) fn factory(
     catalog: Arc<AppCatalog>,
     internet: Arc<AppInternet>,
     connections: Arc<dyn Connections>,
     chats: Arc<dyn Chats>,
+    sleep: Option<SleepTimes>,
 ) -> Box<Factory> {
     Box::new(move |input: &FactoryInput<'_>| {
         let phone = Phone::bundled().map_err(|error| PluginError::new(error_chain(error)))?;
@@ -152,6 +155,7 @@ pub(crate) fn factory(
             chats: Arc::clone(&chats),
             keys,
             gift: input.config().value(GIFT) == Some(&Value::Bool(true)),
+            sleep,
             tools,
         }) as Arc<dyn RuntimePlugin>)
     })
@@ -205,6 +209,9 @@ struct PhonePlugin {
     keys: Vec<(&'static Account, Key)>,
     /// Whether she knows her phone as a gift from the person.
     gift: bool,
+    /// When her package says she winds down and gets up, for her Clock to
+    /// take while it keeps none.
+    sleep: Option<SleepTimes>,
     tools: Vec<ProvidedTool>,
 }
 
@@ -260,21 +267,34 @@ impl RuntimePlugin for PhonePlugin {
         &self.tools
     }
 
-    /// Says her phone is hers, a gift from the person while her settings
-    /// say so, that the two of them write to each other on it, and names
-    /// her apps, as her phone lists them without running any, each that the
-    /// person said may not wake her saying so; what of the lists her phone
-    /// keeps does not read is passed over and said in the note's record.
+    /// Has her Clock take the sleep times her package gives while it keeps
+    /// none, as nobody's deed; then says her phone is hers, a gift from the
+    /// person while her settings say so, that the two of them write to each
+    /// other on it, and names her apps, as her phone lists them without
+    /// running any, each that the person said may not wake her saying so;
+    /// what of the lists her phone keeps does not read is passed over and
+    /// said in the note's record.
     async fn before_role_model_call(
         &self,
         context: &HookContext,
     ) -> Result<BeforeRoleModelCallOutput, PluginError> {
-        let (phone, chats) = (self.phone, Arc::clone(&self.chats));
+        let (phone, chats, sleep) = (self.phone, Arc::clone(&self.chats), self.sleep);
         let person = context.turn()?.person.clone();
-        let on_phone = leased(store(context)?, move |files| {
-            Ok(phone.apps(files, chats.as_ref())?)
+        let (taken, on_phone) = leased(store(context)?, move |files| {
+            let taken = sleep.map_or(Ok(()), |sleep| {
+                phone.take_sleep(files, &sleep, &Now::system())
+            });
+
+            Ok((taken, phone.apps(files, chats.as_ref())?))
         })
         .await?;
+
+        taken.map_err(|failure| {
+            PluginError::with_source(
+                "her Clock could not take the sleep times her package gives",
+                failure,
+            )
+        })?;
         let note = Identifier::new("apps")
             .map_err(|error| PluginError::with_source("the note of her apps needs an id", error))?;
         let apps: Vec<String> = on_phone

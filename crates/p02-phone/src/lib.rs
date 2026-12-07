@@ -19,6 +19,7 @@ mod net;
 mod phone;
 mod screen;
 mod sign_in;
+mod sleep;
 mod store;
 mod time;
 mod wake;

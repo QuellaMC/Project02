@@ -122,7 +122,7 @@ pub struct Durations {
     /// comes in, so this only ever meets one that stopped.
     pub grace: Duration,
     /// The minute a character's heartbeat counts in: her settings space
-    /// her moments of her own so many of them apart.
+    /// her moments of her own so many of them apart, and her sleep sixty.
     pub minute: Duration,
 }
 

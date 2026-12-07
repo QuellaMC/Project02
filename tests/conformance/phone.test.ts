@@ -1,4 +1,4 @@
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
@@ -11,7 +11,12 @@ import {
   own,
   silent,
 } from './harness/events.ts';
-import {configJson, createHome, sessionRecords} from './harness/home.ts';
+import {
+  characterJson,
+  configJson,
+  createHome,
+  sessionRecords,
+} from './harness/home.ts';
 import {
   calling,
   finish,
@@ -56,6 +61,13 @@ const messagesApp = {
   views: [{id: 'conversation', title: 'Messages', icon: 'messages'}],
   opensOn: 'conversation',
 };
+/** Mira's sleep times as her package gives them and her Clock keeps them. */
+const miraSleep = {
+  windDown: {hour: 23, minute: 30},
+  wakeUp: {hour: 7, minute: 10},
+};
+/** The Alarms view saying she has no alarms, under her sleep times. */
+const noOtherAlarms = {kind: 'text', header: 'Other', text: 'No Alarms'};
 
 async function stop(daemon: Daemon): Promise<void> {
   daemon.signal('SIGINT');
@@ -67,11 +79,28 @@ function phoneData(home: string): string {
   return join(home, 'character-data', 'mira', 'plugin-data', 'phone');
 }
 
-/** What the Clock keeps, in its one file. */
+/** What the Clock keeps, in its one file, its rings in order of their ids: which of them is soonest turns with the time of day. */
 function clockOf(home: string): unknown {
-  return JSON.parse(
+  const clock = JSON.parse(
     readFileSync(join(phoneData(home), 'apps', 'clock.json'), 'utf8'),
-  );
+  ) as {readonly rings: readonly {readonly id: string}[]};
+
+  return {
+    ...clock,
+    rings: clock.rings.toSorted((one, other) => one.id.localeCompare(other.id)),
+  };
+}
+
+/** The Clock's Alarms view's card of her sleep times, when she winds down and when she wakes up as the Clock says each. */
+function sleepCard(windDown: string, wakeUp: string): object {
+  return {
+    kind: 'times',
+    header: 'Sleep',
+    times: [
+      {tile: {icon: 'moon', tint: 'indigo'}, name: 'Wind Down', time: windDown},
+      {tile: {icon: 'sun', tint: 'orange'}, name: 'Wake Up', time: wakeUp},
+    ],
+  };
 }
 
 /** A home where Mira answers through `model`, the person goes by Sam and her heartbeat is off; her Clock keeps `clock`, when the test gives it one. */
@@ -276,13 +305,14 @@ it('phone.clock-alarm: she opens the Clock and is shown its views, its actions a
         {id: 'stopwatch', title: 'Stopwatch'},
         {id: 'timers', title: 'Timers'},
       ],
-      screen: {items: [{kind: 'text', text: 'No Alarms'}]},
+      screen: {items: [sleepCard('11:30 PM', '7:10 AM'), noOtherAlarms]},
     },
   });
   expect(actions.map(action => action.name)).toEqual([
     'set_alarm',
     'change_alarm',
     'delete_alarm',
+    'set_sleep_times',
     'start_timer',
     'cancel_timer',
     'start_stopwatch',
@@ -316,8 +346,10 @@ it('phone.clock-alarm: she opens the Clock and is shown its views, its actions a
       view: 'alarms',
       screen: {
         items: [
+          {kind: 'times'},
           {
             kind: 'list',
+            header: 'Other',
             rows: [
               {
                 id: 'a1',
@@ -346,6 +378,8 @@ it('phone.clock-alarm: she opens the Clock and is shown its views, its actions a
         title: 'Alarm',
         body: 'Wake Sam',
       },
+      {id: 'wakeUp'},
+      {id: 'windDown'},
     ],
   });
   await stop(first);
@@ -363,10 +397,111 @@ it('phone.clock-alarm: she opens the Clock and is shown its views, its actions a
       view: 'alarms',
       screen: {
         items: [
+          {kind: 'times'},
           {kind: 'list', rows: [{id: 'a1', time: '7:00 AM', switch: true}]},
         ],
       },
     },
+  });
+});
+
+it("phone.sleep-times: by the end of her first turn her Clock keeps the sleep times her package gives, as nobody's deed: its Alarms view has them on a card under Sleep, over her alarms under Other, each with a ring set for its time of day, and her phone says nothing done and nothing in front; a character whose package gives none has her Clock as before", async () => {
+  const model = await startModelServer();
+  const home = createHome({
+    'config.json': configJson({project02: model.settings}),
+    characters: {
+      zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},
+    },
+  });
+  const wire = wireOf(await startDaemon(home, utc));
+
+  model.answer(reply('Hello, you.'), reply('Hello.'));
+  await (
+    await converse(wire, 'mira')
+  )('Hello.', 'mira');
+  await (
+    await converse(wire, 'zeta')
+  )('Hello.', 'zeta');
+
+  const phone = await wire.phone('mira');
+
+  expect(phone).not.toHaveProperty('front');
+  expect(phone).not.toHaveProperty('did');
+  expect(await wire.phoneScreen('mira', 'clock', 'alarms')).toEqual({
+    status: 'ok',
+    screen: {items: [sleepCard('11:30 PM', '7:10 AM'), noOtherAlarms]},
+  });
+  expect(clockOf(home)).toEqual({
+    storage: {sleep: miraSleep},
+    rings: [
+      {
+        id: 'wakeUp',
+        at: expect.stringMatching(/T07:10:00\.000Z$/u) as string,
+        title: 'Wake Up',
+      },
+      {
+        id: 'windDown',
+        at: expect.stringMatching(/T23:30:00\.000Z$/u) as string,
+        title: 'Wind Down',
+      },
+    ],
+  });
+  expect(await wire.phoneScreen('zeta', 'clock', 'alarms')).toEqual({
+    status: 'ok',
+    screen: {items: [{kind: 'text', text: 'No Alarms'}]},
+  });
+});
+
+it("phone.sleep-hers: she sets one of her sleep times by the Clock's action for them and is answered with both, and her phone says she did in the action's words; the time she set stands, and the other with it, after a restart with a newer version of her package that gives other times", async () => {
+  const model = await startModelServer();
+  const nova = (version: string, windDown: string, wakeUp: string) =>
+    characterJson('nova', 'Nova', {meta: {version}, sleep: {windDown, wakeUp}});
+  const home = createHome({
+    'config.json': configJson({project02: model.settings}),
+    characters: {
+      nova: {'project02.character.json': nova('1.0.0', '22:00', '06:30')},
+    },
+  });
+  const first = await startDaemon(home, utc);
+  const wire = wireOf(first);
+
+  model.answer(
+    calling([
+      'phone_use',
+      {
+        app: 'clock',
+        action: 'set_sleep_times',
+        input: {wakeUp: {hour: 8, minute: 0}},
+      },
+    ]),
+    reply('A lie-in, then.'),
+  );
+  await (
+    await converse(wire, 'nova')
+  )('Sleep in tomorrow.', 'lie-in');
+  expect(toolResults(model.requests.at(-1)).at(-1)).toMatchObject({
+    status: 'accepted',
+    toolName: 'phone.use',
+    output: {answer: {windDown: '10:00 PM', wakeUp: '8:00 AM'}},
+  });
+  expect(await wire.phone('nova')).toMatchObject({
+    did: {appId: 'clock', words: 'Set her sleep times'},
+  });
+  await stop(first);
+  writeFileSync(
+    join(home, 'characters', 'nova', 'project02.character.json'),
+    nova('2.0.0', '21:00', '05:00'),
+  );
+
+  const again = wireOf(await startDaemon(home, utc));
+
+  model.answer(reply('Eight it is.'));
+  await (
+    await converse(again, 'nova')
+  )('Still a lie-in?', 'still');
+  expect(await again.phoneScreen('nova', 'clock', 'alarms')).toEqual({
+    status: 'ok',
+    screen: {items: [sleepCard('10:00 PM', '8:00 AM'), noOtherAlarms]},
   });
 });
 
@@ -399,7 +534,7 @@ it("phone.gift: her note opens on how her phone is hers and that she and Sam wri
   ]);
 });
 
-it("phone.refusals: what her phone refuses she reads as its sentence with what there is instead: an app not on her phone with her apps, a view the app has not with its views, an action it has not with its actions, and input the action's contract refuses as the contract says it; the turn goes on to its reply, and nothing is saved", async () => {
+it("phone.refusals: what her phone refuses she reads as its sentence with what there is instead: an app not on her phone with her apps, a view the app has not with its views, an action it has not with its actions, and input the action's contract refuses as the contract says it; the turn goes on to its reply, and nothing of it is saved: her Clock keeps her sleep times alone", async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -443,7 +578,7 @@ it("phone.refusals: what her phone refuses she reads as its sentence with what t
     refused(
       'phone.use',
       'action_not_found',
-      'Clock has no action "snooze". Its actions: set_alarm, change_alarm, delete_alarm, start_timer, cancel_timer, start_stopwatch, stop_stopwatch, lap_stopwatch, reset_stopwatch, add_city, remove_city.',
+      'Clock has no action "snooze". Its actions: set_alarm, change_alarm, delete_alarm, set_sleep_times, start_timer, cancel_timer, start_stopwatch, stop_stopwatch, lap_stopwatch, reset_stopwatch, add_city, remove_city.',
     ),
     refused(
       'phone.use',
@@ -451,10 +586,13 @@ it("phone.refusals: what her phone refuses she reads as its sentence with what t
       'Clock cannot take that: set_alarm input field "hour" is refused: its value is greater than the maximum of 23.',
     ),
   ]);
-  expect(existsSync(phoneData(home))).toBe(false);
+  expect(existsSync(join(phoneData(home), 'phone.json'))).toBe(false);
+  expect((clockOf(home) as {readonly storage: unknown}).storage).toEqual({
+    sleep: miraSleep,
+  });
 });
 
-it("phone.ring-wakes-her: a timer she starts rings when it ends: a turn of her own begins, with no line's stamps, its request opening with the note that her phone is ringing and naming the Clock's timer; what she writes in it is hers on the stream, and after it the Clock's file holds no ring and no running timer", async () => {
+it("phone.ring-wakes-her: a timer she starts rings when it ends: a turn of her own begins, with no line's stamps, its request opening with the note that her phone is ringing and naming the Clock's timer; what she writes in it is hers on the stream, and after it the Clock's file holds no running timer, and no ring but her sleep times'", async () => {
   const model = await startModelServer();
   const home = quietHome(model);
   const daemon = await startDaemon(home);
@@ -494,7 +632,10 @@ it("phone.ring-wakes-her: a timer she starts rings when it ends: a turn of her o
   expect(moment.at(-1)).toSatisfy(
     frameOf('turn_completed', {status: 'completed'}),
   );
-  expect(clockOf(home)).toMatchObject({storage: {timers: []}, rings: []});
+  expect(clockOf(home)).toMatchObject({
+    storage: {timers: []},
+    rings: [{id: 'wakeUp'}, {id: 'windDown'}],
+  });
 });
 
 it('phone.late-ring: a ring that came due while she was not running rings at her start, in a turn of her own whose note says when it was set for and whose event keeps what rang; once it completes, the repeating alarm is still on, its ring set for a day yet to come', async () => {
@@ -535,6 +676,8 @@ it('phone.late-ring: a ring that came due while she was not running rings at her
         title: 'Alarm',
         at: expect.stringMatching(/T07:00:00\.000Z$/u) as string,
       },
+      {id: 'wakeUp'},
+      {id: 'windDown'},
     ],
   });
   // Its day against the day she rang: no wall clock that steps back moves a
@@ -565,7 +708,14 @@ it("phone.ring-kept: a ring whose turn the model fails stays set and begins no o
 
   await silent(events, 2);
   expect(events.frames.slice(failed).filter(own('turn_running'))).toEqual([]);
-  expect(clockOf(home)).toMatchObject(wakeSam([]));
+  expect(clockOf(home)).toMatchObject({
+    storage: {alarms: [{id: 'a1', on: true}]},
+    rings: [
+      {id: 'a1', at: '2026-01-05T07:00:00.000Z'},
+      {id: 'wakeUp'},
+      {id: 'windDown'},
+    ],
+  });
 
   const say = await converse(wireOf(daemon), 'mira');
 
@@ -577,7 +727,7 @@ it("phone.ring-kept: a ring whose turn the model fails stays set and begins no o
   expect(openingOf(model.requests.at(-1))).toEqual(ringing(lateAlarm));
   expect(clockOf(home)).toMatchObject({
     storage: {alarms: [{id: 'a1', on: false}]},
-    rings: [],
+    rings: [{id: 'wakeUp'}, {id: 'windDown'}],
   });
 });
 
@@ -645,7 +795,7 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
     id: 'clock',
     name: 'Clock',
     summary: 'Alarms, timers, and the time anywhere',
-    version: '1.0.0',
+    version: '1.1.0',
     source: 'built_in',
     messaging: false,
     icon: 'clock',
@@ -721,8 +871,10 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
       viewId: 'alarms',
       screen: {
         items: [
+          sleepCard('11:30 PM', '7:10 AM'),
           {
             kind: 'list',
+            header: 'Other',
             rows: [
               {
                 id: 'a1',

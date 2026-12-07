@@ -180,6 +180,7 @@ pub(crate) fn screen(
     if said.is_empty() {
         return Ok(Screen {
             items: vec![ScreenItem::Text {
+                header: None,
                 text: NONE_YET.to_owned(),
             }],
             page: None,

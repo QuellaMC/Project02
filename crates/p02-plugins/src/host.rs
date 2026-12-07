@@ -7,9 +7,10 @@ use p02_contracts::{
     PluginToolDefinitions, ProvidedTool, Registration, RegistrationError, RuntimePlugin,
     SessionHistoryFeed, StoreAccess,
 };
+use p02_core::SleepTimes;
 use p02_phone::Chats;
 use p02_shared::Identifier;
-use p02_world::{WORLD_PLUGIN, WorldDefinition};
+use p02_world::{NeedsDefinition, WORLD_PLUGIN, WorldDefinition};
 use serde_json::{Map, Value};
 
 use crate::boundary::{RecordLabelsError, within_label_allowance};
@@ -46,7 +47,12 @@ pub struct PluginHostBuilder {
     internet: Arc<AppInternet>,
     connections: Arc<dyn Connections>,
     chats: Arc<dyn Chats>,
-    world: Option<(WorldDefinition, Arc<dyn FileStoreBackend>)>,
+    world: Option<(
+        WorldDefinition,
+        Option<NeedsDefinition>,
+        Arc<dyn FileStoreBackend>,
+    )>,
+    sleep: Option<SleepTimes>,
 }
 
 /// A plugin as it is enabled: its manifest, the values its character's
@@ -149,6 +155,7 @@ impl PluginHost {
             connections,
             chats,
             world: None,
+            sleep: None,
         }
     }
 
@@ -179,12 +186,26 @@ impl PluginHost {
 }
 
 impl PluginHostBuilder {
-    /// The world her package brings, `world`, whose files in the home are
-    /// `files`: what the world's plugin is built with, and the store it is
-    /// handed in the place of one in her data.
+    /// The world her package brings, `world`, what her package says of her
+    /// needs, `needs`, none when it says she has none, and the world's files
+    /// in the home, `files`: what the world's plugin is built with, and the
+    /// store it is handed in the place of one in her data.
     #[must_use]
-    pub fn world(mut self, world: WorldDefinition, files: Arc<dyn FileStoreBackend>) -> Self {
-        self.world = Some((world, files));
+    pub fn world(
+        mut self,
+        world: WorldDefinition,
+        needs: Option<NeedsDefinition>,
+        files: Arc<dyn FileStoreBackend>,
+    ) -> Self {
+        self.world = Some((world, needs, files));
+        self
+    }
+
+    /// When her package says she winds down and gets up, none when it says
+    /// nothing: what her phone is built with, for her Clock to take once.
+    #[must_use]
+    pub fn sleep(mut self, sleep: Option<SleepTimes>) -> Self {
+        self.sleep = sleep;
         self
     }
 
@@ -192,9 +213,10 @@ impl PluginHostBuilder {
     /// values its character's settings give it by field name. Its hooks run
     /// after those of every plugin added before it. The host's own plugin,
     /// `runtime.plugin`, the host builds itself, linked to it; her phone,
-    /// with the App Store's catalog, the internet her apps reach and the
-    /// person's connections they ask a model through; and the world's, with
-    /// the world her package brings, whatever factory comes with them.
+    /// with the App Store's catalog, the internet her apps reach, the
+    /// person's connections they ask a model through and when her package
+    /// says she sleeps; and the world's, with the world her package brings
+    /// and what it says of her needs, whatever factory comes with them.
     #[must_use]
     pub fn plugin(
         mut self,
@@ -258,12 +280,14 @@ impl PluginHostBuilder {
                         Arc::clone(&self.internet),
                         Arc::clone(&self.connections),
                         Arc::clone(&self.chats),
+                        self.sleep,
                     ),
                     None,
                 ),
-                (WORLD_PLUGIN, Some((world, files))) => {
-                    (world::factory(world.clone()), Some(Arc::clone(files)))
-                }
+                (WORLD_PLUGIN, Some((world, needs, files))) => (
+                    world::factory(world.clone(), needs.clone()),
+                    Some(Arc::clone(files)),
+                ),
                 _ => (factory, None),
             };
             let registration =
@@ -431,6 +455,7 @@ impl fmt::Debug for PluginHostBuilder {
             .field("connections", &self.connections)
             .field("chats", &self.chats)
             .field("world", &self.world)
+            .field("sleep", &self.sleep)
             .finish()
     }
 }

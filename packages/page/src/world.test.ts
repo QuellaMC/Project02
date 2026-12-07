@@ -3,6 +3,7 @@ import {describe, expect, it} from 'vitest';
 import type {
   GatewayHealth,
   GatewayReady,
+  WorldCharacter,
   WorldEntry,
   WorldHand,
   WorldPlace,
@@ -29,6 +30,7 @@ import {
   sheetClosed,
   thingCard,
   thingOpened,
+  timesWords,
   toLeave,
   toRemove,
   worldRead,
@@ -94,10 +96,18 @@ function entry(
   };
 }
 
+/** Mira, in the studio since 10:10 today. */
+const miraThere: WorldCharacter = {
+  id: 'mira',
+  displayName: 'Mira',
+  place: 'studio',
+  since: at('26T10:10'),
+};
+
 /**
  * The Port: Mira in the studio since 10:10 today; in the flat a table of
  * the world's, honey the person left that she has not seen, and tea she
- * has; a pencil she made; and a journal of six lines over three days.
+ * has; a pencil she made; and a journal of eleven lines over three days.
  */
 const port: HerWorld = {
   status: 'ok',
@@ -119,20 +129,26 @@ const port: HerWorld = {
     place('studio', 'The Studio', [thing('proofs', world)]),
     place('bakery', 'The Bakery', []),
   ],
-  characters: [
-    {id: 'mira', displayName: 'Mira', place: 'studio', since: at('26T10:10')},
-  ],
+  characters: [miraThere],
   journal: [
     entry('26T10:32', person, 'left', 'The Flat', 'A jar of honey'),
     entry('26T10:10', mira, 'went', 'The Studio'),
     entry('26T09:30', mira, 'used', 'The Flat', 'Teapot'),
     entry('25T22:40', mira, 'made', 'The Flat', 'Paper boat'),
+    {
+      ...entry('25T21:15', mira, 'started', 'The Flat'),
+      doing: {text: 'Folding paper'},
+    },
     entry('25T18:05', person, 'removed', 'The Flat', 'Bread'),
+    entry('25T07:45', mira, 'finished', 'The Flat', 'Toast'),
+    entry('25T07:00', mira, 'woke_up', 'The Flat'),
+    entry('25T00:20', mira, 'went_to_sleep', 'The Flat'),
+    entry('22T23:10', mira, 'fell_asleep', 'The Bakery'),
     entry('22T08:00', {kind: 'character', id: 'juno'}, 'went', 'The Bakery'),
   ],
   kinds: [
-    {id: 'gift', name: 'Gift', icon: 'gift', tint: 'pink'},
-    {id: 'food', name: 'Food', icon: 'fork', tint: 'orange'},
+    {id: 'gift', name: 'Gift', icon: 'gift', tint: 'pink', runsOut: false},
+    {id: 'food', name: 'Food', icon: 'fork', tint: 'orange', runsOut: true},
   ],
 };
 
@@ -239,7 +255,44 @@ describe("her world's window", () => {
     expect(nowOf({...port, journal: []}, london).lately).toEqual([]);
   });
 
-  it('says the journal by day, newest first, each day in the words the chat gives a day and each line with its time, who did what, and the name it was written with, a character the world no longer has by her id', () => {
+  it("says on her row what she is doing, in the person's words where they have them and her own marked with her language where they do not, its first letter a capital, or that she sleeps, and since that began", () => {
+    const herRow = (her: Partial<WorldCharacter>) =>
+      hereNow(
+        {...port, characters: [{...miraThere, ...her}]},
+        'studio',
+        london,
+        'ja',
+      );
+
+    expect(
+      herRow({
+        doing: {
+          what: {text: '釣り', translation: 'fishing'},
+          since: at('26T09:35'),
+        },
+      }),
+    ).toEqual([
+      {
+        id: 'mira',
+        name: 'Mira',
+        busy: {kind: 'doing', what: {text: 'Fishing'}},
+        since: 'since 9:35 AM',
+      },
+    ]);
+    expect(
+      herRow({doing: {what: {text: '釣り'}, since: at('26T09:35')}})[0]?.busy,
+    ).toEqual({kind: 'doing', what: {text: '釣り', lang: 'ja'}});
+    expect(herRow({asleepSince: at('25T23:10')})).toEqual([
+      {
+        id: 'mira',
+        name: 'Mira',
+        busy: {kind: 'asleep'},
+        since: 'since Yesterday',
+      },
+    ]);
+  });
+
+  it('says the journal by day, newest first, each day in the words the chat gives a day and each line with its time, who did what, and the name it was written with or what she started, none on a line of her sleep, a character the world no longer has by her id', () => {
     expect(journalOf(port, london)).toEqual([
       {
         day: 'Today',
@@ -273,12 +326,22 @@ describe("her world's window", () => {
             name: {text: 'Paper boat'},
             when: '10:40 PM',
           },
+          {
+            who: her,
+            what: 'Started',
+            name: {text: 'Folding paper'},
+            when: '9:15 PM',
+          },
           {who: you, what: 'Removed', name: {text: 'Bread'}, when: '6:05 PM'},
+          {who: her, what: 'Finished', name: {text: 'Toast'}, when: '7:45 AM'},
+          {who: her, what: 'Woke up', when: '7:00 AM'},
+          {who: her, what: 'Went to sleep', when: '12:20 AM'},
         ],
       },
       {
         day: 'Sunday',
         lines: [
+          {who: her, what: 'Fell asleep', when: '11:10 PM'},
           {
             who: {kind: 'character', id: 'juno', name: 'juno'},
             what: 'Went to',
@@ -318,16 +381,36 @@ describe("her world's window", () => {
     ]);
   });
 
-  it("gives a thing's card where it is and whom it is from and when, or the world it came with, and for a thing the person left whether she has seen it; and none once it is gone", () => {
-    const factsOf = (id: string) =>
-      thingCard(port, 'mira', id, london)?.facts.map(
+  it("gives a thing's card where it is and whom it is from and when, or the world it came with, for a thing the person left whether she has seen it, and for a thing that runs out how many times it is still enough for; and none once it is gone", () => {
+    const factsOf = (id: string, within = port) =>
+      thingCard(within, 'mira', id, london)?.facts.map(
         ({label, value}) => `${label}: ${value.text}`,
       );
+    const enoughFor = (left: number, of: number) =>
+      factsOf('cake', {
+        ...port,
+        places: [
+          place('flat', 'The Flat', [
+            thing('cake', person, {enough: {left, of}}),
+          ]),
+        ],
+      })?.at(-1);
 
     expect(factsOf('honey')).toEqual([
       'Where: The Flat',
       'Left by: You, 10:32 AM',
       'Seen by Mira: Not yet',
+    ]);
+    expect([
+      enoughFor(1, 1),
+      enoughFor(6, 6),
+      enoughFor(5, 6),
+      enoughFor(1, 6),
+    ]).toEqual([
+      'Enough For: 1 time',
+      'Enough For: 6 times',
+      'Enough For: 5 more times',
+      'Enough For: 1 more time',
     ]);
     expect(factsOf('tea')).toEqual([
       'Where: The Flat',
@@ -457,10 +540,13 @@ describe("her world's window", () => {
     });
   });
 
-  it('opens the sheet for leaving something with nothing typed and the first kind, in the place looked at or else where she is; leaves only what has a name, and a note only when one is written; stays open while what it sent is on its way; says what the daemon refused and keeps what was typed until it changes; and closes once it is left', () => {
+  it('opens the sheet for leaving something with nothing typed and the first kind, in the place looked at or else where she is; leaves only what has a name, and a note only when one is written; leaves what runs out enough for once until the person says how many times, and for none once a kind that does not run out is chosen; stays open while what it sent is on its way; says what the daemon refused and keeps what was typed until it changes; and closes once it is left', () => {
     const fromNow = leaveOpened(read());
     const fromFlat = leaveOpened(
       looked(read(), {kind: 'place', placeId: 'flat'}),
+    );
+    const foodFirst = leaveOpened(
+      worldRead(read(), {...port, kinds: [...port.kinds].reverse()}),
     );
 
     expect(fromNow.sheet).toEqual({
@@ -469,19 +555,32 @@ describe("her world's window", () => {
       sending: false,
     });
     expect(fromFlat.sheet).toMatchObject({draft: {place: 'flat'}});
+    expect(foodFirst.sheet).toMatchObject({draft: {kind: 'food', enough: 1}});
     expect(toLeave(fromNow.sheet)).toBeUndefined();
     expect(toLeave(drafted(fromNow, {name: '  '}).sheet)).toBeUndefined();
 
     const named = drafted(fromNow, {name: 'Honey', kind: 'food', note: ' '});
+    const eight = drafted(named, {enough: 8});
 
     expect(toLeave(named.sheet)).toEqual({
       name: 'Honey',
       kind: 'food',
       place: 'studio',
+      enough: 1,
     });
     expect(toLeave(drafted(named, {note: 'For toast.'}).sheet)).toMatchObject({
       note: 'For toast.',
     });
+    expect(toLeave(eight.sheet)).toMatchObject({enough: 8});
+    expect(toLeave(drafted(eight, {kind: 'gift'}).sheet)).toEqual({
+      name: 'Honey',
+      kind: 'gift',
+      place: 'studio',
+    });
+    expect(
+      toLeave(drafted(drafted(eight, {kind: 'gift'}), {kind: 'food'}).sheet),
+    ).toMatchObject({enough: 1});
+    expect([1, 2, 12].map(timesWords)).toEqual(['Once', '2 Times', '12 Times']);
 
     const sending = sent(named);
     const refused = leaveAnswered(sending, {

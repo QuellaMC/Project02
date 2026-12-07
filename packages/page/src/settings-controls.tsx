@@ -20,15 +20,18 @@ import {
 } from './look.ts';
 import type {Option} from './settings-model.ts';
 
+/** An icon of the page's set; `filled`, a closed one drawn solid, as one too small for its outline to read. */
 export function Icon({
   name,
   size,
   weight = 1.9,
+  filled = false,
   className,
 }: {
   readonly name: IconName;
   readonly size: number;
   readonly weight?: number;
+  readonly filled?: boolean;
   readonly className?: string;
 }) {
   return (
@@ -36,7 +39,7 @@ export function Icon({
       viewBox="0 0 24 24"
       width={size}
       height={size}
-      fill="none"
+      fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth={weight}
       strokeLinecap="round"
