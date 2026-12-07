@@ -704,6 +704,14 @@ impl LivingWorld {
         self.her().is_asleep()
     }
 
+    /// Her, as she was the last time the world was brought up to an
+    /// instant: where she is, what she is doing, whether she sleeps, and
+    /// since when.
+    #[must_use]
+    pub fn her(&self) -> &Resident {
+        &self.characters[&self.her]
+    }
+
     /// Where she is and what is there, at `now`, as she is told of it: what
     /// was new to her there she has seen from now on.
     ///
@@ -1364,10 +1372,6 @@ impl LivingWorld {
         self.characters
             .get_mut(&self.her)
             .is_some_and(|her| her.eased(relief, package, now))
-    }
-
-    fn her(&self) -> &Resident {
-        &self.characters[&self.her]
     }
 
     fn her_mut(&mut self) -> &mut Resident {

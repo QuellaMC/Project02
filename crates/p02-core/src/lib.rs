@@ -10,7 +10,7 @@ mod session;
 pub use conversation::{Conversation, ParseConversationError, Participant};
 pub use event::{
     EventId, EventIdentity, ParseEventIdentityError, ParseIdError, ParseTimestampError, Timestamp,
-    TraceId,
+    TraceId, ago,
 };
 pub use id::{
     ConversationId, MessageId, ParseConversationIdError, ParseMessageIdError, ParseSessionIdError,

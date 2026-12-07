@@ -16,7 +16,7 @@
     ]
   },
   "meta": {
-    "version": "2.1.0"
+    "version": "2.2.0"
   },
   "plugins": {
     "required": ["character-state"],
@@ -31,7 +31,7 @@
       {"id": "flat", "name": "The Flat", "icon": "bed", "tint": "indigo", "things": [
         {"name": "Kitchen table", "icon": "table", "tint": "brown"},
         {"name": "Tin of pencils", "icon": "pencil", "tint": "orange"},
-        {"name": "Teapot", "icon": "cup", "tint": "brown"},
+        {"name": "Teapot", "kind": "drink"},
         {"name": "Bed", "icon": "bed", "tint": "indigo"},
         {"name": "Bike", "icon": "bike", "tint": "teal"}
       ]},
@@ -41,8 +41,9 @@
       ]},
       {"id": "bakery", "name": "The Bakery", "icon": "bread", "tint": "orange", "things": [
         {"name": "Counter", "icon": "bag", "tint": "brown"},
-        {"name": "Yesterday's bread", "icon": "bread", "tint": "orange"}
+        {"name": "Yesterday's bread", "icon": "bread", "kind": "food"}
       ]}
     ]
-  }
+  },
+  "needs": {}
 }

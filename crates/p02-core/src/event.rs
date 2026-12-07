@@ -1,4 +1,5 @@
 use std::fmt;
+use std::time::Duration;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -220,6 +221,22 @@ fn days_in_month(year: u32, month: u32) -> u32 {
     }
 }
 
+/// How long ago `elapsed` was, as a person says it: in minutes under an
+/// hour, in hours under two days, then in days.
+#[must_use]
+pub fn ago(elapsed: Duration) -> String {
+    let minutes = elapsed.as_secs() / 60;
+
+    match minutes {
+        0 => "just now".to_owned(),
+        1 => "a minute ago".to_owned(),
+        2..60 => format!("{minutes} minutes ago"),
+        60..120 => "an hour ago".to_owned(),
+        120..2_880 => format!("{} hours ago", minutes / 60),
+        _ => format!("{} days ago", minutes / 1_440),
+    }
+}
+
 impl TryFrom<String> for Timestamp {
     type Error = ParseTimestampError;
 
@@ -393,6 +410,23 @@ mod tests {
         assert_eq!(uuid_of(minted.trace_id().as_str(), "trace_"), 4);
         assert_ne!(minted.event_id(), again.event_id());
         assert_ne!(minted.trace_id(), again.trace_id());
+    }
+
+    #[test]
+    fn how_long_ago_is_said_as_a_person_says_it() {
+        for (minutes, said) in [
+            (0, "just now"),
+            (1, "a minute ago"),
+            (59, "59 minutes ago"),
+            (60, "an hour ago"),
+            (119, "an hour ago"),
+            (120, "2 hours ago"),
+            (2_879, "47 hours ago"),
+            (2_880, "2 days ago"),
+            (43_200, "30 days ago"),
+        ] {
+            assert_eq!(ago(Duration::from_mins(minutes)), said, "{minutes}");
+        }
     }
 
     #[test]

@@ -1376,7 +1376,8 @@ async fn take_turn(
 /// catalog for her phone to read, the internet her apps reach, the
 /// person's connections they ask a model through, until `stop`, her
 /// conversation with the person as her phone's own apps show it, and the
-/// world her package brings, with its files in the home.
+/// world her package brings, with what it says of her needs and the world's
+/// files in the home.
 fn assemble(
     world: &Arc<World>,
     id: &Identifier,
@@ -1427,7 +1428,11 @@ fn assemble(
         Arc::new(chats),
     );
     let builder = match &definition.world {
-        Some(hers) => builder.world(hers.clone(), world.home.world_files(hers.id())),
+        Some(hers) => builder.world(
+            hers.clone(),
+            definition.needs.clone(),
+            world.home.world_files(hers.id()),
+        ),
         None => builder,
     };
     let host = settings

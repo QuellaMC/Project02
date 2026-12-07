@@ -27,8 +27,8 @@ use p02_wire::{
     WorldOutcome, WorldPlace, WorldRefusal, WorldThing, WorldView, WorldWords,
 };
 use p02_world::{
-    Deed, Entry, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, RemoveError, Thing, View,
-    WORLD_PLUGIN, WorldDefinition,
+    Deed, Entry, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, NeedsDefinition, RemoveError,
+    Thing, View, WORLD_PLUGIN, WorldDefinition,
 };
 
 use crate::character::{plan_sign_in, translator};
@@ -48,13 +48,15 @@ enum Unreached {
 }
 
 /// The world a character lives in, as the daemon reaches it whether she
-/// runs or not: her id, the world her package brings, its files in the
+/// runs or not: her id, the world her package brings, what her package says
+/// of her needs, none when it says she has none, the world's files in the
 /// home, which her calls to its tools lease too, the language the person
 /// chose to read, none for Automatic, and her translator, while one stands
 /// between her and the person.
 struct HerWorld {
     id: Identifier,
     world: WorldDefinition,
+    needs: Option<NeedsDefinition>,
     files: Arc<dyn FileStoreBackend>,
     theirs: Option<LanguageTag>,
     translator: Option<WorldTranslator>,
@@ -316,6 +318,7 @@ impl HerWorld {
         Ok(Self {
             id: definition.profile.id.clone(),
             world: hers.clone(),
+            needs: definition.needs.clone(),
             files: world.home.world_files(hers.id()),
             theirs: host.and_then(|host| host.user_language.clone()),
             translator: host.and_then(|host| {
@@ -357,8 +360,14 @@ impl HerWorld {
         let failed = |error: &dyn std::error::Error| Unreached::Failed(unreached(error));
         let now = Timestamp::now();
         let mut files = lease(self.files.as_ref()).map_err(|error| failed(&error))?;
-        let mut living = LivingWorld::read(files.as_mut(), &self.world, &self.id, None, &now)
-            .map_err(|error| failed(&error))?;
+        let mut living = LivingWorld::read(
+            files.as_mut(),
+            &self.world,
+            &self.id,
+            self.needs.as_ref(),
+            &now,
+        )
+        .map_err(|error| failed(&error))?;
 
         work(&mut living, files.as_mut(), &now)
     }

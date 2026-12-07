@@ -126,7 +126,7 @@ impl MiraHome {
     /// package's settings into hers: every listed plugin her settings run,
     /// with the values they give it, `asking` asking the person, her
     /// settings handed to the host's own plugin, and the world her package
-    /// brings to the world's.
+    /// brings, with what it says of her needs, to the world's.
     pub(crate) fn mira(&self, asking: Arc<dyn Confirmer>) -> PluginHost {
         let discovery = discover(self.home.root());
         let mira = discovery.find("mira").unwrap();
@@ -152,7 +152,7 @@ impl MiraHome {
                     Arc::new(Unconnected),
                     Arc::new(Quiet),
                 )
-                .world(world, files),
+                .world(world, mira.needs.clone(), files),
                 |builder, (plugin, values)| {
                     let (manifest, _, factory) = bundled(plugin.as_str());
 

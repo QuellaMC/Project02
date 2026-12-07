@@ -97,7 +97,8 @@ impl Kind {
 
     /// Whether a thing of it runs out: food and drink are enough for a
     /// number of times, and gone once used that many.
-    pub(crate) fn runs_out(self) -> bool {
+    #[must_use]
+    pub fn runs_out(self) -> bool {
         self.runs_out
     }
 }
