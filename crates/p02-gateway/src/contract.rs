@@ -33,15 +33,16 @@ use p02_wire::{
     OpenConversationBody, OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer,
     PairingDecision, PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody,
     PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront,
-    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlanAccount, ProtocolVersion, ReadBody,
-    ReadOutcome, ReadRefusal, Ready, Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal,
-    RemoveThingOutcome, RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen,
-    ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile,
-    ScreenTime, SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
-    StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
-    TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
-    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace,
-    WorldRefusal, WorldThing, WorldView, WorldWords,
+    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlanAccount, Portrait, PortraitOutcome,
+    PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready, Refusal,
+    RemoveCharacterOutcome, RemoveCharacterRefusal, RemoveThingOutcome, RemoveThingRefusal,
+    RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell, ScreenItem, ScreenOutcome,
+    ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime, SetNeedSpeedBody, Settlement,
+    StartOutcome, StartRefusal, StorageFailure, StoreApp, StoreAppStatus, StoreOutcome,
+    SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress, TurnRefusal, TurnStamp,
+    TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing, WorldEnough, WorldEntry,
+    WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace, WorldRefusal, WorldThing,
+    WorldView, WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -65,6 +66,7 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<CharacterPreviewOutcome>();
     wire.written::<AddCharacterOutcome>();
     wire.written::<RemoveCharacterOutcome>();
+    wire.written::<PortraitOutcome>();
     wire.written::<OpenOutcome>();
     wire.written::<SubmitOutcome>();
     wire.written::<HistoryOutcome>();
@@ -433,6 +435,7 @@ fn written() -> Vec<(&'static str, Value)> {
         characters: vec![CharacterSummary {
             id: id("mira"),
             display_name: mira.clone(),
+            portrait: Some("2.2.0".to_owned()),
             language: Some(LanguageTag::parse("ja").unwrap()),
             enabled: true,
             built_in: true,
@@ -714,6 +717,21 @@ fn written() -> Vec<(&'static str, Value)> {
             &RemoveCharacterOutcome::Refused {
                 reason: RemoveCharacterRefusal::UnknownCharacter,
                 message: "No character \"nova\" is here to remove.".to_owned(),
+            },
+        ),
+        value(
+            "PortraitOutcome",
+            &PortraitOutcome::Ok(Portrait {
+                media_type: "image/png".to_owned(),
+                data: "iVBORw0KGgo=".to_owned(),
+            }),
+        ),
+        value("PortraitOutcome", &PortraitOutcome::None),
+        value(
+            "PortraitOutcome",
+            &PortraitOutcome::Refused {
+                reason: PortraitRefusal::UnknownCharacter,
+                message: "Character \"nova\" was not found; the characters are mira.".to_owned(),
             },
         ),
         read_back(

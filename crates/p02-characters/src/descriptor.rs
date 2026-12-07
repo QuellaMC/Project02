@@ -18,8 +18,8 @@ pub(crate) const MAX_DESCRIPTOR_BYTES: usize = 64 * 1024;
 /// when it gives one, the language she speaks when it names one, the
 /// persona the model is given, the version of that content, the plugins
 /// she expects, her translation notes, the world she comes from when it
-/// brings one, her needs when it says she has any, and when she sleeps
-/// when it says.
+/// brings one, her needs when it says she has any, when she sleeps when it
+/// says, and the file of her portrait when it holds one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterDefinition {
     pub profile: CharacterProfile,
@@ -43,9 +43,14 @@ pub struct CharacterDefinition {
     /// When she winds down and when she gets up: her phone's Clock takes
     /// them as its own once, and from then on they are hers.
     pub sleep: Option<SleepTimes>,
+    /// The file of her folder that holds her portrait, the first of its
+    /// names the folder holds: only its name is known here, and the
+    /// picture is read when it is asked for.
+    pub portrait: Option<&'static str>,
 }
 
-/// A character's persona: one section or more, in order, none blank.
+/// A character's persona: one section or more, in order, none blank, those
+/// her descriptor gives and then those of her description's files.
 /// Persona only: the runtime's own instructions are not a package's to
 /// change.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,6 +202,8 @@ pub enum ParseDescriptorError {
          such as \"07:00\""
     )]
     InvalidSleepTime(&'static str),
+    #[error("character package must give her description, in persona.system or in description/")]
+    NoDescription,
 }
 
 impl ParseDescriptorError {
@@ -220,9 +227,10 @@ impl ParseDescriptorError {
             Self::InvalidLanguage => {
                 "Her language is not a language tag such as \"ja\" or \"pt-BR\"."
             }
-            Self::NotAnObject("persona") | Self::NoPersona | Self::InvalidSection(_) => {
-                "This file does not say who the character is."
-            }
+            Self::NotAnObject("persona")
+            | Self::NoPersona
+            | Self::InvalidSection(_)
+            | Self::NoDescription => "This file does not say who the character is.",
             Self::NotAnObject("meta") | Self::InvalidVersion => {
                 "This file does not give its version as three numbers, such as 1.0.0."
             }
@@ -249,13 +257,21 @@ impl ParseDescriptorError {
 }
 
 impl CharacterDefinition {
-    /// Reads a `project02.character.json`: UTF-8 JSON of at most 64 KiB.
-    /// What it holds that a descriptor does not know is not read.
+    /// A package of one file: her `project02.character.json` alone, UTF-8
+    /// JSON of at most 64 KiB whose persona says who she is. What it holds
+    /// that a descriptor does not know is not read.
     ///
     /// # Errors
     ///
     /// [`ParseDescriptorError`] naming the first rule `bytes` breaks.
     pub fn from_descriptor(bytes: &[u8]) -> Result<Self, ParseDescriptorError> {
+        Self::read_descriptor(bytes)?.with_description(Vec::new())
+    }
+
+    /// What her descriptor `bytes` says of her, which her package's other
+    /// files go on from: her persona has the sections it gives, none when
+    /// it has no persona, and she has no portrait.
+    pub(crate) fn read_descriptor(bytes: &[u8]) -> Result<Self, ParseDescriptorError> {
         if bytes.len() > MAX_DESCRIPTOR_BYTES {
             return Err(ParseDescriptorError::TooLarge);
         }
@@ -282,14 +298,29 @@ impl CharacterDefinition {
             profile,
             about,
             language,
-            persona,
+            persona: Persona(persona),
             version,
             plugins,
             translation,
             world,
             needs,
             sleep,
+            portrait: None,
         })
+    }
+
+    /// Her description going on with `sections` after her persona's own.
+    pub(crate) fn with_description(
+        mut self,
+        sections: Vec<String>,
+    ) -> Result<Self, ParseDescriptorError> {
+        self.persona.0.extend(sections);
+
+        if self.persona.0.is_empty() {
+            return Err(ParseDescriptorError::NoDescription);
+        }
+
+        Ok(self)
     }
 
     /// The plugins her package switches on, each once: those it requires,
@@ -365,7 +396,13 @@ fn language(descriptor: &Map<String, Value>) -> Result<Option<LanguageTag>, Pars
         .transpose()
 }
 
-fn persona(descriptor: &Map<String, Value>) -> Result<Persona, ParseDescriptorError> {
+/// The sections of her persona, none when her descriptor has none: her
+/// description's files may say who she is.
+fn persona(descriptor: &Map<String, Value>) -> Result<Vec<String>, ParseDescriptorError> {
+    if descriptor.get("persona").is_none() {
+        return Ok(Vec::new());
+    }
+
     let persona = object(descriptor.get("persona"), "persona")?;
     let sections = match persona.get("system") {
         Some(Value::Array(sections)) if !sections.is_empty() => sections,
@@ -382,8 +419,7 @@ fn persona(descriptor: &Map<String, Value>) -> Result<Persona, ParseDescriptorEr
                 .map(str::to_owned)
                 .ok_or(ParseDescriptorError::InvalidSection(index))
         })
-        .collect::<Result<_, _>>()
-        .map(Persona)
+        .collect()
 }
 
 fn version(descriptor: &Map<String, Value>) -> Result<CharacterVersion, ParseDescriptorError> {

@@ -1032,6 +1032,10 @@
         "displayName": {
           "$ref": "#/$defs/SpeakerName"
         },
+        "portrait": {
+          "type": "string",
+          "description": "When she has a portrait, a text that changes when her package's\nversion does, which the page keeps her picture by."
+        },
         "language": {
           "description": "The language she speaks, when her settings say one: she and the\nperson read each other through a translator.",
           "$ref": "#/$defs/LanguageTag"
@@ -3688,6 +3692,79 @@
         "order"
       ],
       "description": "How a plugin's row on a settings page is drawn, as its manifest\ndeclares it."
+    },
+    "Portrait": {
+      "type": "object",
+      "properties": {
+        "mediaType": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mediaType",
+        "data"
+      ],
+      "description": "A portrait: its media type, `image/png`, `image/jpeg` or `image/webp`,\nand its bytes in base64."
+    },
+    "PortraitOutcome": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Portrait",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "description": "Her package holds no portrait, or one that is not a PNG, a JPEG or\na WebP of at most 2 MiB."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/PortraitRefusal"
+            },
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "status",
+            "reason",
+            "message"
+          ]
+        }
+      ],
+      "description": "Her portrait, read from her package now, or that she has none."
+    },
+    "PortraitRefusal": {
+      "type": "string",
+      "enum": [
+        "unknown_character"
+      ]
     },
     "ReadBody": {
       "type": "object",

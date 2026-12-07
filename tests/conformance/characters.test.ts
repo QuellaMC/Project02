@@ -11,6 +11,7 @@ import {
   createHome,
   snapshot,
 } from './harness/home.ts';
+import {messagesOf, reply, startModelServer} from './harness/model-server.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 
 const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
@@ -84,6 +85,64 @@ it('characters.package-discovery-symlinks: a package that is a link, its folder 
       reason: 'unknown_character',
     });
   }
+});
+
+it("characters.package-folder: a package is a folder: her description's files follow her descriptor's sections, in the order of their names, in what the model is sent; health says who has a portrait, and her portrait is the picture in her folder, none for a character without one", async () => {
+  const model = await startModelServer();
+  const picture = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff,
+  ]);
+  const home = createHome({
+    'config.json': configJson({project02: model.settings}),
+    characters: {
+      nova: {
+        'project02.character.json': characterJson('nova', 'Nova'),
+        description: {
+          '02-the-lighthouse.md': 'You keep a lighthouse.\n',
+          '01-the-sea.md': '\nYou were born by the sea.\n\n',
+        },
+        'portrait.png': picture,
+      },
+      zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},
+    },
+  });
+  const wire = wireOf(await startDaemon(home));
+  const say = await converse(wire, 'nova');
+  const persona = [
+    'You are Nova.',
+    'You were born by the sea.',
+    'You keep a lighthouse.',
+  ];
+  const sections = `${persona.join('\n\n')}\n\n`;
+
+  model.answer(reply('Hello.'));
+  await say('Hello?', 'hello');
+  expect(
+    messagesOf(model.requests[0])[0]?.content?.slice(0, sections.length),
+  ).toBe(sections);
+
+  const {characters} = (await wire.health()) as {
+    readonly characters: readonly {
+      readonly id: string;
+      readonly portrait?: string;
+    }[];
+  };
+
+  expect(characters.map(({id, portrait}) => ({id, portrait}))).toEqual([
+    {id: 'mira', portrait: '2.2.0'},
+    {id: 'nova', portrait: '1.0.0'},
+    {id: 'zeta', portrait: undefined},
+  ]);
+  expect(await wire.portrait('nova')).toEqual({
+    status: 'ok',
+    mediaType: 'image/png',
+    data: picture.toString('base64'),
+  });
+  expect(await wire.portrait('zeta')).toEqual({status: 'none'});
+  expect(await wire.portrait('ghost')).toMatchObject({
+    status: 'refused',
+    reason: 'unknown_character',
+  });
 });
 
 it('characters.package-version-upgrade: her first start and each new version of her package fill in only the settings she lacks, so what the person set on her screen, before her first start or after, stays', async () => {

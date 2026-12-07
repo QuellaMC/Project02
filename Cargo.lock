@@ -2884,6 +2884,7 @@ dependencies = [
  "p02-core",
  "p02-shared",
  "p02-world",
+ "rust-embed",
  "serde",
  "serde_json",
  "tempfile",

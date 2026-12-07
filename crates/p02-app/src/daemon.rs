@@ -9,9 +9,11 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use futures_util::FutureExt;
 use futures_util::future::join_all;
-use p02_characters::{CharacterDefinition, discover, is_bundled};
+use p02_characters::{CharacterDefinition, discover, is_bundled, portrait};
 use p02_config::{
     CharacterSettings, Connector, Sections, apply_change, config_view, connector_config_view,
     connectors,
@@ -29,8 +31,8 @@ use p02_wire::{
     Answer, BotState, ChangeOutcome, CharacterSummary, ConfigChange, ConfigHealth, ConfigTarget,
     ConfigView, ConfirmationAnswer, ConnectorBot, ConnectorBotsOutcome, ConnectorBotsRefusal,
     ConnectorConfigView, ConnectorPresence, Event, Health, HistoryOutcome, MaintenanceFailure,
-    OpenOutcome, OpenRefusal, PackagesHealth, PendingConfirmation, ProtocolVersion, StartOutcome,
-    StartRefusal, SubmitOutcome, TurnRefusal,
+    OpenOutcome, OpenRefusal, PackagesHealth, PendingConfirmation, Portrait, PortraitOutcome,
+    PortraitRefusal, ProtocolVersion, StartOutcome, StartRefusal, SubmitOutcome, TurnRefusal,
 };
 use tokio::sync::mpsc;
 
@@ -668,6 +670,32 @@ impl Daemon {
         }
     }
 
+    /// Her portrait, read now from her package, or that she has none.
+    pub async fn portrait(&self, character: &str) -> PortraitOutcome {
+        let world = Arc::clone(&self.inner.world);
+        let wanted = character.to_owned();
+
+        blocking(move || {
+            let home = world.home.root();
+
+            match discover(home).find(&wanted) {
+                Ok(definition) => {
+                    portrait(home, definition).map_or(PortraitOutcome::None, |picture| {
+                        PortraitOutcome::Ok(Portrait {
+                            media_type: picture.media_type.to_owned(),
+                            data: STANDARD.encode(picture.bytes),
+                        })
+                    })
+                }
+                Err(error) => PortraitOutcome::Refused {
+                    reason: PortraitRefusal::UnknownCharacter,
+                    message: error_sentence(&error),
+                },
+            }
+        })
+        .await
+    }
+
     /// Makes the characters running at the call match the settings, and
     /// answers once they do: the pass runs on a task of its own whether or
     /// not the answer is awaited. A request while a pass runs joins it and
@@ -976,6 +1004,9 @@ impl Daemon {
         CharacterSummary {
             id: definition.profile.id.clone(),
             display_name: definition.profile.display_name.clone(),
+            portrait: definition
+                .portrait
+                .map(|_| definition.version.as_str().to_owned()),
             language: host.and_then(|host| host.language.clone()),
             enabled: host.is_none_or(|host| host.enabled),
             built_in: is_bundled(&definition.profile.id),

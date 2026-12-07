@@ -13,8 +13,8 @@ import {join} from 'node:path';
 
 import {onTestFinished} from './runner.ts';
 
-/** A file's text, or a directory of more. */
-type Tree = {readonly [name: string]: string | Tree};
+/** A file's text or bytes, or a directory of more. */
+type Tree = {readonly [name: string]: string | Uint8Array | Tree};
 
 /**
  * A home of the test's own, removed after it: empty for `serve --init` to
@@ -36,7 +36,7 @@ function plant(directory: string, tree: Tree): void {
   mkdirSync(directory, {recursive: true});
 
   for (const [name, entry] of Object.entries(tree)) {
-    if (typeof entry === 'string') {
+    if (typeof entry === 'string' || entry instanceof Uint8Array) {
       writeFileSync(join(directory, name), entry);
     } else {
       plant(join(directory, name), entry);

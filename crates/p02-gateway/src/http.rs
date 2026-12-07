@@ -125,6 +125,7 @@ pub(crate) fn router(app: App) -> Router {
         .route("/api/characters", post(add_character))
         .route("/api/characters/{id}", delete(remove_character))
         .route("/api/characters/{id}/start", post(start))
+        .route("/api/characters/{id}/portrait", get(portrait))
         .route("/api/characters/{id}/phone", get(phone))
         .route("/api/characters/{id}/phone/store", get(phone_store))
         .route(
@@ -315,6 +316,10 @@ async fn add_character(State(app): State<App>, body: Result<Bytes, BytesRejectio
 
 async fn remove_character(State(app): State<App>, Path(id): Path<String>) -> Response {
     answer(&app.0.daemon.remove_character(&id).await)
+}
+
+async fn portrait(State(app): State<App>, Path(id): Path<String>) -> Response {
+    answer(&app.0.daemon.portrait(&id).await)
 }
 
 async fn phone(State(app): State<App>, Path(id): Path<String>) -> Response {

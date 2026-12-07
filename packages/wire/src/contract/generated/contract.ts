@@ -211,6 +211,11 @@ export type CharacterRuntimeState = "starting" | "ready" | "needs_model" | "stop
  */
 export type CharacterSummary = { id: Identifier, displayName: SpeakerName, 
 /**
+ * When she has a portrait, a text that changes when her package's
+ * version does, which the page keeps her picture by.
+ */
+portrait?: string, 
+/**
  * The language she speaks, when her settings say one: she and the
  * person read each other through a translator.
  */
@@ -881,6 +886,19 @@ order: number,
  * a plugin whose home settings are an account set up once.
  */
 connection?: string, };
+
+/**
+ * A portrait: its media type, `image/png`, `image/jpeg` or `image/webp`,
+ * and its bytes in base64.
+ */
+export type Portrait = { mediaType: string, data: string, };
+
+/**
+ * Her portrait, read from her package now, or that she has none.
+ */
+export type PortraitOutcome = { "status": "ok" } & Portrait | { "status": "none" } | { "status": "refused", reason: PortraitRefusal, message: string, };
+
+export type PortraitRefusal = "unknown_character";
 
 /**
  * The message of hers in a conversation that the person read: the newest

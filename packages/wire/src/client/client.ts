@@ -37,6 +37,7 @@ import {
   type PairingSubject,
   type PendingConfirmation,
   type PhoneOutcome,
+  type PortraitOutcome,
   type ReadBody,
   type ReadOutcome,
   type RemoveCharacterOutcome,
@@ -133,6 +134,11 @@ export type GatewayClient = {
     characterId: string,
     options?: GatewayCallOptions,
   ): Promise<RemoveCharacterOutcome>;
+  /** Her portrait as her package holds it, or that she has none; health's `portrait` says when to read it again. */
+  portrait(
+    characterId: string,
+    options?: GatewayCallOptions,
+  ): Promise<PortraitOutcome>;
   /** Her phone as it stands, whether she runs or not; `phone_changed` says when to read it again. */
   phone(
     characterId: string,
@@ -390,6 +396,11 @@ export function createGatewayClient(
     removeCharacter: (characterId, callOptions) =>
       route.delete<RemoveCharacterOutcome>(
         `/api/characters/${segment(characterId)}`,
+        callOptions,
+      ),
+    portrait: (characterId, callOptions) =>
+      route.get<PortraitOutcome>(
+        `/api/characters/${segment(characterId)}/portrait`,
         callOptions,
       ),
     phone: (characterId, callOptions) =>

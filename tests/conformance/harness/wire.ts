@@ -85,6 +85,12 @@ export function wireOf(daemon: Address) {
         `/api/characters/${segment(characterId)}`,
         'RemoveCharacterOutcome',
       ),
+    portrait: (characterId: string) =>
+      call(
+        'GET',
+        `/api/characters/${segment(characterId)}/portrait`,
+        'PortraitOutcome',
+      ),
     phone: (characterId: string) =>
       call(
         'GET',

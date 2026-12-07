@@ -1,7 +1,8 @@
 //! A character's package as a person adds her from a file and removes her:
 //! who a file holds and what adding her would do, and what came of adding
-//! or removing her. The file is the body itself, as the person's file holds
-//! it, so no type of the wire reads it.
+//! or removing her; and her portrait, as her package holds it. The file is
+//! the body itself, as the person's file holds it, so no type of the wire
+//! reads it.
 
 use p02_core::SpeakerName;
 use p02_shared::Identifier;
@@ -140,5 +141,38 @@ pub enum RemoveCharacterRefusal {
     /// She comes with the app: she can be switched off, never removed.
     BuiltIn,
     /// No package of the home holds her.
+    UnknownCharacter,
+}
+
+/// Her portrait, read from her package now, or that she has none.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum PortraitOutcome {
+    Ok(Portrait),
+    /// Her package holds no portrait, or one that is not a PNG, a JPEG or
+    /// a WebP of at most 2 MiB.
+    None,
+    Refused {
+        reason: PortraitRefusal,
+        message: String,
+    },
+}
+
+/// A portrait: its media type, `image/png`, `image/jpeg` or `image/webp`,
+/// and its bytes in base64.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Portrait {
+    pub media_type: String,
+    pub data: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PortraitRefusal {
     UnknownCharacter,
 }
