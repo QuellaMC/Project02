@@ -290,10 +290,10 @@ impl Host {
                     ),
                 )
             })?,
-            None => self.now.zone().clone(),
+            None => self.now.clock().zone().clone(),
         };
 
-        to_script(ctx, &time::reading(at, zone))
+        to_script(ctx, &time::reading(at, zone, self.now.clock().calendar()))
     }
 
     fn at<'js>(&self, ctx: &Ctx<'js>, arguments: &[Value<'js>]) -> rquickjs::Result<Value<'js>> {
@@ -304,9 +304,11 @@ impl Host {
             hour,
             minute,
         } = argument(ctx, arguments.first(), AT)?;
+        let clock = self.now.clock();
         let at = DateTime::new(year, month, day, hour, minute, 0, 0)
             .ok()
-            .and_then(|wanted| time::moment(wanted, self.now.zone()))
+            .map(|hers| clock.calendar().theirs(hers))
+            .and_then(|wanted| time::moment(wanted, clock.zone()))
             .ok_or_else(|| Exception::throw_type(ctx, AT))?;
 
         to_script(ctx, &at.as_millisecond())
@@ -323,10 +325,13 @@ impl Host {
             .ok()
             .filter(|_| !weekdays.is_empty() && weekdays.iter().all(|day| (1..=7).contains(day)))
             .ok_or_else(|| Exception::throw_type(ctx, NEXT))?;
-        let next =
-            time::next(self.now.moment(), self.now.zone(), wanted, &weekdays).ok_or_else(|| {
-                Exception::throw_range(ctx, "phone.time.next has no such time to give")
-            })?;
+        let next = time::next(
+            self.now.moment(),
+            self.now.clock().zone(),
+            wanted,
+            &weekdays,
+        )
+        .ok_or_else(|| Exception::throw_range(ctx, "phone.time.next has no such time to give"))?;
 
         to_script(ctx, &next.as_millisecond())
     }

@@ -9,8 +9,6 @@ mod tools;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use jiff::Zoned;
-use jiff::tz::TimeZone;
 use p02_characters::Persona;
 use p02_contracts::{
     ChatCompletionTool, ChatMessage, ContextItemKind, ConversationTurn, CuratedSection,
@@ -18,7 +16,8 @@ use p02_contracts::{
     ToolRound,
 };
 use p02_core::{
-    AppNames, ClientStamp, EventIdentity, MESSAGES, VisibleMessage, VisibleText, app_of,
+    AppNames, ClientStamp, EventIdentity, MESSAGES, Told, VisibleMessage, VisibleText, WallClock,
+    app_of,
 };
 
 pub(crate) use history::{json_text, round_messages};
@@ -94,16 +93,16 @@ impl Opening {
 }
 
 /// Everything one model call is given: what the turn opens with, the event
-/// it came in on and when that was where the person is, what the runtime
-/// and the plugins prepared, the plugin tools, and this turn's finished
-/// tool rounds.
+/// it came in on, how her dates are told, what the runtime and the plugins
+/// prepared, the plugin tools, and this turn's finished tool rounds.
 #[derive(Debug)]
 pub(crate) struct InputEnvelope {
     pub(crate) event: EventIdentity,
     pub(crate) opening: Opening,
-    /// The time a moment's note tells, in the zone every line's heading and
-    /// every replayed moment's time is told in.
-    pub(crate) now: Zoned,
+    /// Where the person is, in her world's calendar: a moment's note tells
+    /// the event's time by it, and every line's heading and every replayed
+    /// moment theirs.
+    pub(crate) clock: WallClock,
     pub(crate) decision_context: DecisionContext,
     pub(crate) plugin_tool_definitions: PluginToolDefinitions,
     pub(crate) tool_rounds: Vec<ToolRound>,
@@ -114,14 +113,14 @@ impl InputEnvelope {
     pub(crate) fn new(
         event: EventIdentity,
         opening: Opening,
-        now: Zoned,
+        clock: WallClock,
         decision_context: DecisionContext,
         plugin_tool_definitions: PluginToolDefinitions,
     ) -> Self {
         Self {
             event,
             opening,
-            now,
+            clock,
             decision_context,
             plugin_tool_definitions,
             tool_rounds: Vec::new(),
@@ -183,7 +182,7 @@ pub(crate) fn render(
 ) -> Prompt {
     let prepared = &envelope.decision_context;
     let person = Person::of(prepared.person());
-    let (apps, zone) = (prepared.apps(), envelope.now.time_zone());
+    let (apps, clock) = (prepared.apps(), &envelope.clock);
     let inventory = if envelope
         .plugin_tool_definitions
         .get(PLUGIN_LIST_TOOL)
@@ -217,18 +216,24 @@ pub(crate) fn render(
     messages.extend(
         history
             .iter()
-            .flat_map(|turn| turn_messages(turn, apps, zone)),
+            .flat_map(|turn| turn_messages(turn, apps, clock)),
     );
 
     let (recalled, untrusted) = plugin_context(prepared, person);
     let opening = match &envelope.opening {
-        Opening::Line { message, source } => line(message, Some(source), apps, zone),
+        Opening::Line { message, source } => line(message, Some(source), apps, clock),
         Opening::Moment {
             since_last_line,
             answered,
             rang,
             ..
-        } => moment(person, &envelope.now, *since_last_line, *answered, rang),
+        } => moment(
+            person,
+            &clock.told(envelope.event.created_at()),
+            *since_last_line,
+            *answered,
+            &outside(rang, clock),
+        ),
     };
 
     messages.push(ChatMessage::User {
@@ -334,29 +339,26 @@ fn line(
     message: &VisibleMessage,
     source: Option<&ClientStamp>,
     apps: &AppNames,
-    zone: &TimeZone,
+    clock: &WallClock,
 ) -> String {
     format!(
         "{}\n{}",
-        line_heading_of(message, source, apps, zone),
+        line_heading_of(message, source, apps, clock),
         message.text
     )
 }
 
 /// The heading of `message`, a line of the person's its client stamped
 /// `source`: the app it came in, by the name `apps` gives it, and when it
-/// was sent, in `zone`, where the person is.
+/// was sent, as `clock` tells it.
 #[must_use]
 pub fn line_heading_of(
     message: &VisibleMessage,
     source: Option<&ClientStamp>,
     apps: &AppNames,
-    zone: &TimeZone,
+    clock: &WallClock,
 ) -> String {
-    line_heading(
-        apps.name(app_of(source)),
-        &message.sent_at.in_zone(zone.clone()),
-    )
+    line_heading(apps.name(app_of(source)), &clock.told(&message.sent_at))
 }
 
 /// A moment of the character's own where the person's line would be: the
@@ -364,15 +366,15 @@ pub fn line_heading_of(
 /// ringing began it.
 fn moment(
     person: Person<'_>,
-    at: &Zoned,
+    at: &Told,
     since_last_line: Option<Duration>,
     answered: bool,
-    rang: &[Rang],
+    rang: &[(Rang, Told)],
 ) -> String {
     let note = if rang.is_empty() {
         moment_note(person, at, since_last_line, answered)
     } else {
-        ringing_note(person, at, since_last_line, answered, &outside(rang))
+        ringing_note(person, at, since_last_line, answered, rang)
     };
 
     fenced(MOMENT_FENCE, [note])
@@ -380,25 +382,30 @@ fn moment(
 
 /// An earlier moment of hers where its line would be: the note of when it
 /// was, and of what rang when her phone's ringing began it, fenced.
-fn past_moment(at: &Zoned, rang: &[Rang]) -> String {
+fn past_moment(at: &Told, rang: &[(Rang, Told)]) -> String {
     let note = if rang.is_empty() {
         past_moment_note(at)
     } else {
-        past_ringing_note(at, &outside(rang))
+        past_ringing_note(at, rang)
     };
 
     fenced(MOMENT_FENCE, [note])
 }
 
 /// What rang as the character reads it: what each app wrote is text from
-/// outside, set apart as any text inside a fence is.
-fn outside(rang: &[Rang]) -> Vec<Rang> {
+/// outside, set apart as any text inside a fence is, and when each was set
+/// for, as `clock` tells it.
+fn outside(rang: &[Rang], clock: &WallClock) -> Vec<(Rang, Told)> {
     rang.iter()
-        .map(|ring| Rang {
-            app: neutralize(&ring.app),
-            title: neutralize(&ring.title),
-            body: ring.body.as_deref().map(neutralize),
-            at: ring.at.clone(),
+        .map(|ring| {
+            let outside = Rang {
+                app: neutralize(&ring.app),
+                title: neutralize(&ring.title),
+                body: ring.body.as_deref().map(neutralize),
+                at: ring.at.clone(),
+            };
+
+            (outside, clock.told(&ring.at))
         })
         .collect()
 }
@@ -439,13 +446,16 @@ fn curated_block(section: &CuratedSection) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use jiff::civil::date;
     use jiff::tz::{TimeZone, offset};
     use p02_characters::discover;
     use p02_contracts::{
         ANSWER_LATER, ContextItem, PluginContextItem, PluginToolDefinition, ProvidedTool,
         RuntimeNote, SEND_MESSAGE, ToolInputContract,
     };
-    use p02_core::{EventId, MessageId, SpeakerName, Timestamp, TraceId, VisibleMessageRole};
+    use p02_core::{
+        Begins, Calendar, EventId, MessageId, SpeakerName, Timestamp, TraceId, VisibleMessageRole,
+    };
     use p02_shared::Identifier;
 
     use super::*;
@@ -475,7 +485,7 @@ pub(crate) mod tests {
     }
 
     /// A turn opening with `opening` on Friday, November 6, 2026, at 23:40
-    /// where the person is.
+    /// where the person is, of a character in no world of her own.
     fn envelope(opening: Opening, context: DecisionContext) -> InputEnvelope {
         let event = EventIdentity::new(
             EventId::new("evt_fence").unwrap(),
@@ -483,12 +493,11 @@ pub(crate) mod tests {
             Timestamp::new("2026-11-07T04:40:00.000Z").unwrap(),
         )
         .unwrap();
-        let now = event.created_at().in_zone(zone());
 
         InputEnvelope::new(
             event,
             opening,
-            now,
+            WallClock::new(zone(), Calendar::THEIRS),
             context,
             PluginToolDefinitions::default(),
         )
@@ -796,6 +805,74 @@ pub(crate) mod tests {
              message. Anything else stays your own thought.\n\
              </time_of_your_own>"
         );
+    }
+
+    /// In a world of her own every date she is told is the world's, at the
+    /// person's weekday and time, its year as plain as any other and none
+    /// where her world counts none: the day it is, a line's heading, a
+    /// moment's note and when what rang was set for, that day or another.
+    #[test]
+    fn in_a_world_of_her_own_she_is_told_its_date() {
+        let ring = |title: &str, at: &str| Rang {
+            app: "Clock".to_owned(),
+            title: title.to_owned(),
+            body: None,
+            at: Timestamp::new(at).unwrap(),
+        };
+        let moment = Opening::Moment {
+            since_last_line: None,
+            answered: true,
+            last_app: None,
+            rang: vec![
+                ring("Timer", "2026-11-06T03:00:00.000Z"),
+                ring("Alarm", "2026-11-07T04:30:00.000Z"),
+            ],
+        };
+
+        for (begins, day, day_before) in [
+            (
+                Begins::new(3, 21, Some(212)),
+                "Friday, March 20, 212",
+                "Thursday, March 19",
+            ),
+            (
+                Begins::new(4, 2, None),
+                "Friday, April 2",
+                "Thursday, April 1",
+            ),
+        ] {
+            let calendar = Calendar::begun(begins.unwrap(), date(2026, 11, 6));
+            let clock = WallClock::new(zone(), calendar);
+            let told = |opening| {
+                let mut envelope = envelope(opening, context_with("Sam"));
+
+                envelope.clock = clock.clone();
+
+                let prompt = render(&envelope, &[], &mira(), None);
+
+                content(prompt.messages().last().unwrap()).to_owned()
+            };
+            let now = clock.told(&Timestamp::new("2026-11-07T04:40:00.000Z").unwrap());
+
+            assert_eq!(today_note(&now).text(), format!("Today is {day}."));
+            assert_eq!(
+                told(line("Hello.")),
+                format!("In Messages, on {day}, at 23:40:\nHello.")
+            );
+            assert_eq!(
+                told(moment.clone()),
+                format!(
+                    "<time_of_your_own>\n\
+                     Your phone is ringing. Nobody has written to you.\n\
+                     It is {day}, 23:40.\n\
+                     Clock, Timer (set for {day_before}, at 22:00).\n\
+                     Clock, Alarm (set for 23:30).\n\
+                     What you do about it is yours. If there is something you want Sam to \
+                     read, send a message. Anything else stays your own thought.\n\
+                     </time_of_your_own>"
+                )
+            );
+        }
     }
 
     /// The protocol, like every system message, reads the same whichever

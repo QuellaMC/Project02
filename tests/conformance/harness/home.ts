@@ -179,7 +179,7 @@ export function characterJson(
   });
 }
 
-/** A world package's descriptor for this world: its id, its name and its places. */
+/** A world package's descriptor for this world: its id, its name, the day it begins when it says one, and its places. */
 export function worldJson(world: object): string {
   return JSON.stringify({format: 'project02.world.v1', ...world});
 }

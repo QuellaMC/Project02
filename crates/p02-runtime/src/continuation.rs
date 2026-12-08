@@ -7,7 +7,9 @@ use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
 use jiff::tz::TimeZone;
 use p02_contracts::{ConversationTurn, TextCompletion, TextCompletionRequest, ToolCallResult};
-use p02_core::{AppNames, EventIdentity, SpeakerName, Timestamp, VisibleMessage};
+use p02_core::{
+    AppNames, Calendar, EventIdentity, SpeakerName, Timestamp, VisibleMessage, WallClock,
+};
 use p02_role_model::{
     Person, Recollection, line_heading_of, newest_turns_within, select_history_window,
     summarizer_instructions,
@@ -55,16 +57,15 @@ struct Summary {
 /// Once the turn of `event` completed after `history`, continues the
 /// session in a new segment when the model's window, as `mind` stands now,
 /// would no longer hold the whole of it, the summary naming her
-/// `character` and telling each of the person's lines as she reads it,
-/// in `zone`, where the person is. What failed, in a sentence: a
-/// continuation not committed leaves the thread where it was, for the next
-/// completed turn to plan again.
+/// `character` and telling each of the person's lines as she reads it, by
+/// `clock`. What failed, in a sentence: a continuation not committed leaves
+/// the thread where it was, for the next completed turn to plan again.
 pub(crate) async fn rotate(
     disk: &mut Option<Disk>,
     event: &EventIdentity,
     history: ConversationHistory,
     character: &SpeakerName,
-    zone: &TimeZone,
+    clock: &WallClock,
     mind: &dyn Mind,
 ) -> Option<String> {
     let ConversationHistory { mut turns, summary } = history;
@@ -85,7 +86,7 @@ pub(crate) async fn rotate(
         selection.summarized,
         summary.as_deref(),
         character,
-        zone,
+        clock,
     )
     .await;
     let next = Next {
@@ -127,14 +128,15 @@ fn select(turns: &[ConversationTurn], window: NonZeroU64) -> Option<Selection<'_
 /// opened with, through the plain completion of the provider `mind` has.
 /// When the provider has no model for it, fails, or answers nothing, the
 /// mechanical summary says what it can, and the summarizer says why. Both
-/// speak of the person by the name `mind` says they go by now, and the
-/// provider reads each of their lines as she does, in `zone`.
+/// speak of the person by the name `mind` says they go by now, and of each
+/// day in her calendar, and the provider reads each of their lines as she
+/// does, by `clock`.
 async fn summarize(
     mind: &dyn Mind,
     turns: &[ConversationTurn],
     earlier: Option<&str>,
     character: &SpeakerName,
-    zone: &TimeZone,
+    clock: &WallClock,
 ) -> Summary {
     let (person, window) = (mind.person(), mind.context_window());
     let budget = summary_budget(window);
@@ -150,11 +152,11 @@ async fn summarize(
             budget,
             recollection,
         ),
-        input: summarizer_input(turns, earlier, character, mind.apps(), zone, window),
+        input: summarizer_input(turns, earlier, character, mind.apps(), clock, window),
         max_output_chars: budget,
     };
     let fallback = |reason: &str| Summary {
-        text: mechanical_summary(turns, earlier, person, budget.get()),
+        text: mechanical_summary(turns, earlier, person, clock.calendar(), budget.get()),
         summarizer: Summarizer::Fallback {
             reason: reason.to_owned(),
         },
@@ -201,18 +203,18 @@ fn transcript_cap(window: NonZeroU64) -> usize {
 /// What the summarizer reads: the earlier summary, when there is one, then
 /// the turns as a transcript, her moments said to be `character`'s and
 /// each of the person's lines under its heading, as `apps` names its app,
-/// in `zone`.
+/// by `clock`.
 fn summarizer_input(
     turns: &[ConversationTurn],
     earlier: Option<&str>,
     character: &SpeakerName,
     apps: &AppNames,
-    zone: &TimeZone,
+    clock: &WallClock,
     window: NonZeroU64,
 ) -> String {
     let conversation = format!(
         "<conversation>\n{}\n</conversation>",
-        transcript(turns, character, apps, zone, transcript_cap(window))
+        transcript(turns, character, apps, clock, transcript_cap(window))
     );
 
     match earlier {
@@ -227,19 +229,19 @@ fn summarizer_input(
 /// moment of `character`'s own said to be one where the person's line
 /// would be, so what she says there answers nobody, each of the person's
 /// lines under the heading she reads it under, its app as `apps` names it
-/// and its time in `zone`, each message as its speaker's name and its text
-/// on one line, each tool call and its result, a line too long shortened
-/// from its middle, and the oldest lines left out while the whole is longer
-/// than `cap` characters, a note of how many counted in, though never the
-/// newest.
+/// and its time as `clock` tells it, each message as its speaker's name and
+/// its text on one line, each tool call and its result, a line too long
+/// shortened from its middle, and the oldest lines left out while the whole
+/// is longer than `cap` characters, a note of how many counted in, though
+/// never the newest.
 fn transcript(
     turns: &[ConversationTurn],
     character: &SpeakerName,
     apps: &AppNames,
-    zone: &TimeZone,
+    clock: &WallClock,
     cap: usize,
 ) -> String {
-    let lines = transcript_lines(turns, character, apps, zone);
+    let lines = transcript_lines(turns, character, apps, clock);
     let lengths: Vec<usize> = lines.iter().map(|line| line.chars().count()).collect();
     let mut kept = lengths.iter().sum::<usize>() + lines.len().saturating_sub(1);
     let mut dropped = 0;
@@ -269,22 +271,22 @@ fn transcript_lines(
     turns: &[ConversationTurn],
     character: &SpeakerName,
     apps: &AppNames,
-    zone: &TimeZone,
+    clock: &WallClock,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     let mut day = None;
 
     for turn in turns {
-        let today = day_of(turn.identity.created_at());
+        let today = day_of(turn.identity.created_at(), clock.calendar());
 
-        if day != Some(today) {
+        if day.as_ref() != Some(&today) {
             lines.push(format!("[{today}]"));
             day = Some(today);
         }
 
         match &turn.user_message {
             Some(line) => {
-                lines.push(line_heading_of(line, turn.source.as_ref(), apps, zone));
+                lines.push(line_heading_of(line, turn.source.as_ref(), apps, clock));
                 lines.push(said(line));
             }
             None => lines.push(format!("[a moment of {character}'s own — nobody wrote]")),
@@ -344,12 +346,17 @@ fn shortened(line: &str) -> String {
     )
 }
 
-/// The date part of `moment`, as recorded.
-fn day_of(moment: &Timestamp) -> &str {
-    moment
-        .as_str()
-        .split_once('T')
-        .map_or(moment.as_str(), |(day, _)| day)
+/// The day of `moment` as its record has it, in UTC, told in her
+/// `calendar`: 2026-11-07, its year the plain number, and no year where her
+/// world counts none.
+fn day_of(moment: &Timestamp, calendar: Calendar) -> String {
+    let told = WallClock::new(TimeZone::UTC, calendar).told(moment);
+    let day = told.wall.strftime("%m-%d");
+
+    match told.year {
+        Some(year) => format!("{year}-{day}"),
+        None => day.to_string(),
+    }
 }
 
 /// A summarizer's answer as a continuation keeps it: trimmed, and when
@@ -379,22 +386,23 @@ fn capped(text: &str, budget: usize) -> Option<String> {
 }
 
 /// What the record says of `turns` when no model condenses them: how many
-/// went by and when, the last things the person said there, when they said
-/// anything, the tools used, within 2,000 characters or `budget`,
-/// whichever is less; the `earlier` summary is kept in front, cut to the
-/// room left, when any is.
+/// went by and when, in her `calendar`, the last things the person said
+/// there, when they said anything, the tools used, within 2,000 characters
+/// or `budget`, whichever is less; the `earlier` summary is kept in front,
+/// cut to the room left, when any is.
 fn mechanical_summary(
     turns: &[ConversationTurn],
     earlier: Option<&str>,
     person: &SpeakerName,
+    calendar: Calendar,
     budget: usize,
 ) -> String {
-    let first = turns
-        .first()
-        .map_or("?", |turn| day_of(turn.identity.created_at()));
-    let last = turns
-        .last()
-        .map_or("?", |turn| day_of(turn.identity.created_at()));
+    let first = turns.first().map_or("?".to_owned(), |turn| {
+        day_of(turn.identity.created_at(), calendar)
+    });
+    let last = turns.last().map_or("?".to_owned(), |turn| {
+        day_of(turn.identity.created_at(), calendar)
+    });
     let lines: Vec<&VisibleMessage> = turns
         .iter()
         .filter_map(|turn| turn.user_message.as_ref())
@@ -683,7 +691,13 @@ mod tests {
             let budget = summary_budget(window(&mut random)).get();
             let earlier = (random.below(2) == 0).then(|| random.text(MAX_SUMMARY_CHARS));
             let person = SpeakerName::new("Sam").unwrap();
-            let mechanical = mechanical_summary(&turns, earlier.as_deref(), &person, budget);
+            let mechanical = mechanical_summary(
+                &turns,
+                earlier.as_deref(),
+                &person,
+                Calendar::THEIRS,
+                budget,
+            );
             let answer = format!("  {}  ", random.text(3 * budget));
             let model = capped(&answer, budget).unwrap();
 
@@ -710,9 +724,12 @@ mod tests {
             let turns = history(&mut random);
             let cap = transcript_cap(window(&mut random));
             let mira = SpeakerName::new("Mira").unwrap();
-            let (apps, zone) = (AppNames::new([]), TimeZone::UTC);
-            let lines = transcript_lines(&turns, &mira, &apps, &zone);
-            let shown = transcript(&turns, &mira, &apps, &zone, cap);
+            let (apps, clock) = (
+                AppNames::new([]),
+                WallClock::new(TimeZone::UTC, Calendar::THEIRS),
+            );
+            let lines = transcript_lines(&turns, &mira, &apps, &clock);
+            let shown = transcript(&turns, &mira, &apps, &clock, cap);
             let newest = lines.last().unwrap();
 
             assert!(

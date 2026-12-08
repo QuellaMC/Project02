@@ -25,7 +25,7 @@ use std::sync::Arc;
 use p02_characters::{CharacterDefinition, Discovery, discover};
 use p02_config::{CharacterSettings, HostSettings, WorldHere};
 use p02_contracts::{FileStoreBackend, LeasedFiles, RoleModelAdapter};
-use p02_core::{CharacterProfile, LanguageTag, Timestamp};
+use p02_core::{Calendar, CharacterProfile, LanguageTag, Timestamp, where_they_are};
 use p02_plugins::LivingThere;
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
 use p02_wire::{
@@ -356,6 +356,31 @@ pub(crate) fn asleep(world: &World, character: &Identifier) -> bool {
     HerWorld::of(world, &discover(world.home.root()), character.as_str())
         .and_then(|her| her.with(|living, _, _| Ok(living.is_asleep())))
         .unwrap_or(false)
+}
+
+/// The calendar her dates are told in, `settings` being hers as the home of
+/// `world` has them: that of the world she lives in, as its files keep it,
+/// made the first time its package says the day it begins, from that day
+/// and the person's date today; the person's while she lives in none, or
+/// in one that says no such day. Read under the lease of the world's files
+/// on the calling thread, which waits on the disk.
+///
+/// # Errors
+///
+/// The sentence that says why her world could not be reached.
+pub(crate) fn calendar_of(
+    world: &World,
+    settings: Option<&CharacterSettings>,
+) -> Result<Calendar, String> {
+    let Some(hers) = settings.and_then(CharacterSettings::world) else {
+        return Ok(Calendar::THEIRS);
+    };
+    let files = world.home.world_files(&hers.id);
+    let today = Timestamp::now().in_zone(where_they_are()).date();
+
+    lease(files.as_ref())
+        .and_then(|mut files| p02_world::calendar(files.as_mut(), hers.package.as_ref(), today))
+        .map_err(|error| unreached(&error))
 }
 
 /// Where each character the home of `world` has lives now, by her id and

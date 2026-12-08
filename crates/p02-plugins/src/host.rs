@@ -7,7 +7,7 @@ use p02_contracts::{
     PluginToolDefinitions, ProvidedTool, Registration, RegistrationError, RuntimePlugin,
     SessionHistoryFeed, StoreAccess,
 };
-use p02_core::SleepTimes;
+use p02_core::{Calendar, SleepTimes};
 use p02_phone::Chats;
 use p02_shared::Identifier;
 use p02_world::{NeedsDefinition, WORLD_PLUGIN, WorldDefinition};
@@ -49,6 +49,7 @@ pub struct PluginHostBuilder {
     chats: Arc<dyn Chats>,
     world: Option<WorldParts>,
     sleep: Option<SleepTimes>,
+    calendar: Calendar,
 }
 
 /// What the world's plugin is built with: the package of the world she
@@ -163,6 +164,7 @@ impl PluginHost {
             chats,
             world: None,
             sleep: None,
+            calendar: Calendar::THEIRS,
         }
     }
 
@@ -224,14 +226,23 @@ impl PluginHostBuilder {
         self
     }
 
+    /// The calendar of the world she lives in, the person's until it is
+    /// given: what her phone tells its dates in.
+    #[must_use]
+    pub fn calendar(mut self, calendar: Calendar) -> Self {
+        self.calendar = calendar;
+        self
+    }
+
     /// Enables a plugin, to be built from `manifest` and `authored`, the
     /// values its character's settings give it by field name. Its hooks run
     /// after those of every plugin added before it. The host's own plugin,
     /// `runtime.plugin`, the host builds itself, linked to it; her phone,
     /// with the App Store's catalog, the internet her apps reach, the
-    /// person's connections they ask a model through and when her package
-    /// says she sleeps; and the world's, with the world she lives in and
-    /// what her package says of her needs, whatever factory comes with them.
+    /// person's connections they ask a model through, when her package says
+    /// she sleeps and her world's calendar; and the world's, with the world
+    /// she lives in and what her package says of her needs, whatever factory
+    /// comes with them.
     #[must_use]
     pub fn plugin(
         mut self,
@@ -296,6 +307,7 @@ impl PluginHostBuilder {
                         Arc::clone(&self.connections),
                         Arc::clone(&self.chats),
                         self.sleep,
+                        self.calendar,
                     ),
                     None,
                 ),
@@ -479,6 +491,7 @@ impl fmt::Debug for PluginHostBuilder {
             .field("chats", &self.chats)
             .field("world", &self.world)
             .field("sleep", &self.sleep)
+            .field("calendar", &self.calendar)
             .finish()
     }
 }

@@ -10,14 +10,13 @@
 use std::num::NonZeroU32;
 
 use async_trait::async_trait;
-use jiff::Zoned;
 use p02_characters::Persona;
 use p02_contracts::{
     CharacterDecision, ConversationToolCall, ConversationTurn, DecisionContext, DecisionRejection,
     DecisionRejectionReason, DecisionResult, Invocation, ModelToolCall, PluginToolDefinitions,
     ProviderAnswer, RoleModelAdapter, ToolCallId, ToolCallResult, ToolRound,
 };
-use p02_core::{EventIdentity, VisibleMessage, VisibleText};
+use p02_core::{EventIdentity, VisibleMessage, VisibleText, WallClock};
 use p02_shared::Identifier;
 use serde_json::{Map, Value};
 
@@ -33,8 +32,9 @@ const MAX_TOOL_ROUNDS: u32 = 99;
 pub struct TurnInput<'a> {
     pub event: EventIdentity,
     pub opening: Opening,
-    /// When the event came in, where the person is.
-    pub now: Zoned,
+    /// How her dates are told: where the person is, in her world's
+    /// calendar.
+    pub clock: WallClock,
     /// What the runtime and the plugins prepared for the model's first
     /// round.
     pub context: DecisionContext,
@@ -208,7 +208,7 @@ impl<'a> Rounds<'a> {
             envelope: InputEnvelope::new(
                 input.event,
                 input.opening,
-                input.now,
+                input.clock,
                 input.context,
                 input.plugin_tools,
             ),

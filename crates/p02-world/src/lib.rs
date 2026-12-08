@@ -1,12 +1,14 @@
 #![forbid(unsafe_code)]
 
 mod body;
+mod calendar;
 mod definition;
 mod kind;
 mod living;
 mod need;
 
 pub use body::{Doing, NeedNow, NeedsNow, Resident, Sleep};
+pub use calendar::calendar;
 pub use definition::{WorldDefinition, WorldDefinitionError, lowercase_id};
 pub use kind::Kind;
 pub use living::{

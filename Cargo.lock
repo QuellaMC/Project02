@@ -3181,6 +3181,7 @@ dependencies = [
 name = "p02-world"
 version = "0.0.0"
 dependencies = [
+ "jiff",
  "p02-contracts",
  "p02-core",
  "p02-shared",

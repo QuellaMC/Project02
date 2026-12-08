@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod calendar;
 mod conversation;
 mod event;
 mod id;
@@ -7,7 +8,9 @@ mod message;
 mod selection;
 mod session;
 mod sleep;
+mod wall_clock;
 
+pub use calendar::{Begins, Calendar};
 pub use conversation::{Conversation, ParseConversationError, Participant};
 pub use event::{
     EventId, EventIdentity, ParseEventIdentityError, ParseIdError, ParseTimestampError, Timestamp,
@@ -25,3 +28,4 @@ pub use message::{
 pub use selection::{SelectCharacterError, select_character};
 pub use session::{AppendMessageError, Session};
 pub use sleep::{SleepTimes, time_of_day};
+pub use wall_clock::{Told, WallClock, where_they_are};

@@ -8,15 +8,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt as _;
-use jiff::Zoned;
-use jiff::tz::TimeZone;
 use p02_contracts::{
     CharacterDecision, CommittedTurn, ConversationToolCall, ConversationTurn, DecisionContext,
     Evidence, ModelToolCall, Rang, ToolCallId, ToolCallResult, TurnIdentity, TurnText,
 };
 use p02_core::{
-    ClientStamp, EventIdentity, MessageId, SessionId, Timestamp, UserLine, VisibleMessage,
-    VisibleMessageRole, VisibleText, app_of,
+    Calendar, ClientStamp, EventIdentity, MessageId, SessionId, Timestamp, Told, UserLine,
+    VisibleMessage, VisibleMessageRole, VisibleText, WallClock, app_of, where_they_are,
 };
 use p02_plugins::{
     BeforeCallOutcome, PhaseStatus, PluginHost, PreparedContext, ProposedToolCall, ToolCallReport,
@@ -192,7 +190,7 @@ pub(crate) async fn run(
         Person::Named(name) => Some(name.clone()),
         Person::Unnamed => None,
     };
-    let begun = match begin(disk, &identity, occasion.received()).await {
+    let begun = match begin(disk, &identity, occasion.received(), mind.calendar()).await {
         Ok(begun) => begun,
         Err(error) => return failed(disk, &identity, Vec::new(), Vec::new(), error).await,
     };
@@ -201,7 +199,6 @@ pub(crate) async fn run(
         Ok(opened) => opened,
         Err(ended) => return ended,
     };
-    let zone = begun.now.time_zone().clone();
     let (opening, committed, written) = match opened {
         Opened::Line {
             message,
@@ -254,6 +251,7 @@ pub(crate) async fn run(
         identity: identity.clone(),
         opening,
         written,
+        clock: begun.clock.clone(),
         now: begun.now,
         character,
         listener,
@@ -284,7 +282,8 @@ pub(crate) async fn run(
 
     if let Delivery::Completed(completed) = &mut delivery {
         let name = &character.profile.display_name;
-        let failure = continuation::rotate(disk, &identity, begun.history, name, &zone, mind).await;
+        let failure =
+            continuation::rotate(disk, &identity, begun.history, name, &begun.clock, mind).await;
 
         completed.post_commit_failures.extend(failure);
     }
@@ -293,12 +292,13 @@ pub(crate) async fn run(
 }
 
 /// The turn as far as what began it: the session's history, read before
-/// anything of the turn is committed, the session it runs in, and when it
-/// began, where the person is.
+/// anything of the turn is committed, the session it runs in, how her dates
+/// are told, and when it began, as she is told it.
 struct Begun {
     history: ConversationHistory,
     session: SessionId,
-    now: Zoned,
+    clock: WallClock,
+    now: Told,
 }
 
 /// How a turn opened: with the person's line, committed as she reads it,
@@ -316,11 +316,13 @@ enum Opened {
 }
 
 /// Records what came in, `received`, then reads the history and the
-/// machine's time zone, all on the disk's side.
+/// machine's time zone, all on the disk's side, and tells when the turn
+/// began by that zone in her `calendar`.
 async fn begin(
     disk: &mut Option<Disk>,
     identity: &EventIdentity,
     received: EventReceived,
+    calendar: Calendar,
 ) -> Result<Begun, RunTurnError> {
     let identity = identity.clone();
 
@@ -328,11 +330,13 @@ async fn begin(
         disk.append(&identity, RecordBody::EventReceived(received))?;
 
         let replay = disk.writer.replay()?;
+        let clock = WallClock::new(where_they_are(), calendar);
 
         Ok(Begun {
             history: replay.history(),
             session: replay.session().id().clone(),
-            now: where_they_are(identity.created_at()),
+            now: clock.told(identity.created_at()),
+            clock,
         })
     })
     .await
@@ -528,13 +532,6 @@ async fn failed(
     Delivery::Failed(error)
 }
 
-/// The turn's `moment` where the person is, by the machine's time zone,
-/// which no setting could know better and which is read from the machine's
-/// files; a zone that cannot be read is taken as UTC.
-fn where_they_are(moment: &Timestamp) -> Zoned {
-    moment.in_zone(TimeZone::system())
-}
-
 /// A turn from what began it to its end: the hooks' view of it, and what
 /// it has committed so far.
 struct OpenTurn<'a> {
@@ -543,10 +540,13 @@ struct OpenTurn<'a> {
     /// The person's line as they wrote it, when one began the turn and she
     /// reads it in her own language.
     written: Option<VisibleText>,
-    /// When it began, where the person is: the day the model is told it
-    /// is, first of its notes, the time a moment's note tells, and the zone
-    /// each line's heading tells its time in.
-    now: Zoned,
+    /// How her dates are told: where the person is, in her world's
+    /// calendar, by which each line's heading and each moment's note tells
+    /// its time.
+    clock: WallClock,
+    /// When it began, as she is told it: the day the model is told it is,
+    /// first of its notes.
+    now: Told,
     character: &'a Character,
     listener: &'a Listener<'a>,
     /// The turn as its hooks are shown it, without its text: each phase is
@@ -624,7 +624,7 @@ impl OpenTurn<'_> {
         let mut rounds = Rounds::new(TurnInput {
             event: self.identity.clone(),
             opening: self.opening.clone(),
-            now: self.now.clone(),
+            clock: self.clock.clone(),
             context,
             plugin_tools: mind.host().tool_definitions().clone(),
             history: window,
@@ -698,7 +698,7 @@ impl OpenTurn<'_> {
             BeforeCallOutcome::Prepared(prepared) => prepared,
             BeforeCallOutcome::Rejected(rejection) => return Preparation::Refused(rejection),
         };
-        let notes = std::iter::once(today_note(self.now.date()))
+        let notes = std::iter::once(today_note(&self.now))
             .chain(runtime_notes)
             .collect();
         let mut context =

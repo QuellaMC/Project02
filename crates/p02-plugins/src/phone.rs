@@ -32,7 +32,7 @@ use p02_contracts::{
     EvidenceStatus, FactoryInput, FileStore, HookContext, LeasedFiles, LeasedStore, PluginError,
     ProvidedTool, RuntimePlugin, StoreError, ToolCall, ToolCallOutcome, ToolPreparation,
 };
-use p02_core::{SleepTimes, SpeakerName};
+use p02_core::{Calendar, SleepTimes, SpeakerName};
 use p02_phone::{
     Account, AccountKind, Acted, Acting, Action, Ask, Catalog, Chats, Exchange, Fetch, Fetched,
     Listed, Now, OnPhone, Opened, Phone, PhoneError, Question, STORE, SignedIn, View,
@@ -88,15 +88,16 @@ pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>
 /// reading the App Store's catalog through `catalog`, making her apps'
 /// requests through `internet` with the keys the home's settings give,
 /// asking their questions through the person's `connections`, her Clock
-/// taking `sleep`, when her package says she sleeps, and offering her the
-/// tool to ask to sign an app in, and the tool to ask to install an app
-/// while her settings do.
+/// taking `sleep`, when her package says she sleeps, its dates told in her
+/// world's `calendar`, and offering her the tool to ask to sign an app in,
+/// and the tool to ask to install an app while her settings do.
 pub(crate) fn factory(
     catalog: Arc<AppCatalog>,
     internet: Arc<AppInternet>,
     connections: Arc<dyn Connections>,
     chats: Arc<dyn Chats>,
     sleep: Option<SleepTimes>,
+    calendar: Calendar,
 ) -> Box<Factory> {
     Box::new(move |input: &FactoryInput<'_>| {
         let phone = Phone::bundled().map_err(|error| PluginError::new(error_chain(error)))?;
@@ -156,6 +157,7 @@ pub(crate) fn factory(
             keys,
             gift: input.config().value(GIFT) == Some(&Value::Bool(true)),
             sleep,
+            calendar,
             tools,
         }) as Arc<dyn RuntimePlugin>)
     })
@@ -212,6 +214,9 @@ struct PhonePlugin {
     /// When her package says she winds down and gets up, for her Clock to
     /// take while it keeps none.
     sleep: Option<SleepTimes>,
+    /// The calendar of the world she lives in, which her phone tells its
+    /// dates in.
+    calendar: Calendar,
     tools: Vec<ProvidedTool>,
 }
 
@@ -279,10 +284,11 @@ impl RuntimePlugin for PhonePlugin {
         context: &HookContext,
     ) -> Result<BeforeRoleModelCallOutput, PluginError> {
         let (phone, chats, sleep) = (self.phone, Arc::clone(&self.chats), self.sleep);
+        let calendar = self.calendar;
         let person = context.turn()?.person.clone();
         let (taken, on_phone) = leased(store(context)?, move |files| {
             let taken = sleep.map_or(Ok(()), |sleep| {
-                phone.take_sleep(files, &sleep, &Now::system())
+                phone.take_sleep(files, &sleep, &Now::system(calendar))
             });
 
             Ok((taken, phone.apps(files, chats.as_ref())?))
@@ -370,7 +376,8 @@ impl RuntimePlugin for PhonePlugin {
             _ => None,
         };
         let person = context.turn()?.person.clone();
-        let (phone, summary, now) = (self.phone, request.summary(), Now::system());
+        let (phone, summary) = (self.phone, request.summary());
+        let now = Now::system(self.calendar);
         let mut requests = REQUESTS;
         let mut exchanges = Vec::new();
         let answered = loop {
