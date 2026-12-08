@@ -292,6 +292,7 @@ it("plugins.setup-unfinished: Long-Term Memory switched on before its setup is f
         diagnostic:
           'Long-Term Memory is not set up yet, so she is running without it.',
       },
+      {id: 'wren'},
     ],
   });
   expect(await memoryOf()).toMatchObject({

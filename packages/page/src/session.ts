@@ -57,6 +57,7 @@ import {
   linesTaken,
   noticeSpent,
   noticed,
+  onlyCharacterOn,
   pageUnread,
   pairingGone,
   streamLost,
@@ -190,15 +191,15 @@ export function createSession(address: string): Session {
     }
   };
   /**
-   * One character opens itself, once — it may not be ready when the page
-   * connects, so every event is a chance — and a roster of several waits
-   * for a click. Once is enough: a thread outlives a reconnect, and an
-   * open the daemon refuses says why rather than being asked again.
+   * The one character who is on opens herself, once — she may not be
+   * ready when the page connects, so every event is a chance — and a
+   * roster of several on waits for a click. Once is enough: a thread
+   * outlives a reconnect, and an open the daemon refuses says why rather
+   * than being asked again.
    */
   let openedItself = false;
   const openTheOnlyCharacter = (): void => {
-    const characters = getState().health?.characters ?? [];
-    const only = characters.length === 1 ? characters[0] : undefined;
+    const only = onlyCharacterOn(getState());
 
     if (!openedItself && only?.state === 'ready') {
       openedItself = true;

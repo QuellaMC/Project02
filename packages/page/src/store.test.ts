@@ -7,6 +7,7 @@ import {
   confirmationGone,
   connectionRefused,
   doingIn,
+  firstCharacter,
   forgetWritten,
   historyPageRead,
   initialState,
@@ -19,6 +20,7 @@ import {
   linesOnTheirWay,
   linesTaken,
   noticeSpent,
+  onlyCharacterOn,
   pageUnread,
   pairingGone,
   streamLost,
@@ -1461,6 +1463,27 @@ describe('web store', () => {
       nova,
     ]);
     expect(changed.thread).toBe(state.thread);
+  });
+
+  it('takes the first character who is on, else the first, and has the one who is on open by herself only while no other is', () => {
+    const wren: CharacterSummary = {
+      id: 'wren',
+      displayName: 'Wren',
+      enabled: false,
+      builtIn: true,
+      state: 'not_started',
+    };
+    const miraOff = {...mira, enabled: false, state: 'not_started' as const};
+    const wrenOn = {...wren, enabled: true, state: 'ready' as const};
+    const roster = (...characters: readonly CharacterSummary[]): WebState => ({
+      ...initialState,
+      health: health(...characters),
+    });
+
+    expect(onlyCharacterOn(roster(mira, wren))).toBe(mira);
+    expect(onlyCharacterOn(roster(mira, wrenOn))).toBeUndefined();
+    expect(firstCharacter(roster(miraOff, wrenOn))).toBe(wrenOn);
+    expect(firstCharacter(roster(miraOff, wren))).toBe(miraOff);
   });
 
   it('reports a refused address, and says on the thread itself when its page could not be read', () => {

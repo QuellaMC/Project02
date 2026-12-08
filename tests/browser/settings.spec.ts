@@ -179,7 +179,7 @@ function kana(descriptor: object = {}) {
   };
 }
 
-test('page.welcome-first-run: a home whose settings give her no AI model opens on the welcome; the name, the service and the key save as each is given, Start Chatting opens the chat, and she answers through the key', async ({
+test("page.welcome-first-run: a home whose settings give her no AI model opens on the welcome, Mira's; the name, the service and the key save as each is given, Start Chatting opens her chat, and she answers through the key; Wren is in the list with her portrait, off", async ({
   page,
 }) => {
   const model = await startModelServer();
@@ -227,6 +227,18 @@ test('page.welcome-first-run: a home whose settings give her no AI model opens o
   ]);
   expect(model.requests.at(-1)?.authorization).toBe(`Bearer ${nvidiaApiKey}`);
   expect(await page.content()).not.toContain(nvidiaApiKey);
+
+  const wren = page.getByRole('listitem').filter({hasText: 'Wren'});
+  const picture = (await wireOf(daemon).portrait('wren')) as {
+    readonly mediaType: string;
+    readonly data: string;
+  };
+
+  await expect(wren).toContainText('off');
+  await expect(wren.locator('.face')).toHaveAttribute(
+    'src',
+    `data:${picture.mediaType};base64,${picture.data}`,
+  );
 });
 
 test('page.welcome-later: a person with no key at hand leaves the welcome for the chat, where she says what she needs and that leads to AI Model', async ({
@@ -997,7 +1009,11 @@ test("page.settings-lives-in: her page's World says where she lives, in a menu o
 
   await page.goto(daemon.url);
   await page.getByRole('button', {name: 'Settings for Mira'}).click();
-  await expect(livesIn.locator('option')).toHaveText(['The Port', 'The Yard']);
+  await expect(livesIn.locator('option')).toHaveText([
+    'Sevenlock',
+    'The Port',
+    'The Yard',
+  ]);
   await expect(livesIn.locator('option:checked')).toHaveText('The Port');
   await expect(now).toHaveText(/^The Flat, since \d/u);
 
@@ -1577,8 +1593,9 @@ test('page.settings-two-tabs: what one tab changes shows in another without a cl
   const nova = page.getByRole('listitem').filter({hasText: 'Nova'});
 
   await page.goto(daemon.url);
-  // Two characters: none opens herself, and one switched off has no Start.
-  await expect(page.getByText('Pick a character.')).toBeVisible();
+  // Mira, the one character on, opens herself, and one switched off has no
+  // Start.
+  await expect(page.getByRole('textbox', {name: 'Message Mira'})).toBeVisible();
   await expect(nova).toContainText('off');
   await expect(
     nova.getByRole('button', {name: 'Start', exact: true}),

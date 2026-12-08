@@ -7,10 +7,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 import {expect, it} from 'vitest';
 
-import {startDaemon} from './harness/daemon.ts';
+import {afternoon, startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
 import {
   characterJson,
@@ -34,6 +35,14 @@ function overlayOf(home: string, id: string): unknown {
     readFileSync(join(home, 'character-data', id, 'config.json'), 'utf8'),
   );
 }
+
+/** The folder of Wren's description, as the app comes with it. */
+const wrensDescription = fileURLToPath(
+  new URL(
+    '../../crates/p02-characters/packages/wren/description',
+    import.meta.url,
+  ),
+);
 
 /** A world with one place, as its package gives it. */
 function worldOf(id: string, name: string, place: string): string {
@@ -68,7 +77,7 @@ it("characters.broken-package-diagnostic: a broken package, a character's or a w
     character: {state: 'ready'},
   });
   expect(await wire.health()).toMatchObject({
-    characters: [{id: 'juno'}, {id: 'mira'}],
+    characters: [{id: 'juno'}, {id: 'mira'}, {id: 'wren'}],
     packages: {
       diagnostics: [
         {path: descriptor(home, 'broken'), message: notJson},
@@ -104,7 +113,7 @@ it('characters.package-discovery-symlinks: a package that is a link, its folder 
   const health = await wire.health();
 
   expect(health).toMatchObject({
-    characters: [{id: 'mira'}, {id: 'zeta'}],
+    characters: [{id: 'mira'}, {id: 'wren'}, {id: 'zeta'}],
     packages: {
       diagnostics: [
         {path: join(home, 'characters', 'linked')},
@@ -166,6 +175,7 @@ it("characters.package-folder: a package is a folder: her description's files fo
   expect(characters.map(({id, portrait}) => ({id, portrait}))).toEqual([
     {id: 'mira', portrait: '2.2.0'},
     {id: 'nova', portrait: '1.0.0'},
+    {id: 'wren', portrait: '1.0.0'},
     {id: 'zeta', portrait: undefined},
   ]);
   expect(await wire.portrait('nova')).toEqual({
@@ -244,6 +254,71 @@ it('characters.package-version-upgrade: her first start and each new version of 
   });
 });
 
+it("characters.wren: Wren comes with the app switched off: in a new home she is there, off, with her portrait; switched on, she is sent her description in the order of her files, she is in the first place of Sevenlock, told the day it is there, the host's weekday in the year 212, her need of her own is among her needs, and her phone is a gift from the person", async () => {
+  const model = await startModelServer();
+  const wire = wireOf(
+    await startDaemon(
+      createHome({
+        'config.json': configJson({
+          project02: {...model.settings, userDisplayName: 'Sam'},
+        }),
+      }),
+    ),
+  );
+
+  expect(await wire.health()).toMatchObject({
+    characters: [
+      {id: 'mira', enabled: true},
+      {
+        id: 'wren',
+        displayName: 'Wren',
+        enabled: false,
+        builtIn: true,
+        state: 'not_started',
+        portrait: '1.0.0',
+      },
+    ],
+  });
+  await saveConfig(
+    wire,
+    {scope: 'character', characterId: 'wren'},
+    {kind: 'set', path: 'project02.enabled', value: true},
+  );
+
+  const say = await converse(wire, 'wren');
+  const sections = readdirSync(wrensDescription)
+    .sort()
+    .map(name => readFileSync(join(wrensDescription, name), 'utf8').trim());
+  const description = `${sections.join('\n\n')}\n\n`;
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    timeZone: afternoon,
+  }).format(new Date());
+
+  model.answer(reply('Hello.'));
+  await say('Hello?', 'hello');
+
+  const messages = messagesOf(model.requests[0]);
+  const runtime = messages.map(message => String(message.content)).join('\n');
+  const [, told, day] =
+    /\n- Today is ([A-Z][a-z]+day), March (\d+), 212\.\n/u.exec(runtime) ?? [];
+
+  expect(messages[0]?.content?.slice(0, description.length)).toBe(description);
+  expect(told, runtime).toBe(weekday);
+  expect(Math.abs(Number(day) - 21), runtime).toBeLessThanOrEqual(3);
+  expect(runtime).toContain(
+    '\n- Your phone is a gift from Sam. You and Sam write to each other on it.',
+  );
+  expect(await wire.needs('wren')).toMatchObject({
+    status: 'ok',
+    her: {id: 'wren', place: 'loft'},
+    where: {text: 'The Loft'},
+    needs: expect.arrayContaining([
+      expect.objectContaining({id: 'restless-feet', name: 'Restless Feet'}),
+    ]) as unknown,
+  });
+});
+
 it('characters.add-from-file: a file previews as who she is and what she comes with, and adding her while the daemon runs starts her; adding a new version of her restarts her from it; removing her takes her package and leaves her data, so adding her again brings her conversation back', async () => {
   const home = createHome();
   const daemon = await startDaemon(home, fixedReplies);
@@ -289,6 +364,7 @@ it('characters.add-from-file: a file previews as who she is and what she comes w
     characters: [
       {id: 'mira', builtIn: true},
       {id: 'nova', builtIn: false, state: 'ready'},
+      {id: 'wren', builtIn: true},
     ],
   });
 
@@ -318,7 +394,9 @@ it('characters.add-from-file: a file previews as who she is and what she comes w
 
   expect(await wire.removeCharacter('nova')).toEqual({status: 'removed'});
   await events.next(stopped);
-  expect(await wire.health()).toMatchObject({characters: [{id: 'mira'}]});
+  expect(await wire.health()).toMatchObject({
+    characters: [{id: 'mira'}, {id: 'wren'}],
+  });
   expect(await wire.open('nova')).toMatchObject({
     status: 'refused',
     reason: 'character_unavailable',
@@ -410,7 +488,7 @@ it("characters.add-from-zip: her folder zipped as a file manager zips it, in one
     messagesOf(model.requests[0])[0]?.content?.slice(0, sections.length),
   ).toBe(sections);
   expect(await wire.health()).toMatchObject({
-    characters: [{id: 'mira'}, {id: 'nova', portrait: '1.0.0'}],
+    characters: [{id: 'mira'}, {id: 'nova', portrait: '1.0.0'}, {id: 'wren'}],
   });
   expect(await wire.portrait('nova')).toEqual({status: 'ok', ...portrait});
 

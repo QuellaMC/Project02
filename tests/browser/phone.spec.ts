@@ -234,7 +234,7 @@ test("page.phone-follows-her: her phone's address shows her home screen with the
 
   await page.goto(phoneOf(daemon, 'nova'));
   await expect(page.locator('.phone-said')).toHaveText(
-    'Character "nova" was not found; the characters are mira.',
+    'Character "nova" was not found; the characters are mira, wren.',
   );
 });
 

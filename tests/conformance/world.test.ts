@@ -1179,8 +1179,12 @@ it("world.moved: Lives In offers the worlds that are here by name, her package's
 
   expect(await hostField(wire, nell, 'livesIn')).toMatchObject({
     label: 'Lives In',
-    suggestedValues: ['the-port', 'the-yard'],
-    choices: {'the-port': 'The Port', 'the-yard': 'The Yard'},
+    suggestedValues: ['sevenlock', 'the-port', 'the-yard'],
+    choices: {
+      sevenlock: 'Sevenlock',
+      'the-port': 'The Port',
+      'the-yard': 'The Yard',
+    },
     effective: {source: 'default', value: 'the-yard'},
   });
   expect(
@@ -1238,7 +1242,7 @@ it('world.refused: what is not done in a world is refused in a sentence: a chara
     status: 'refused',
     reason: 'unknown_character',
     message:
-      'Character "nova" was not found; the characters are juno, mira, zeta.',
+      'Character "nova" was not found; the characters are juno, mira, wren, zeta.',
   });
   expect(await wire.world('zeta')).toEqual(noWorld);
   expect(await wire.leaveThing('zeta', kite)).toEqual(noWorld);

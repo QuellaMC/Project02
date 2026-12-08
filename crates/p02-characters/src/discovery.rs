@@ -807,9 +807,19 @@ mod tests {
             .write("characters/notes.txt", b"Not a package.");
 
         let discovery = discover(&home.root);
+        let worlds = discover_worlds(&home.root);
 
-        assert_eq!(ids(&discovery), ["alpha", "mira", "zeta"]);
+        assert_eq!(ids(&discovery), ["alpha", "mira", "wren", "zeta"]);
         assert!(discovery.diagnostics.is_empty());
+        assert_eq!(
+            worlds
+                .worlds
+                .iter()
+                .map(|world| world.id().as_str())
+                .collect::<Vec<_>>(),
+            ["sevenlock", "the-port"]
+        );
+        assert!(worlds.diagnostics.is_empty());
     }
 
     #[test]
@@ -831,7 +841,7 @@ mod tests {
 
         let discovery = discover(&home.root);
 
-        assert_eq!(ids(&discovery), ["mira"]);
+        assert_eq!(ids(&discovery), ["mira", "wren"]);
         assert_eq!(
             reported(&discovery),
             [
@@ -932,7 +942,7 @@ mod tests {
 
         let discovery = discover(&home.root);
 
-        assert_eq!(ids(&discovery), ["full", "mira"]);
+        assert_eq!(ids(&discovery), ["full", "mira", "wren"]);
         assert_eq!(discovery.find("full").unwrap().persona.sections().len(), 33);
         assert_eq!(
             reported(&discovery),
@@ -1056,7 +1066,7 @@ mod tests {
 
             let discovery = discover(&home.root);
 
-            assert_eq!(ids(&discovery), ["mira"], "{id}");
+            assert_eq!(ids(&discovery), ["mira", "wren"], "{id}");
             assert_eq!(
                 discovery.characters[0].profile.display_name.as_str(),
                 "Mira"
@@ -1079,7 +1089,7 @@ mod tests {
 
         let discovery = discover(&home.root);
 
-        assert_eq!(ids(&discovery), ["mira", "zeta"]);
+        assert_eq!(ids(&discovery), ["mira", "wren", "zeta"]);
         assert!(discovery.diagnostics.is_empty());
     }
 
@@ -1097,7 +1107,7 @@ mod tests {
         assert_eq!(discovery.find("zeta").unwrap().profile.id.as_str(), "zeta");
         assert_eq!(
             refusal("ghost"),
-            "character \"ghost\" was not found; the characters are mira, zeta"
+            "character \"ghost\" was not found; the characters are mira, wren, zeta"
         );
         assert!(refusal("broken").contains("valid JSON (at "));
         assert!(refusal("nova").contains("identity.id \"nova\" (at "));
@@ -1129,7 +1139,7 @@ mod tests {
         for home in [file, dangling] {
             let discovery = discover(&home.root);
 
-            assert_eq!(ids(&discovery), ["mira"]);
+            assert_eq!(ids(&discovery), ["mira", "wren"]);
             assert_eq!(
                 reported(&discovery),
                 [(PackageLocation::Home(home.path("characters")), None)]

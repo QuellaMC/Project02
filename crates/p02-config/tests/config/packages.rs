@@ -243,6 +243,37 @@ fn a_change_on_her_screen_before_she_starts_is_made_in_her_settings_as_her_start
     );
 }
 
+/// A package that says she starts off leaves her switched off until the
+/// person switches her on, and no later version of it switches her off
+/// again; a character whose package says nothing starts on.
+#[test]
+fn a_character_whose_package_says_she_starts_off_is_off_until_the_person_switches_her_on() {
+    let world = World::new();
+    let enabled = |character: &str| world.resolve(&of(character)).settings().host().enabled;
+    let package = |version: &str| {
+        world.package(
+            "nova",
+            &json!({"meta": {"version": version, "startsOff": true}}),
+            version,
+        );
+    };
+
+    package("1.0.0");
+
+    assert!(!enabled("nova"));
+    assert!(enabled("mira"));
+
+    world.save(
+        &of("nova"),
+        json!({"kind": "set", "path": "project02.enabled", "value": true}),
+    );
+    start(&world, "nova").unwrap();
+    package("2.0.0");
+    start(&world, "nova").unwrap();
+
+    assert!(enabled("nova"));
+}
+
 #[test]
 fn an_overlay_value_that_is_no_object_is_left_for_its_diagnostic_to_name() {
     let world = World::new();

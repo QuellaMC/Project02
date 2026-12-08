@@ -3,8 +3,9 @@
 A character of your own to talk to, in a window and in Telegram. Project02
 is an app for Windows, macOS and Linux: a window to talk to the characters
 in, and an icon in the tray that keeps them answering in Telegram while the
-window is closed. The daemon that runs the characters is written in Rust,
-and the page the window shows in TypeScript.
+window is closed. Two characters come with it: Mira, and Wren, who starts
+switched off until you switch her on in Settings. The daemon that runs the
+characters is written in Rust, and the page the window shows in TypeScript.
 
 ## Layout
 

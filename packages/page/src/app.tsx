@@ -7,7 +7,7 @@ import {picturesIn} from './portraits.ts';
 import type {Session} from './session.ts';
 import {Face, Pictures} from './settings-controls.tsx';
 import {SettingsWindow} from './settings-window.tsx';
-import type {WebState} from './store.ts';
+import {firstCharacter, onlyCharacterOn, type WebState} from './store.ts';
 import {StatePill, ThreadPane} from './thread.tsx';
 import {Welcome} from './welcome.tsx';
 
@@ -92,7 +92,7 @@ function Chat({
     health?.config.diagnostics.filter(
       diagnostic => diagnostic.severity === 'error',
     ) ?? [];
-  const first = health?.characters[0];
+  const first = firstCharacter(state);
 
   return (
     <div className="page">
@@ -159,7 +159,9 @@ function Chat({
         ))}
         {thread === undefined ? (
           <p className="muted empty">
-            {health !== undefined && health.characters.length > 1
+            {health !== undefined &&
+            health.characters.length > 1 &&
+            onlyCharacterOn(state) === undefined
               ? 'Pick a character.'
               : ''}
           </p>

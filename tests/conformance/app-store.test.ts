@@ -573,7 +573,7 @@ it("store.her-apps: a client reads each of her apps with the line she knows it b
   expect(await wire.phoneStore('nova')).toEqual({
     status: 'refused',
     reason: 'unknown_character',
-    message: 'Character "nova" was not found; the characters are mira.',
+    message: 'Character "nova" was not found; the characters are mira, wren.',
   });
 
   catalog.away();

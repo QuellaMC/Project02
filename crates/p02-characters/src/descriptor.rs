@@ -30,6 +30,9 @@ pub struct CharacterDefinition {
     pub language: Option<LanguageTag>,
     pub persona: Persona,
     pub version: CharacterVersion,
+    /// Whether she starts switched off: her own switch is then off until
+    /// the person switches her on.
+    pub starts_off: bool,
     pub plugins: PluginExpectations,
     pub translation: TranslationNotes,
     /// The id of the world she lives in: a world package of that id is what
@@ -181,6 +184,8 @@ pub enum ParseDescriptorError {
     InvalidSection(usize),
     #[error("character package meta.version must be a version such as \"1.0.0\"")]
     InvalidVersion,
+    #[error("character package meta.startsOff must be true or false")]
+    InvalidStartsOff,
     #[error("character package plugins.{0} must be an array of plugin ids")]
     InvalidPluginList(&'static str),
     #[error("character package plugins.config must be an object keyed by plugin id")]
@@ -232,6 +237,10 @@ impl ParseDescriptorError {
             Self::NotAnObject("meta") | Self::InvalidVersion => {
                 "This file does not give its version as three numbers, such as 1.0.0."
             }
+            Self::InvalidStartsOff => {
+                "This file says whether the character starts switched off in a way the app cannot \
+                 read."
+            }
             Self::NotAnObject("translation") => {
                 "This file gives the character's translation notes in a way the app cannot read."
             }
@@ -278,6 +287,7 @@ impl CharacterDefinition {
         let language = language(descriptor)?;
         let persona = persona(descriptor)?;
         let version = version(descriptor)?;
+        let starts_off = starts_off(descriptor)?;
         let plugins = plugins(descriptor)?;
         let translation = translation(descriptor)?;
         let world = world(descriptor)?;
@@ -290,6 +300,7 @@ impl CharacterDefinition {
             language,
             persona: Persona(persona),
             version,
+            starts_off,
             plugins,
             translation,
             world,
@@ -416,6 +427,16 @@ fn version(descriptor: &Map<String, Value>) -> Result<CharacterVersion, ParseDes
     text(object(descriptor.get("meta"), "meta")?, "version")
         .and_then(|version| CharacterVersion::new(version).ok())
         .ok_or(ParseDescriptorError::InvalidVersion)
+}
+
+/// Whether she starts switched off, which she does not when her package
+/// does not say.
+fn starts_off(descriptor: &Map<String, Value>) -> Result<bool, ParseDescriptorError> {
+    match object(descriptor.get("meta"), "meta")?.get("startsOff") {
+        None => Ok(false),
+        Some(Value::Bool(starts_off)) => Ok(*starts_off),
+        Some(_) => Err(ParseDescriptorError::InvalidStartsOff),
+    }
 }
 
 fn plugins(descriptor: &Map<String, Value>) -> Result<PluginExpectations, ParseDescriptorError> {
@@ -621,6 +642,7 @@ mod tests {
             ("/identity/language", json!("pt-BR")),
             ("/persona/system", json!(["First.", "Second."])),
             ("/meta/version", json!("999999999.0.01")),
+            ("/meta/startsOff", json!(true)),
             (
                 "/plugins/required",
                 json!(["character-state", "mem0", "character-state", "world"]),
@@ -657,6 +679,7 @@ mod tests {
         );
         assert_eq!(definition.persona.sections(), ["First.", "Second."]);
         assert_eq!(definition.version.as_str(), "999999999.0.01");
+        assert!(definition.starts_off);
         assert_eq!(
             ids(definition.expected_plugins()),
             ["character-state", "mem0", "reply-style", "world"]
@@ -701,6 +724,7 @@ mod tests {
 
         assert_eq!(plain.about, None);
         assert_eq!(plain.language, None);
+        assert!(!plain.starts_off);
         assert_eq!(plain.translation, TranslationNotes::default());
         assert_eq!(plain.world, None);
         assert_eq!(plain.needs, None);
@@ -763,6 +787,7 @@ mod tests {
             ),
             (with(&[("/meta", json!("1.0.0"))]), "meta must be an object"),
             (with(&[("/meta/version", json!("v1"))]), "meta.version"),
+            (with(&[("/meta/startsOff", json!("yes"))]), "meta.startsOff"),
             (
                 with(&[("/plugins", json!(["reply-style"]))]),
                 "plugins must be an object",

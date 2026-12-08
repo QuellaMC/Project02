@@ -386,6 +386,21 @@ export function characterName(state: WebState, characterId: string): string {
   );
 }
 
+/** The character the page takes when it takes one: the first who is on, else the first. */
+export function firstCharacter(state: WebState): CharacterSummary | undefined {
+  const characters = state.health?.characters ?? [];
+
+  return characters.find(character => character.enabled) ?? characters[0];
+}
+
+/** The character who is on when exactly one is: her chat opens by itself. */
+export function onlyCharacterOn(state: WebState): CharacterSummary | undefined {
+  const on =
+    state.health?.characters.filter(character => character.enabled) ?? [];
+
+  return on.length === 1 ? on[0] : undefined;
+}
+
 /** What the person has typed in the thread on screen. */
 export function composerText(state: WebState): string {
   return state.thread === undefined

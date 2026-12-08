@@ -922,7 +922,7 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
   expect(await wire.phone('nova')).toEqual({
     status: 'refused',
     reason: 'unknown_character',
-    message: 'Character "nova" was not found; the characters are mira.',
+    message: 'Character "nova" was not found; the characters are mira, wren.',
   });
   expect(await wire.phoneScreen('mira', 'weather', 'today')).toEqual({
     status: 'refused',
