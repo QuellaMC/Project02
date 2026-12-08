@@ -1683,6 +1683,12 @@ button.bubble {
   color: var(--green-ink);
 }
 
+.tint-red {
+  --tint: #d70015;
+  background: var(--red-tint);
+  color: var(--red-ink);
+}
+
 /* The tints of the apps messages come in, as the approved design draws their tiles. */
 .tint-messages {
   --tint: #248a3d;
@@ -3768,6 +3774,70 @@ body:has(> #root > :is(.phone-window, .world-window)) {
 
 .phone-time-reading .phone-period {
   font-size: 15px;
+}
+
+/* A month's year after its name, at the head of its view. */
+.phone-month-year {
+  font-weight: 400;
+  color: var(--secondary);
+}
+
+/*
+ * A month on one card, in seven columns, Monday first: the weekdays'
+ * letters over them, 24 tall, then its days, 42 tall, each its number on a
+ * disc of 32, today's red, and a dot 3 above its foot under a day that
+ * holds something.
+ */
+.phone-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding: 10px 6px 4px;
+}
+
+.phone-month-head {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--secondary);
+}
+
+.phone-month-day {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  height: 42px;
+  font-size: 16px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-month-number {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.phone-month-today > .phone-month-number {
+  background: var(--red);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.phone-month-dot {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--secondary);
 }
 
 /*

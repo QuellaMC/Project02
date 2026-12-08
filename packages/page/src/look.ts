@@ -40,6 +40,8 @@ const icons = {
   stopwatch:
     'M12 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M12 11v3 M10 3.5h4 M12 3.5V7',
   timer: 'M12 5a8 8 0 1 0 8 8 M12 13V5 M12 13l5-5',
+  calendar:
+    'M5 6h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M3 10.5h18 M8 3.5v4 M16 3.5v4',
   bag: 'M6 8h12l1 12H5L6 8z M9 8V7a3 3 0 0 1 6 0v1',
   list: 'M9.5 6H20 M9.5 12H20 M9.5 18H20 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01',
   magnifier: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-3.9-3.9',
@@ -116,6 +118,7 @@ const tints = [
   'teal',
   'graphite',
   'green',
+  'red',
   // The apps messages come in, each named as its id.
   'messages',
   'telegram',

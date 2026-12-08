@@ -1104,7 +1104,23 @@ caption?: string,
 /**
  * A quieter line under the caption.
  */
-detail?: string, } | { "kind": "strip", cells: ReadonlyArray<ScreenCell>, } | { "kind": "ranges", rows: ReadonlyArray<ScreenRange>, } | { "kind": "times", header?: string, times: ReadonlyArray<ScreenTime>, } | { "kind": "field", text: string, icon?: string, } | { "kind": "note", text: string, } | { "kind": "bubble", from: BubbleFrom, text: string, };
+detail?: string, } | { "kind": "strip", cells: ReadonlyArray<ScreenCell>, } | { "kind": "ranges", rows: ReadonlyArray<ScreenRange>, } | { "kind": "times", header?: string, times: ReadonlyArray<ScreenTime>, } | { "kind": "field", text: string, icon?: string, } | { "kind": "note", text: string, } | { "kind": "bubble", from: BubbleFrom, text: string, } | { "kind": "month", name: string, year?: string, 
+/**
+ * The weekday its first day falls on, 1 (Monday) to 7 (Sunday).
+ */
+begins: number, 
+/**
+ * How many days it has, 28 to 31.
+ */
+days: number, 
+/**
+ * Today's day, when today is in it.
+ */
+today?: number, 
+/**
+ * The days that hold something, each once and in order.
+ */
+marked: ReadonlyArray<number>, };
 
 /**
  * One view of an app on her phone, as a person looking around it sees it:

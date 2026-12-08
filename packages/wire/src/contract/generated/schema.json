@@ -4660,6 +4660,57 @@
             "text"
           ],
           "description": "One turn of a conversation, as a chat draws it: words that are not\nblank, and whom they are from."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "year": {
+              "type": "string"
+            },
+            "begins": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "description": "The weekday its first day falls on, 1 (Monday) to 7 (Sunday)."
+            },
+            "days": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "description": "How many days it has, 28 to 31."
+            },
+            "today": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "description": "Today's day, when today is in it."
+            },
+            "marked": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "description": "The days that hold something, each once and in order."
+            },
+            "kind": {
+              "type": "string",
+              "const": "month"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "begins",
+            "days",
+            "marked"
+          ],
+          "description": "A month as a calendar draws it: its days laid into weeks from Monday,\ntoday marked and a dot under each day that holds something. At the\nhead of its screen its name, with its year after it when it has\none, is the view's title."
         }
       ],
       "description": "A piece of a screen."

@@ -19,6 +19,10 @@ const RANGES: RangeInclusive<usize> = 1..=10;
 const TIMES: usize = 2;
 /// The top of the scale the bars of ranges share.
 const SCALE: u32 = 100;
+/// The weekdays a month begins on, 1 (Monday) to 7 (Sunday).
+const WEEKDAYS: RangeInclusive<u32> = 1..=7;
+/// How many days a month has.
+const MONTH_DAYS: RangeInclusive<u32> = 28..=31;
 
 /// The screen `shown` is, once it keeps within the JSON limits and holds
 /// only pieces and fields the phone knows, by the rules of each; otherwise
@@ -48,6 +52,13 @@ fn broken(item: &ScreenItem) -> Option<&'static str> {
             (times.len() != TIMES).then_some("times hold other than 2 times of day")
         }
         ScreenItem::Bubble { text, .. } => is_blank(text).then_some("a bubble's `text` is blank"),
+        ScreenItem::Month {
+            begins,
+            days,
+            today,
+            marked,
+            ..
+        } => broken_month(*begins, *days, *today, marked),
         ScreenItem::Readout { .. }
         | ScreenItem::Text { .. }
         | ScreenItem::App { .. }
@@ -67,6 +78,27 @@ fn broken_row(row: &ScreenRow) -> Option<&'static str> {
         Some("a row of a list has neither a title nor a time")
     } else if row.url.as_deref().is_some_and(|url| !addressed(url)) {
         Some("a row's `url` is not an https:// or http:// address of 2,048 characters at most")
+    } else {
+        None
+    }
+}
+
+fn broken_month(
+    begins: u32,
+    days: u32,
+    today: Option<u32>,
+    marked: &[u32],
+) -> Option<&'static str> {
+    let its_own = |day: &u32| (1..=days).contains(day);
+
+    if !WEEKDAYS.contains(&begins) {
+        Some("a month's `begins` is not a weekday from 1 to 7")
+    } else if !MONTH_DAYS.contains(&days) {
+        Some("a month has fewer than 28 days or more than 31")
+    } else if today.is_some_and(|today| !its_own(&today)) {
+        Some("a month's `today` is not one of its days")
+    } else if !(marked.iter().all(its_own) && marked.is_sorted_by(|one, other| one < other)) {
+        Some("a month's `marked` days are not its own, each once and in order")
     } else {
         None
     }
