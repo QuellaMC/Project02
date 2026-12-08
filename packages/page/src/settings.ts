@@ -211,11 +211,11 @@ export function windowPage(state: WebState): SettingsPage | undefined {
   return screen?.kind === 'window' ? screen.page : undefined;
 }
 
-/** What the file chooser offers for a character: her one file, a JSON document. */
-export const characterFileTypes = '.json,application/json';
+/** What the file chooser offers for a character: her folder zipped, or her descriptor alone. */
+export const characterFileTypes = '.zip,.json,application/zip,application/json';
 
 /** The largest character file: the daemon reads none larger. */
-const characterFileBytes = 64 * 1024;
+const characterFileBytes = 8 * 1024 * 1024;
 
 /**
  * Why the page does not send a chosen file, by its size: none larger than
@@ -227,18 +227,18 @@ export function characterFileRefusal(size: number): string | undefined {
     : undefined;
 }
 
-/** Said of a chosen file that cannot be read as text. */
+/** Said of a chosen file that cannot be read, or an app's that is not text. */
 export const unreadableFile = "This file can't be read.";
 
 /**
  * A file the person chose, and what was said of it: the window shows its
- * preview, keeping the file's text to send again only when it holds a
+ * preview, keeping the file's bytes to send again only when it holds a
  * character. A file chosen from a preview goes back where the first was
  * chosen from.
  */
 export function characterPreviewed(
   state: WebState,
-  file: {readonly name: string; readonly text?: string},
+  file: {readonly name: string; readonly bytes?: Uint8Array<ArrayBuffer>},
   preview: CharacterPreviewOutcome,
 ): WebState {
   const page = windowPage(state);
@@ -250,8 +250,8 @@ export function characterPreviewed(
   return settingsOpened(state, {
     kind: 'add',
     fileName: file.name,
-    ...(preview.status === 'ok' && file.text !== undefined
-      ? {text: file.text}
+    ...(preview.status === 'ok' && file.bytes !== undefined
+      ? {bytes: file.bytes}
       : {}),
     preview,
     from: page.kind === 'add' ? page.from : page,
@@ -278,7 +278,7 @@ export function characterAddEnded(
   const shown =
     page?.kind === 'add' &&
     page.fileName === asked.fileName &&
-    page.text === asked.text
+    page.bytes === asked.bytes
       ? page
       : undefined;
 

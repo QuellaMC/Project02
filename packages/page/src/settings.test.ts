@@ -557,19 +557,19 @@ describe('settings window', () => {
     });
   });
 
-  it("previews a chosen file over the page it was chosen from, keeping its text only while she can be added from it; adding her opens her page and lets the file go, and a refusal or a write that failed stays on the preview in the daemon's words", () => {
-    const text = '{"format": "project02.character.v1"}';
+  it("previews a chosen file over the page it was chosen from, keeping its bytes only while she can be added from it; adding her opens her page and lets the file go, and a refusal or a write that failed stays on the preview in the daemon's words", () => {
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
     const from: SettingsPage = {kind: 'character', characterId: 'mira'};
     const shown = characterPreviewed(
       opened(),
-      {name: 'nova.json', text},
+      {name: 'nova.zip', bytes},
       novaFile,
     );
 
     expect(pageOf(shown)).toEqual({
       kind: 'add',
-      fileName: 'nova.json',
-      text,
+      fileName: 'nova.zip',
+      bytes,
       preview: novaFile,
       from,
     });
@@ -582,14 +582,14 @@ describe('settings window', () => {
 
     // Another file chosen from the preview goes back where the first came from.
     expect(
-      pageOf(characterPreviewed(shown, {name: 'notes.json', text}, notOne)),
-    ).toEqual({kind: 'add', fileName: 'notes.json', preview: notOne, from});
-    expect(characterFileRefusal(64 * 1024)).toBeUndefined();
-    expect(characterFileRefusal(64 * 1024 + 1)).toBe(
+      pageOf(characterPreviewed(shown, {name: 'notes.zip', bytes}, notOne)),
+    ).toEqual({kind: 'add', fileName: 'notes.zip', preview: notOne, from});
+    expect(characterFileRefusal(8 * 1024 * 1024)).toBeUndefined();
+    expect(characterFileRefusal(8 * 1024 * 1024 + 1)).toBe(
       'This file is too large to be a character file.',
     );
 
-    const asked = {kind: 'add', fileName: 'nova.json', text, from} as const;
+    const asked = {kind: 'add', fileName: 'nova.zip', bytes, from} as const;
     const builtIn =
       'This character comes with the app, so a file cannot add or change her.';
     const refused = characterAddEnded(
@@ -624,7 +624,7 @@ describe('settings window', () => {
     // notice. A file chosen with no window open is not shown.
     const another = characterPreviewed(
       shown,
-      {name: 'aria.json', text: '{"format": "project02.character.v1", "n": 2}'},
+      {name: 'aria.zip', bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04, 2])},
       novaFile,
     );
     const elsewhere = opened();
@@ -643,7 +643,7 @@ describe('settings window', () => {
     }
 
     expect(
-      characterPreviewed(initialState, {name: 'nova.json', text}, novaFile),
+      characterPreviewed(initialState, {name: 'nova.zip', bytes}, novaFile),
     ).toBe(initialState);
   });
 

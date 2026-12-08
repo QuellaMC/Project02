@@ -37,6 +37,10 @@ pub enum CharacterPreviewOutcome {
         /// Whether a data folder of hers is in the home: she was here
         /// before, and her chats come back with her.
         has_data: bool,
+        /// Her portrait, when her file holds one that is a PNG, a JPEG or a
+        /// WebP.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        portrait: Option<Portrait>,
     },
     Refused {
         reason: CharacterPreviewRefusal,
@@ -103,7 +107,9 @@ pub enum AddCharacterOutcome {
         reason: AddCharacterRefusal,
         message: String,
     },
-    /// Her package could not be written, and is as it was.
+    /// Her package could not be written whole: she is not added, and a
+    /// package of hers already here is as it was, or left without its
+    /// descriptor until she is added again.
     Failed(StorageFailure),
 }
 

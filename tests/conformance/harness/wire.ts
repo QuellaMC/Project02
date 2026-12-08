@@ -30,7 +30,7 @@ export type Line = {
  * always comes with a 200.
  */
 export function wireOf(daemon: Address) {
-  // A body is sent as JSON, and a file's text as the file holds it.
+  // A body is sent as JSON, and a file as the file holds it.
   const call = (
     method: 'GET' | 'POST' | 'DELETE',
     path: string,
@@ -48,7 +48,12 @@ export function wireOf(daemon: Address) {
           },
           ...(body === undefined
             ? {}
-            : {body: typeof body === 'string' ? body : JSON.stringify(body)}),
+            : {
+                body:
+                  typeof body === 'string' || body instanceof Uint8Array
+                    ? body
+                    : JSON.stringify(body),
+              }),
         });
         const text = await response.text();
 
@@ -75,9 +80,9 @@ export function wireOf(daemon: Address) {
         `/api/characters/${segment(characterId)}/start`,
         'StartOutcome',
       ),
-    previewCharacter: (file: string) =>
+    previewCharacter: (file: string | Uint8Array) =>
       call('POST', '/api/character-preview', 'CharacterPreviewOutcome', file),
-    addCharacter: (file: string) =>
+    addCharacter: (file: string | Uint8Array) =>
       call('POST', '/api/characters', 'AddCharacterOutcome', file),
     removeCharacter: (characterId: string) =>
       call(

@@ -2,6 +2,7 @@
 
 mod descriptor;
 mod discovery;
+mod offered;
 mod package;
 
 pub use descriptor::{
@@ -12,4 +13,7 @@ pub use discovery::{
     Discovery, FindCharacterError, HOME_PACKAGES, IdTaken, PackageDiagnostic, PackageLocation,
     PackageProblem, Standing, discover, is_bundled, portrait,
 };
-pub use package::{DescriptionError, PACKAGE_DESCRIPTOR, Picture};
+pub use offered::{OfferedPackage, OfferedPackageError};
+pub use package::{
+    DESCRIPTION_FOLDER, DescriptionError, PACKAGE_DESCRIPTOR, Picture, is_package_file,
+};

@@ -1,4 +1,11 @@
-import {existsSync, readFileSync, symlinkSync, writeFileSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
@@ -10,6 +17,7 @@ import {
   configJson,
   createHome,
   snapshot,
+  zipOf,
 } from './harness/home.ts';
 import {messagesOf, reply, startModelServer} from './harness/model-server.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
@@ -308,6 +316,96 @@ it('characters.add-from-file: a file previews as who she is and what she comes w
       {speakerName: 'Nova Two'},
     ],
   });
+});
+
+it("characters.add-from-zip: her folder zipped as a file manager zips it, in one folder of the archive, previews with her portrait and adds her whole: her description's files follow her descriptor's sections in what the model is sent, and health and her portrait say she has one; a newer zip with fewer files leaves none of the old ones, and removing her takes her folder", async () => {
+  const model = await startModelServer();
+  const home = createHome({
+    'config.json': configJson({project02: model.settings}),
+  });
+  const daemon = await startDaemon(home);
+  const wire = wireOf(daemon);
+  const events = await openEvents(daemon);
+  const folder = join(home, 'characters', 'nova');
+  const listed = (path: string) => readdirSync(path).sort();
+  // Larger than any message, as a portrait is.
+  const picture = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    randomBytes(96 * 1024),
+  ]);
+  const portrait = {mediaType: 'image/png', data: picture.toString('base64')};
+  const first = zipOf({
+    nova: {
+      'project02.character.json': characterJson('nova', 'Nova'),
+      description: {
+        '02-the-lighthouse.md': 'You keep a lighthouse.\n',
+        '01-the-sea.md': 'You were born by the sea.\n',
+      },
+      'portrait.png': picture,
+    },
+    __MACOSX: {nova: {'._portrait.png': 'Finder'}},
+  });
+  const ready = frameOf('state_changed', {characterId: 'nova', state: 'ready'});
+  const stopped = frameOf('state_changed', {
+    characterId: 'nova',
+    state: 'stopped',
+  });
+
+  expect(await wire.previewCharacter(first)).toMatchObject({
+    status: 'ok',
+    id: 'nova',
+    installed: 'none',
+    portrait,
+  });
+  expect(await wire.addCharacter(first)).toEqual({
+    status: 'added',
+    characterId: 'nova',
+  });
+  await events.next(ready);
+  expect(listed(folder)).toEqual([
+    'description',
+    'portrait.png',
+    'project02.character.json',
+  ]);
+  expect(listed(join(folder, 'description'))).toEqual([
+    '01-the-sea.md',
+    '02-the-lighthouse.md',
+  ]);
+  expect(readFileSync(join(folder, 'portrait.png'))).toEqual(picture);
+
+  const say = await converse(wire, 'nova');
+  const sections =
+    'You are Nova.\n\nYou were born by the sea.\n\nYou keep a lighthouse.\n\n';
+
+  model.answer(reply('Hello.'));
+  await say('Hello?', 'hello');
+  expect(
+    messagesOf(model.requests[0])[0]?.content?.slice(0, sections.length),
+  ).toBe(sections);
+  expect(await wire.health()).toMatchObject({
+    characters: [{id: 'mira'}, {id: 'nova', portrait: '1.0.0'}],
+  });
+  expect(await wire.portrait('nova')).toEqual({status: 'ok', ...portrait});
+
+  const fewer = zipOf({
+    'project02.character.json': characterJson('nova', 'Nova', {
+      meta: {version: '2.0.0'},
+    }),
+    description: {'01-the-sea.md': 'You were born by the sea.\n'},
+  });
+
+  expect(await wire.addCharacter(fewer)).toEqual({
+    status: 'updated',
+    characterId: 'nova',
+  });
+  expect(listed(folder)).toEqual(['description', 'project02.character.json']);
+  expect(listed(join(folder, 'description'))).toEqual(['01-the-sea.md']);
+  expect(await wire.portrait('nova')).toEqual({status: 'none'});
+  await events.next(stopped);
+  await events.next(ready);
+  expect(await wire.removeCharacter('nova')).toEqual({status: 'removed'});
+  await events.next(stopped);
+  expect(existsSync(folder)).toBe(false);
 });
 
 it('characters.add-remove-refusals: a file that is no character, one whose id differs from an installed one only in capital letters, and one that comes with the app are refused and nothing is written; the character that comes with the app is not removed, nor one that is not here; and nothing is written or removed through a link', async () => {

@@ -1,6 +1,7 @@
 //! A character's package, judged from its files whatever holds them: the
 //! descriptor that says who she is, her description's files, each one
-//! section of it, and her portrait.
+//! section of it, and her portrait; and which files of her folder are her
+//! package's, the one rule its reader and its writer go by.
 
 use std::io;
 use std::path::Path;
@@ -14,7 +15,7 @@ use crate::discovery::PackageProblem;
 pub const PACKAGE_DESCRIPTOR: &str = "project02.character.json";
 
 /// The folder of her description's files.
-const DESCRIPTION: &str = "description";
+pub const DESCRIPTION_FOLDER: &str = "description";
 
 /// The names her portrait may have: the first her folder holds is hers.
 const PORTRAITS: [&str; 4] = [
@@ -27,7 +28,22 @@ const PORTRAITS: [&str; 4] = [
 const MAX_DESCRIPTION_FILES: usize = 32;
 const MAX_DESCRIPTION_NAME: usize = 64;
 const MAX_SECTION_BYTES: usize = 64 * 1024;
-const MAX_PORTRAIT_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_PORTRAIT_BYTES: usize = 2 * 1024 * 1024;
+
+/// Whether `name`, a path in her folder with `/` between a folder and what
+/// it holds, is one of her package's files: her descriptor, one of her
+/// portrait's names, or what `description/` holds but a name beginning with
+/// a dot, which a file manager leaves in a folder a person opens. Anything
+/// else her folder holds is the person's.
+#[must_use]
+pub fn is_package_file(name: &str) -> bool {
+    name == PACKAGE_DESCRIPTOR
+        || PORTRAITS.contains(&name)
+        || name
+            .strip_prefix(DESCRIPTION_FOLDER)
+            .and_then(|inside| inside.strip_prefix('/'))
+            .is_some_and(|file| !file.is_empty() && !file.contains('/') && !file.starts_with('.'))
+}
 
 /// What holds a package's files, each named by its path in her folder with
 /// `/` between a folder and what it holds.
@@ -71,7 +87,7 @@ pub(crate) fn judge(files: &impl PackageFiles) -> Result<CharacterDefinition, Pa
 /// The sections her description's files hold, in the order of their names
 /// by their bytes; none when her folder has no `description/`.
 fn description(files: &impl PackageFiles) -> Result<Vec<String>, DescriptionError> {
-    match files.entry(DESCRIPTION) {
+    match files.entry(DESCRIPTION_FOLDER) {
         PathEntry::Directory => {}
         PathEntry::Absent => return Ok(Vec::new()),
         PathEntry::Unreadable(error) => return Err(DescriptionError::UnreadableFolder(error)),
@@ -81,18 +97,16 @@ fn description(files: &impl PackageFiles) -> Result<Vec<String>, DescriptionErro
     }
 
     let mut entries = files
-        .list(DESCRIPTION)
+        .list(DESCRIPTION_FOLDER)
         .map_err(DescriptionError::UnreadableFolder)?;
 
-    // A file manager leaves files of its own, named with a leading dot, in
-    // a folder a person opens.
-    entries.retain(|(name, _)| !name.starts_with('.'));
+    entries.retain(|(name, _)| is_package_file(&in_description(name)));
     entries.sort_by(|(left, _), (right, _)| left.cmp(right));
 
     let named = entries
         .into_iter()
         .map(|(name, entry)| {
-            let file = format!("{DESCRIPTION}/{name}");
+            let file = in_description(&name);
 
             match entry {
                 PathEntry::File if is_description_name(&name) => Ok(file),
@@ -107,6 +121,11 @@ fn description(files: &impl PackageFiles) -> Result<Vec<String>, DescriptionErro
     }
 
     named.into_iter().map(|file| section(files, file)).collect()
+}
+
+/// The path in her folder of `name`, an entry of `description/`.
+fn in_description(name: &str) -> String {
+    format!("{DESCRIPTION_FOLDER}/{name}")
 }
 
 /// Whether `name`, which does not begin with a dot, is a description
@@ -173,7 +192,7 @@ impl DescriptionError {
     /// The entry of her folder at fault, by its path there.
     pub(crate) fn file(&self) -> &str {
         match self {
-            Self::NotAFolder | Self::UnreadableFolder(_) | Self::TooManyFiles => DESCRIPTION,
+            Self::NotAFolder | Self::UnreadableFolder(_) | Self::TooManyFiles => DESCRIPTION_FOLDER,
             Self::NotADescriptionFile(file)
             | Self::Unreadable(file, _)
             | Self::TooLarge(file)
@@ -213,19 +232,26 @@ pub struct Picture {
     pub bytes: Vec<u8>,
 }
 
+impl Picture {
+    /// The picture `bytes` are: none when they are not a PNG, a JPEG or a
+    /// WebP by their first bytes.
+    pub(crate) fn of(bytes: Vec<u8>) -> Option<Self> {
+        Some(Self {
+            media_type: media_type(&bytes)?,
+            bytes,
+        })
+    }
+}
+
 /// The picture of her portrait at `name`, read now: none when it is not a
 /// PNG, a JPEG or a WebP by its first bytes, is larger than 2 MiB, or
 /// cannot be read.
 pub(crate) fn picture(files: &impl PackageFiles, name: &str) -> Option<Picture> {
-    let bytes = files
+    files
         .read(name, MAX_PORTRAIT_BYTES + 1)
         .ok()
-        .filter(|bytes| bytes.len() <= MAX_PORTRAIT_BYTES)?;
-
-    Some(Picture {
-        media_type: media_type(&bytes)?,
-        bytes,
-    })
+        .filter(|bytes| bytes.len() <= MAX_PORTRAIT_BYTES)
+        .and_then(Picture::of)
 }
 
 /// The media type of a picture a portrait may be, by its first bytes.

@@ -176,8 +176,8 @@ export type SettingsPage =
       readonly kind: 'add';
       /** The file's name on the person's computer. */
       readonly fileName: string;
-      /** The file's text as it was read, sent again to add her; none when it holds no character. */
-      readonly text?: string;
+      /** The file's bytes as they were read, sent again to add her; none when it holds no character. */
+      readonly bytes?: Uint8Array<ArrayBuffer>;
       readonly preview: CharacterPreviewOutcome;
       /** What the daemon said when adding her did not land. */
       readonly problem?: string;

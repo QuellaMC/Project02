@@ -215,11 +215,13 @@ type Tab = {
   readonly apply: (reduce: (state: WebState) => WebState) => void;
 };
 
-/** A chosen file's text as it is, or why the page does not send it: too large for what it is to hold, or not text. */
-async function textOf(
+/** A chosen file's bytes as they are, or why the page does not send it: too large for what it is to hold, or unreadable. */
+async function bytesOf(
   file: File,
   refusalBySize: (size: number) => string | undefined,
-): Promise<{readonly text: string} | {readonly refused: string}> {
+): Promise<
+  {readonly bytes: Uint8Array<ArrayBuffer>} | {readonly refused: string}
+> {
   const tooLarge = refusalBySize(file.size);
 
   if (tooLarge !== undefined) {
@@ -227,11 +229,25 @@ async function textOf(
   }
 
   try {
-    return {
-      text: new TextDecoder('utf-8', {fatal: true}).decode(
-        await file.arrayBuffer(),
-      ),
-    };
+    return {bytes: new Uint8Array(await file.arrayBuffer())};
+  } catch {
+    return {refused: unreadableFile};
+  }
+}
+
+/** A chosen file's text as it is, or why the page does not send it: too large for what it is to hold, unreadable, or not text. */
+async function textOf(
+  file: File,
+  refusalBySize: (size: number) => string | undefined,
+): Promise<{readonly text: string} | {readonly refused: string}> {
+  const read = await bytesOf(file, refusalBySize);
+
+  if ('refused' in read) {
+    return read;
+  }
+
+  try {
+    return {text: new TextDecoder('utf-8', {fatal: true}).decode(read.bytes)};
   } catch {
     return {refused: unreadableFile};
   }
@@ -261,7 +277,7 @@ function characterVerbs({
 
       apply(noticeSpent);
 
-      const read = await textOf(file, characterFileRefusal);
+      const read = await bytesOf(file, characterFileRefusal);
 
       if ('refused' in read) {
         show(current =>
@@ -276,12 +292,12 @@ function characterVerbs({
       }
 
       try {
-        const preview = await client.previewCharacter(read.text);
+        const preview = await client.previewCharacter(read.bytes);
 
         show(current =>
           characterPreviewed(
             current,
-            {name: file.name, text: read.text},
+            {name: file.name, bytes: read.bytes},
             preview,
           ),
         );
@@ -293,13 +309,13 @@ function characterVerbs({
       const screen = getState().settings?.screen;
       const page = screen?.kind === 'window' ? screen.page : undefined;
 
-      if (page?.kind !== 'add' || page.text === undefined) {
+      if (page?.kind !== 'add' || page.bytes === undefined) {
         return;
       }
 
       apply(noticeSpent);
 
-      const outcome = await client.addCharacter(page.text).catch(unanswered);
+      const outcome = await client.addCharacter(page.bytes).catch(unanswered);
 
       apply(current => characterAddEnded(current, page, outcome));
     },

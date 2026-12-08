@@ -682,6 +682,10 @@ fn written() -> Vec<(&'static str, Value)> {
                 ],
                 installed: CharacterInstalled::OtherVersion,
                 has_data: true,
+                portrait: Some(Portrait {
+                    media_type: "image/png".to_owned(),
+                    data: "iVBORw0KGgo=".to_owned(),
+                }),
             },
         ),
         value(

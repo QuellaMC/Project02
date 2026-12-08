@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use p02_characters::{CharacterDefinition, Standing, discover, is_bundled};
+use p02_characters::{CharacterDefinition, OfferedPackage, Standing, discover, is_bundled};
 use p02_shared::{Identifier, error_sentence};
 use p02_store::CharacterData;
 use p02_wire::{
@@ -16,36 +16,38 @@ use p02_wire::{
 
 use crate::character::CharacterHandle;
 use crate::daemon::{Daemon, Plugin, World, blocking};
-use crate::outcome::storage_failure;
+use crate::outcome::{storage_failure, wire_portrait};
 
 impl Daemon {
-    /// Who the character file `descriptor` holds and what adding her would
-    /// do, judged as an add judges it. Nothing is written.
-    pub async fn preview_character(&self, descriptor: Vec<u8>) -> CharacterPreviewOutcome {
+    /// Who the character file `file` holds, her folder zipped or her
+    /// descriptor alone, and what adding her would do, judged as an add
+    /// judges it. Nothing is written.
+    pub async fn preview_character(&self, file: Vec<u8>) -> CharacterPreviewOutcome {
         let world = Arc::clone(self.world());
 
-        blocking(move || preview(&world, &descriptor)).await
+        blocking(move || preview(&world, &file)).await
     }
 
-    /// Adds the character the file `descriptor` holds, or updates her when
-    /// her package is installed: judged afresh, never by an earlier
-    /// preview, and written as the file holds it, so that the package on
-    /// disk is one discovery publishes. Once it lands, health goes to every
-    /// surface and a reconcile pass starts her as any enabled character, a
-    /// running one updated stopped first, so she starts again from her new
-    /// package. On the blocking pool, so a caller that stops waiting leaves
-    /// nothing of it undone.
-    pub async fn add_character(&self, descriptor: Vec<u8>) -> AddCharacterOutcome {
+    /// Adds the character the file `file` holds, or updates her when her
+    /// package is installed: judged afresh, never by an earlier preview,
+    /// and her package written whole as the file holds it, so that the
+    /// package on disk is one discovery publishes. Once it lands, health
+    /// goes to every surface and a reconcile pass starts her as any enabled
+    /// character, a running one updated stopped first, so she starts again
+    /// from her new package; a write that failed is followed by both too,
+    /// since it may have taken her descriptor. On the blocking pool, so a
+    /// caller that stops waiting leaves nothing of it undone.
+    pub async fn add_character(&self, file: Vec<u8>) -> AddCharacterOutcome {
         let daemon = self.clone();
 
-        blocking(move || daemon.add_now(&descriptor)).await
+        blocking(move || daemon.add_now(&file)).await
     }
 
     /// Removes the package of `character`, a character a person added: her
-    /// descriptor, and her folder when nothing else is left in it. Her data
-    /// stays, so adding her again brings back her chats, her memories and
-    /// her settings. Once it lands, health goes to every surface and a
-    /// reconcile pass stops her if she runs.
+    /// package's files, and her folder when nothing of the person's is left
+    /// in it. Her data stays, so adding her again brings back her chats,
+    /// her memories and her settings. Once it lands, health goes to every
+    /// surface and a reconcile pass stops her if she runs.
     pub async fn remove_character(&self, character: &str) -> RemoveCharacterOutcome {
         let daemon = self.clone();
         let character = character.to_owned();
@@ -53,27 +55,27 @@ impl Daemon {
         blocking(move || daemon.remove_now(&character)).await
     }
 
-    fn add_now(&self, descriptor: &[u8]) -> AddCharacterOutcome {
+    fn add_now(&self, file: &[u8]) -> AddCharacterOutcome {
         let refused = |reason, message| AddCharacterOutcome::Refused { reason, message };
         let world = self.world();
-        let character = match offered(descriptor) {
-            Ok(character) => character,
+        let offered = match offered(file) {
+            Ok(offered) => offered,
             Err(message) => return refused(AddCharacterRefusal::Invalid, message),
         };
-        let id = character.profile.id.clone();
+        let id = offered.character.profile.id.clone();
         let added = world
             .home
             .with_package(
                 &id,
                 world.durations.settings_lock,
-                |package| match standing(world, &character) {
+                |package| match standing(world, &offered.character) {
                     Err(message) => refused(AddCharacterRefusal::Invalid, message),
                     Ok(Standing::BuiltIn) => refused(
                         AddCharacterRefusal::BuiltIn,
                         "This character comes with the app, so a file cannot add or change her."
                             .to_owned(),
                     ),
-                    Ok(standing) => match package.write(descriptor) {
+                    Ok(standing) => match package.write(&offered) {
                         Ok(()) if standing == Standing::New => AddCharacterOutcome::Added {
                             character_id: id.clone(),
                         },
@@ -87,9 +89,13 @@ impl Daemon {
             .unwrap_or_else(|error| AddCharacterOutcome::Failed(storage_failure(&error)));
 
         match added {
-            AddCharacterOutcome::Added { .. } => self.roster_changed(None),
+            // A write that failed may have taken her descriptor with it, so
+            // the roster is told as the disk now holds it.
+            AddCharacterOutcome::Added { .. } | AddCharacterOutcome::Failed(_) => {
+                self.roster_changed(None);
+            }
             AddCharacterOutcome::Updated { .. } => self.roster_changed(self.live(&id)),
-            AddCharacterOutcome::Refused { .. } | AddCharacterOutcome::Failed(_) => {}
+            AddCharacterOutcome::Refused { .. } => {}
         }
 
         added
@@ -153,15 +159,17 @@ impl Daemon {
     }
 }
 
-fn preview(world: &World, descriptor: &[u8]) -> CharacterPreviewOutcome {
+fn preview(world: &World, file: &[u8]) -> CharacterPreviewOutcome {
     let refused = |message| CharacterPreviewOutcome::Refused {
         reason: CharacterPreviewRefusal::Invalid,
         message,
     };
-    let character = match offered(descriptor) {
-        Ok(character) => character,
+    let offered = match offered(file) {
+        Ok(offered) => offered,
         Err(message) => return refused(message),
     };
+    let portrait = offered.portrait().map(wire_portrait);
+    let character = offered.character;
     let installed = match standing(world, &character) {
         Ok(Standing::New) => CharacterInstalled::None,
         Ok(Standing::Same) => CharacterInstalled::Same,
@@ -178,13 +186,14 @@ fn preview(world: &World, descriptor: &[u8]) -> CharacterPreviewOutcome {
         version: character.version.to_string(),
         about: character.about,
         installed,
+        portrait,
     }
 }
 
-/// The character the file `descriptor` holds, or the rule it breaks in
+/// The package the character file `file` holds, or the rule it breaks in
 /// plain words.
-fn offered(descriptor: &[u8]) -> Result<CharacterDefinition, String> {
-    CharacterDefinition::from_descriptor(descriptor).map_err(|error| error.plainly().to_owned())
+fn offered(file: &[u8]) -> Result<OfferedPackage, String> {
+    OfferedPackage::read(file).map_err(|error| error.plainly())
 }
 
 /// Where `character` would stand among the home's packages as the disk

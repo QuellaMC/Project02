@@ -197,7 +197,12 @@ comesWith: ReadonlyArray<CharacterFeature>, installed: CharacterInstalled,
  * Whether a data folder of hers is in the home: she was here
  * before, and her chats come back with her.
  */
-hasData: boolean, } | { "status": "refused", reason: CharacterPreviewRefusal, message: string, };
+hasData: boolean, 
+/**
+ * Her portrait, when her file holds one that is a PNG, a JPEG or a
+ * WebP.
+ */
+portrait?: Portrait, } | { "status": "refused", reason: CharacterPreviewRefusal, message: string, };
 
 export type CharacterPreviewRefusal = "invalid";
 

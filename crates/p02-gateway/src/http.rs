@@ -43,6 +43,10 @@ const BODY_LIMIT: usize = 64 * 1024;
 /// its own: what a text file of her phone's store holds.
 const APP_FILE_LIMIT: usize = TEXT_FILE_KIB * 1024;
 
+/// A character file, which the person adds from their disk, is a body of
+/// its own: her folder zipped, with her portrait in it.
+const CHARACTER_FILE_LIMIT: usize = 8 * 1024 * 1024;
+
 /// The host names a request may give: a page of another origin cannot make
 /// a browser name this host, which defends the daemon against DNS
 /// rebinding.
@@ -121,8 +125,14 @@ impl App {
 pub(crate) fn router(app: App) -> Router {
     Router::new()
         .route("/api/health", get(health))
-        .route("/api/character-preview", post(preview_character))
-        .route("/api/characters", post(add_character))
+        .route(
+            "/api/character-preview",
+            post(preview_character).layer(DefaultBodyLimit::max(CHARACTER_FILE_LIMIT)),
+        )
+        .route(
+            "/api/characters",
+            post(add_character).layer(DefaultBodyLimit::max(CHARACTER_FILE_LIMIT)),
+        )
         .route("/api/characters/{id}", delete(remove_character))
         .route("/api/characters/{id}/start", post(start))
         .route("/api/characters/{id}/portrait", get(portrait))
@@ -295,8 +305,8 @@ async fn start(State(app): State<App>, Path(id): Path<String>) -> Response {
     answer(&app.0.daemon.start_character(&id).await)
 }
 
-/// The body is a character file as the person's file holds it, which the
-/// descriptor's own parser judges.
+/// The body is a character file as the person's file holds it, her folder
+/// zipped or her descriptor alone, which the daemon tells apart and judges.
 async fn preview_character(
     State(app): State<App>,
     body: Result<Bytes, BytesRejection>,

@@ -1,13 +1,16 @@
 //! A character's package in the home, `characters/<id>/`, as a person adds,
-//! updates or removes her: her descriptor written whole or removed while
-//! the locks a settings write for her takes are held, and never through a
-//! link.
+//! updates or removes her: her package's files written whole or removed
+//! while the locks a settings write for her takes are held, her descriptor
+//! first to go and last to come, and never through a link.
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use p02_characters::{HOME_PACKAGES, PACKAGE_DESCRIPTOR};
+use p02_characters::{
+    DESCRIPTION_FOLDER, HOME_PACKAGES, OfferedPackage, PACKAGE_DESCRIPTOR, is_package_file,
+};
 use p02_shared::{
     Identifier, PathEntry, create_directories, describe_entry, list_directory, remove_directory,
     remove_file, temporary_target, write_file_atomically,
@@ -23,6 +26,7 @@ use crate::layout::{EntryKind, FINDER_METADATA};
 pub struct HeldPackage {
     packages: PathBuf,
     folder: PathBuf,
+    description: PathBuf,
     descriptor: PathBuf,
 }
 
@@ -52,6 +56,7 @@ impl Home {
         let packages = self.root().join(HOME_PACKAGES);
         let folder = packages.join(character.as_str());
         let done = work(&HeldPackage {
+            description: folder.join(DESCRIPTION_FOLDER),
             descriptor: folder.join(PACKAGE_DESCRIPTOR),
             folder,
             packages,
@@ -63,42 +68,40 @@ impl Home {
 }
 
 impl HeldPackage {
-    /// Replaces her descriptor with `descriptor`, whole and owner-only,
-    /// making her folder, and the home's folder of packages, where they are
-    /// absent. A folder or a descriptor that is there but is no real one, a
-    /// link among them, is refused, and nothing is written through it; her
-    /// folder, made for a write that fails, is taken back.
+    /// Replaces her package with `package`, whole: her descriptor goes
+    /// first, then the rest of her package, and then each file of `package`
+    /// is written whole and owner-only, her descriptor last. A crash leaves
+    /// her package as it was, or her folder without a descriptor, which
+    /// discovery reports. Her folder, and the home's folder of packages, are
+    /// made where they are absent. A folder or a descriptor that is there
+    /// but is no real one, a link among them, is refused, and nothing is
+    /// written through it; her folder, made for a write that fails, is
+    /// taken back.
     ///
     /// # Errors
     ///
-    /// [`StorageError`] for an entry refused or a write that failed, her
-    /// package as it was.
-    pub fn write(&self, descriptor: &[u8]) -> Result<(), StorageError> {
+    /// [`StorageError`] for an entry refused, her package as it was, or for
+    /// a write that failed, her folder left without a descriptor.
+    pub fn write(&self, package: &OfferedPackage) -> Result<(), StorageError> {
         self.check_real()?;
 
         let made = matches!(describe_entry(&self.folder), PathEntry::Absent);
+        let written = remove_file(&self.descriptor)
+            .map_err(StorageError::write(&self.descriptor))
+            .and_then(|()| self.remove_rest())
+            .and_then(|()| self.write_files(package));
 
-        create_directories(&self.folder).map_err(StorageError::write(&self.folder))?;
-
-        if let Err(source) = write_file_atomically(&self.descriptor, descriptor) {
-            if made {
-                remove_directory(&self.folder).map_err(StorageError::write(&self.folder))?;
-            }
-
-            return Err(StorageError::Write {
-                path: self.descriptor.clone(),
-                source,
-            });
+        if written.is_err() && made && self.remove_rest().is_ok() {
+            remove_if_left_over(&self.folder);
         }
 
-        Ok(())
+        written
     }
 
-    /// Removes her descriptor, which removes her, and then her folder,
-    /// unless it holds anything but what Finder, or a writer of her
-    /// descriptor that died, left there: a folder holding anything else is
-    /// left as it is. A link is refused as a write refuses it, so nothing
-    /// outside her folder is touched.
+    /// Removes her descriptor, which removes her, and then the rest of her
+    /// package, and her folder when nothing of the person's is left in it.
+    /// A link is refused as a write refuses it, so nothing outside her
+    /// folder is touched.
     ///
     /// # Errors
     ///
@@ -109,37 +112,108 @@ impl HeldPackage {
 
         remove_file(&self.descriptor).map_err(StorageError::write(&self.descriptor))?;
 
-        // She is gone with her descriptor. A folder that cannot be taken is
-        // left, and discovery reports it as a package without one, so the
-        // person sees it.
-        if let Ok(entries) = list_directory(&self.folder)
-            && entries.iter().all(|(name, entry)| leftover(name, entry))
-        {
-            for (name, _) in entries {
-                let _ = remove_file(&self.folder.join(name));
+        // She is gone with her descriptor. What cannot be taken after it is
+        // left, and discovery reports her folder as a package without one,
+        // so the person sees it.
+        if self.remove_rest().is_ok() {
+            remove_if_left_over(&self.folder);
+        }
+
+        Ok(())
+    }
+
+    /// Removes the rest of her package once her descriptor is gone: the
+    /// files of `description/`, and `description/` when nothing of the
+    /// person's is left in it; then her portraits.
+    fn remove_rest(&self) -> Result<(), StorageError> {
+        for path in package_files(&self.description, &format!("{DESCRIPTION_FOLDER}/"))? {
+            remove_file(&path).map_err(StorageError::write(&path))?;
+        }
+
+        remove_if_left_over(&self.description);
+
+        for path in package_files(&self.folder, "")? {
+            remove_file(&path).map_err(StorageError::write(&path))?;
+        }
+
+        Ok(())
+    }
+
+    /// Writes each file of `package` in her folder, whole and owner-only,
+    /// her descriptor last.
+    fn write_files(&self, package: &OfferedPackage) -> Result<(), StorageError> {
+        let (descriptor, rest): (Vec<_>, Vec<_>) = package
+            .files()
+            .partition(|(name, _)| *name == PACKAGE_DESCRIPTOR);
+
+        for (name, bytes) in rest.into_iter().chain(descriptor) {
+            let path = name
+                .split('/')
+                .fold(self.folder.clone(), |path, part| path.join(part));
+
+            if let Some(folder) = path.parent() {
+                create_directories(folder).map_err(StorageError::write(folder))?;
             }
 
-            let _ = remove_directory(&self.folder);
+            write_file_atomically(&path, bytes).map_err(StorageError::write(&path))?;
         }
 
         Ok(())
     }
 
     /// Refuses each entry from the home's folder of packages down to her
-    /// descriptor that is there but is not the real directory or file it
-    /// must be: a link would carry a write, or a removal, outside her
-    /// folder.
+    /// descriptor and her description's folder that is there but is not the
+    /// real directory or file it must be: a link would carry a write, or a
+    /// removal, outside her folder.
     fn check_real(&self) -> Result<(), StorageError> {
         check_real(&self.packages, EntryKind::Directory)?;
         check_real(&self.folder, EntryKind::Directory)?;
+        check_real(&self.description, EntryKind::Directory)?;
         check_real(&self.descriptor, EntryKind::File)
     }
 }
 
-/// What a package folder may hold that is no part of the package: what
-/// Finder leaves in every folder it shows, and the temporary a writer of
-/// her descriptor that died left.
+/// The paths of her package's files that `folder` holds, each named in her
+/// folder by `within`, the path of `folder` there, and its own name: a
+/// folder among them is the person's.
+fn package_files(folder: &Path, within: &str) -> Result<Vec<PathBuf>, StorageError> {
+    let entries = match list_directory(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(StorageError::read(folder)(error)),
+    };
+
+    Ok(entries
+        .into_iter()
+        .filter(|(name, entry)| {
+            !matches!(entry, PathEntry::Directory)
+                && name
+                    .to_str()
+                    .is_some_and(|name| is_package_file(&format!("{within}{name}")))
+        })
+        .map(|(name, _)| folder.join(name))
+        .collect())
+}
+
+/// Removes `folder` when nothing is left in it but what Finder, or a writer
+/// that died, left there; a folder that holds anything else, or cannot be
+/// taken, is left as it is.
+fn remove_if_left_over(folder: &Path) {
+    if let Ok(entries) = list_directory(folder)
+        && entries.iter().all(|(name, entry)| leftover(name, entry))
+    {
+        for (name, _) in entries {
+            let _ = remove_file(&folder.join(name));
+        }
+
+        let _ = remove_directory(folder);
+    }
+}
+
+/// What a folder of her package may hold that is no one's: what Finder
+/// leaves in every folder it shows, and the temporary a writer that died
+/// left.
 fn leftover(name: &OsStr, entry: &PathEntry) -> bool {
     matches!(entry, PathEntry::File)
-        && (name == FINDER_METADATA || temporary_target(name) == Some(PACKAGE_DESCRIPTOR))
+        && (name == FINDER_METADATA || temporary_target(name).is_some())
 }

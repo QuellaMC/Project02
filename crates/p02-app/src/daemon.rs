@@ -9,8 +9,6 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use futures_util::FutureExt;
 use futures_util::future::join_all;
 use p02_characters::{CharacterDefinition, discover, is_bundled, portrait};
@@ -31,7 +29,7 @@ use p02_wire::{
     Answer, BotState, ChangeOutcome, CharacterSummary, ConfigChange, ConfigHealth, ConfigTarget,
     ConfigView, ConfirmationAnswer, ConnectorBot, ConnectorBotsOutcome, ConnectorBotsRefusal,
     ConnectorConfigView, ConnectorPresence, Event, Health, HistoryOutcome, MaintenanceFailure,
-    OpenOutcome, OpenRefusal, PackagesHealth, PendingConfirmation, Portrait, PortraitOutcome,
+    OpenOutcome, OpenRefusal, PackagesHealth, PendingConfirmation, PortraitOutcome,
     PortraitRefusal, ProtocolVersion, StartOutcome, StartRefusal, SubmitOutcome, TurnRefusal,
 };
 use tokio::sync::mpsc;
@@ -39,7 +37,7 @@ use tokio::sync::mpsc;
 use crate::character::{CharacterHandle, model};
 use crate::chatgpt::Chatgpt;
 use crate::history::{self, HistoryPage};
-use crate::outcome::{duplicate, package_report, storage_failure};
+use crate::outcome::{duplicate, package_report, storage_failure, wire_portrait};
 use crate::pairing::Pairings;
 use crate::phone::accounts;
 use crate::reconcile::{Reconciler, Roster, settings_now};
@@ -679,14 +677,10 @@ impl Daemon {
             let home = world.home.root();
 
             match discover(home).find(&wanted) {
-                Ok(definition) => {
-                    portrait(home, definition).map_or(PortraitOutcome::None, |picture| {
-                        PortraitOutcome::Ok(Portrait {
-                            media_type: picture.media_type.to_owned(),
-                            data: STANDARD.encode(picture.bytes),
-                        })
-                    })
-                }
+                Ok(definition) => portrait(home, definition)
+                    .map_or(PortraitOutcome::None, |picture| {
+                        PortraitOutcome::Ok(wire_portrait(picture))
+                    }),
                 Err(error) => PortraitOutcome::Refused {
                     reason: PortraitRefusal::UnknownCharacter,
                     message: error_sentence(&error),

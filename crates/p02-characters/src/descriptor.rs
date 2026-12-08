@@ -257,20 +257,10 @@ impl ParseDescriptorError {
 }
 
 impl CharacterDefinition {
-    /// A package of one file: her `project02.character.json` alone, UTF-8
-    /// JSON of at most 64 KiB whose persona says who she is. What it holds
-    /// that a descriptor does not know is not read.
-    ///
-    /// # Errors
-    ///
-    /// [`ParseDescriptorError`] naming the first rule `bytes` breaks.
-    pub fn from_descriptor(bytes: &[u8]) -> Result<Self, ParseDescriptorError> {
-        Self::read_descriptor(bytes)?.with_description(Vec::new())
-    }
-
-    /// What her descriptor `bytes` says of her, which her package's other
-    /// files go on from: her persona has the sections it gives, none when
-    /// it has no persona, and she has no portrait.
+    /// What her descriptor `bytes`, UTF-8 JSON of at most 64 KiB, says of
+    /// her, which her package's other files go on from: her persona has the
+    /// sections it gives, none when it has no persona, and she has no
+    /// portrait. What it holds that a descriptor does not know is not read.
     pub(crate) fn read_descriptor(bytes: &[u8]) -> Result<Self, ParseDescriptorError> {
         if bytes.len() > MAX_DESCRIPTOR_BYTES {
             return Err(ParseDescriptorError::TooLarge);
@@ -644,7 +634,7 @@ mod tests {
             ),
             ("/needs", json!({"ratios": {"hunger": 1.5}})),
         ]);
-        let definition = CharacterDefinition::from_descriptor(&bytes).unwrap();
+        let definition = CharacterDefinition::read_descriptor(&bytes).unwrap();
         let config = definition.plugins.config();
         let ids = |plugins: Vec<Identifier>| {
             plugins
@@ -696,12 +686,12 @@ mod tests {
             (Some(&json!([{"hers": "ダーリン"}])), Some(&json!(42)))
         );
         assert_eq!(
-            CharacterDefinition::from_descriptor(&without("plugins"))
+            CharacterDefinition::read_descriptor(&without("plugins"))
                 .unwrap()
                 .plugins,
             PluginExpectations::default()
         );
-        let plain = CharacterDefinition::from_descriptor(&with(&[(
+        let plain = CharacterDefinition::read_descriptor(&with(&[(
             "/plugins/recommended",
             json!(["world", "reply-style", "character-state"]),
         )]))
@@ -802,7 +792,7 @@ mod tests {
         ];
 
         for (bytes, fragment) in cases {
-            let refusal = CharacterDefinition::from_descriptor(&bytes).unwrap_err();
+            let refusal = CharacterDefinition::read_descriptor(&bytes).unwrap_err();
 
             assert!(
                 refusal.to_string().contains(fragment),
@@ -811,7 +801,7 @@ mod tests {
         }
 
         assert_eq!(
-            CharacterDefinition::from_descriptor(&with(&[("/world", json!("The Port"))]))
+            CharacterDefinition::read_descriptor(&with(&[("/world", json!("The Port"))]))
                 .unwrap_err()
                 .plainly(),
             "This file gives the character's world in a way the app cannot read."
@@ -907,7 +897,7 @@ mod tests {
         ];
 
         for (bytes, fragment) in cases {
-            let refusal = CharacterDefinition::from_descriptor(&bytes).unwrap_err();
+            let refusal = CharacterDefinition::read_descriptor(&bytes).unwrap_err();
 
             assert!(
                 refusal.to_string().contains(fragment),
@@ -916,7 +906,7 @@ mod tests {
         }
 
         assert_eq!(
-            CharacterDefinition::from_descriptor(&with(&[("/needs", json!({}))]))
+            CharacterDefinition::read_descriptor(&with(&[("/needs", json!({}))]))
                 .unwrap_err()
                 .plainly(),
             "This file says the character has needs, but gives her no world to have them in."
@@ -926,7 +916,7 @@ mod tests {
     #[test]
     fn her_sleep_times_are_read_with_or_without_a_world_and_refused_naming_the_member() {
         let times = |bytes: &[u8]| {
-            CharacterDefinition::from_descriptor(bytes)
+            CharacterDefinition::read_descriptor(bytes)
                 .unwrap()
                 .sleep
                 .map(|sleep| (sleep.wind_down.to_string(), sleep.wake_up.to_string()))
@@ -975,7 +965,7 @@ mod tests {
             ),
             (json!({"windDown": "23:30", "wakeUp": 700}), "sleep.wakeUp"),
         ] {
-            let refusal = CharacterDefinition::from_descriptor(&sleep(given)).unwrap_err();
+            let refusal = CharacterDefinition::read_descriptor(&sleep(given)).unwrap_err();
 
             assert!(
                 refusal.to_string().contains(fragment),

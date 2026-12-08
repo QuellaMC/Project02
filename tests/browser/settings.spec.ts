@@ -11,6 +11,7 @@ import {
   createHome,
   level,
   needsStood,
+  zipOf,
 } from '../conformance/harness/home.ts';
 import {startMem0Server} from '../conformance/harness/mem0-server.ts';
 import {messaged, replyUse} from '../conformance/harness/messages.ts';
@@ -139,19 +140,23 @@ async function say(page: Page, line: string, to = 'Mira'): Promise<void> {
   await composer.press('Enter');
 }
 
-/** The file chooser this button opens, given a file of this name and text. */
+/** The file chooser this button opens, given a file of this name and content. */
 async function chooseFile(
   page: Page,
   button: Locator,
   name: string,
-  text: string,
+  content: string | Uint8Array,
 ): Promise<void> {
   const chooser = page.waitForEvent('filechooser');
 
   await button.click();
   await (
     await chooser
-  ).setFiles({name, mimeType: 'application/json', buffer: Buffer.from(text)});
+  ).setFiles({
+    name,
+    mimeType: name.endsWith('.zip') ? 'application/zip' : 'application/json',
+    buffer: Buffer.from(content),
+  });
 }
 
 /** The folders of the characters added to the home. */
@@ -1299,26 +1304,31 @@ test('page.settings-advanced: the Advanced switch shows what most people never n
   await expect(page.getByText('No character uses it right now.')).toBeVisible();
 });
 
-test('page.add-character: a character file shows who she is and what she comes with; Add brings her into the sidebar and she answers in the chat; removed, she leaves the window, and added again her chat is still hers', async ({
+test('page.add-character: a character file, her folder zipped, shows who she is and what she comes with; Add brings her into the sidebar and she answers in the chat; removed, she leaves the window, and added again her chat is still hers', async ({
   page,
 }) => {
   const {model, home, daemon} = await miraHome({});
-  const file = characterJson('nova', 'Nova', {
-    identity: {
-      id: 'nova',
-      displayName: 'Nova',
-      about: 'A quiet one, who notices things.',
+  const file = zipOf({
+    nova: {
+      'project02.character.json': characterJson('nova', 'Nova', {
+        identity: {
+          id: 'nova',
+          displayName: 'Nova',
+          about: 'A quiet one, who notices things.',
+        },
+        plugins: {recommended: ['reply-style', 'teleport']},
+      }),
+      description: {'01-the-sea.md': 'You were born by the sea.\n'},
     },
-    plugins: {recommended: ['reply-style', 'teleport']},
   });
   const add = entry(page, 'Add Character');
   const roster = page.getByRole('complementary', {name: 'Characters'});
 
   await page.goto(daemon.url);
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
-  await chooseFile(page, add, 'nova.json', file);
+  await chooseFile(page, add, 'nova.zip', file);
   await expect(page.getByRole('heading', {name: 'Nova'})).toBeVisible();
-  await expect(page.getByText('Version 1.0.0 · nova.json')).toBeVisible();
+  await expect(page.getByText('Version 1.0.0 · nova.zip')).toBeVisible();
   await expect(
     page.getByText('A quiet one, who notices things.'),
   ).toBeVisible();
@@ -1359,7 +1369,7 @@ test('page.add-character: a character file shows who she is and what she comes w
   await expect(entry(page, 'Nova')).toHaveCount(0);
   expect(addedTo(home)).toEqual([]);
 
-  await chooseFile(page, add, 'nova.json', file);
+  await chooseFile(page, add, 'nova.zip', file);
   await expect(
     page.getByText('Her chats and memories from before are still here.'),
   ).toBeVisible();
@@ -1388,7 +1398,7 @@ test('page.add-character-refused: a file too large to be a character file, and o
     page,
     entry(page, 'Add Character'),
     'big.json',
-    JSON.stringify({padding: 'x'.repeat(64 * 1024)}),
+    JSON.stringify({padding: 'x'.repeat(8 * 1024 * 1024)}),
   );
   await expect(
     page.getByText('This file is too large to be a character file.'),

@@ -86,7 +86,7 @@
           "required": [
             "status"
           ],
-          "description": "Her package could not be written, and is as it was."
+          "description": "Her package could not be written whole: she is not added, and a\npackage of hers already here is as it was, or left without its\ndescriptor until she is added again."
         }
       ],
       "description": "What came of adding the character a file holds. `added`: she is new\nhere; `updated`: her package replaced the one installed. Either way her\npackage is on disk, and she starts as any enabled character does."
@@ -955,6 +955,10 @@
             "hasData": {
               "type": "boolean",
               "description": "Whether a data folder of hers is in the home: she was here\nbefore, and her chats come back with her."
+            },
+            "portrait": {
+              "description": "Her portrait, when her file holds one that is a PNG, a JPEG or a\nWebP.",
+              "$ref": "#/$defs/Portrait"
             },
             "status": {
               "type": "string",
