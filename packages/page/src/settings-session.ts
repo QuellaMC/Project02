@@ -25,6 +25,7 @@ import {
   catalogRead,
   herPhoneRead,
 } from './her-apps.ts';
+import {herWorldRead, worldCharacterOf} from './her-world.ts';
 import {
   needsAgain,
   needsChanged,
@@ -506,6 +507,51 @@ function herNeedsReads(tab: Tab): PageReads & {
   };
 }
 
+/**
+ * Her world as her page reads it: when it opens, and again while it is
+ * open whenever a world changes or health does, as it does when she is
+ * given another world to live in. Reads are numbered per character as they
+ * begin, and only her newest lands.
+ */
+function herWorldReads(tab: Tab): PageReads {
+  const {client, getState, apply} = tab;
+  let reads = 0;
+  const newest = new Map<string, number>();
+  const read = async (characterId: string): Promise<void> => {
+    const mine = (reads += 1);
+
+    newest.set(characterId, mine);
+
+    const outcome = await client.world(characterId).catch(unanswered);
+
+    if (newest.get(characterId) === mine) {
+      apply(current => herWorldRead(current, characterId, outcome));
+    }
+  };
+
+  return {
+    opened: page => {
+      const hers = worldCharacterOf(page);
+
+      if (hers !== undefined) {
+        void read(hers);
+      }
+    },
+    reread: async event => {
+      const hers = worldCharacterOf(windowPage(getState()));
+
+      if (
+        hers !== undefined &&
+        (event === undefined ||
+          event.kind === 'world_changed' ||
+          event.kind === 'health_changed')
+      ) {
+        await read(hers);
+      }
+    },
+  };
+}
+
 /** Her apps: given from the App Store, added from a file, removed, let wake her or not, and signed in or out. */
 function appVerbs({
   client,
@@ -735,7 +781,8 @@ export function createSettingsVerbs(tab: Tab): {
 } {
   const {client, getState} = tab;
   const herNeeds = herNeedsReads(tab);
-  const pages = pagesReading(tab, [herAppReads(tab), herNeeds]);
+  const hers = [herAppReads(tab), herNeeds, herWorldReads(tab)];
+  const pages = pagesReading(tab, hers);
   const {apply} = pages;
   // The verbs move the window through the apply that reads what each page shows.
   const reading: Tab = {...tab, apply};

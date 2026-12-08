@@ -1984,7 +1984,7 @@
             },
             "message": {
               "type": "string",
-              "description": "Present when a failure caused the change, or when she needs a\nmodel: what to do about it."
+              "description": "Present when a failure caused the change, when she needs a\nmodel, or when she is ready with a warning: what to do about\nit."
             },
             "kind": {
               "type": "string",

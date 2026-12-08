@@ -428,8 +428,9 @@ source?: ClientStamp, clientMessageId?: ClientStamp, status: TurnStatus,
  */
 committed: boolean, reason?: string, message?: string, } | { "kind": "confirmation_requested" } & PendingConfirmation | { "kind": "confirmation_settled", characterId: Identifier, id: ConfirmationId, } & ({ "decision": "approved" } | { "decision": "denied" } | { "decision": "cancelled", reason: ConfirmationCancelReason, }) | { "kind": "pairing_requested" } & PairingRequest | { "kind": "pairing_settled", connectorId: Identifier, code: string, subject: PairingSubject, decision: PairingDecision, } | { "kind": "state_changed", characterId: Identifier, state: CharacterRuntimeState, 
 /**
- * Present when a failure caused the change, or when she needs a
- * model: what to do about it.
+ * Present when a failure caused the change, when she needs a
+ * model, or when she is ready with a warning: what to do about
+ * it.
  */
 message?: string, } | { "kind": "health_changed", health: GatewayHealth, } | { "kind": "maintenance_failed", characterId: Identifier, at: Timestamp, message: string, } | { "kind": "phone_changed", characterId: Identifier, } | { "kind": "world_changed", world: Identifier, };
 

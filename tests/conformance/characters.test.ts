@@ -501,14 +501,13 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
   expect(worldFile('the-yard')).toBe(yard);
 });
 
-it('characters.world-not-here: a character whose world is nowhere, her file bringing none, previews it as not here in a sentence and what she comes with without it, and runs without one, her summary saying so plainly', async () => {
+it('characters.world-not-here: a character whose world is nowhere, her file bringing none, previews it as not here in a sentence and what she comes with without it, and, added, runs without one, the stream saying so plainly as she becomes ready, and her summary after', async () => {
   const lyra = characterJson('lyra', 'Lyra', {world: 'the-moon'});
-  const wire = wireOf(
-    await startDaemon(
-      createHome({characters: {lyra: {'project02.character.json': lyra}}}),
-      fixedReplies,
-    ),
-  );
+  const daemon = await startDaemon(createHome(), fixedReplies);
+  const wire = wireOf(daemon);
+  const events = await openEvents(daemon);
+  const without =
+    'Her world "the-moon" is not here, so she is running without World. Add her again from a character file that brings it, or give her another world to live in.';
 
   expect(await wire.previewCharacter(lyra)).toMatchObject({
     comesWith: [
@@ -527,12 +526,16 @@ it('characters.world-not-here: a character whose world is nowhere, her file brin
       },
     },
   });
-  expect(await wire.start('lyra')).toMatchObject({
-    character: {
+  expect(await wire.addCharacter(lyra)).toMatchObject({status: 'added'});
+  await events.next(
+    frameOf('state_changed', {
+      characterId: 'lyra',
       state: 'ready',
-      diagnostic:
-        'Her world "the-moon" is not here, so she is running without World. Add her again from a character file that brings it, or give her another world to live in.',
-    },
+      message: without,
+    }),
+  );
+  expect(await wire.start('lyra')).toMatchObject({
+    character: {state: 'ready', diagnostic: without},
   });
   expect(await wire.world('lyra')).toEqual({
     status: 'refused',

@@ -495,3 +495,91 @@ test('page.world-journal: the journal says what happened by day, newest first: w
     'Mira: Went to The Studio',
   ]);
 });
+
+test('page.world-shared: with two living in one world, her page says whom she lives with; the person leaves a thing for one of them, which its row and its card say; and the journal narrows to the lines of one of them, or of the person', async ({
+  page,
+}) => {
+  const model = await startModelServer();
+  const quiet = {'config.json': configJson({project02: {heartbeat: 'off'}})};
+  const daemon = await startDaemon(
+    createHome({
+      'config.json': configJson({project02: model.settings}),
+      characters: {
+        juno: {
+          'project02.character.json': characterJson('juno', 'Juno', {
+            world: 'the-port',
+          }),
+        },
+      },
+      'character-data': {mira: quiet, juno: quiet},
+    }),
+  );
+  const wire = wireOf(daemon);
+  const say = await converse(wire, 'mira');
+  const sheet = page.getByRole('dialog', {name: 'Leave Something'});
+  const left = page.getByRole('button', {
+    name: 'A jar of honey Not seen yet For Juno',
+  });
+  const card = page.getByRole('dialog', {name: 'A jar of honey'});
+  const whose = page.getByRole('group', {name: 'Whose'});
+
+  await wire.world('juno');
+  model.answer(calling(['world_go', {place: 'studio'}]), reply('Off to work.'));
+  await say('Where are you off to?', 'where');
+
+  await page.goto(daemon.url);
+  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await expect(
+    page
+      .locator('.group')
+      .filter({has: page.getByRole('heading', {name: 'World', exact: true})})
+      .locator('.lives-with')
+      .getByText('Juno', {exact: true}),
+  ).toBeVisible();
+
+  await page.goto(worldOf(daemon, 'mira'));
+  await page.getByRole('button', {name: 'Leave Something'}).click();
+  await expect(sheet.getByRole('button', {name: 'Anyone'})).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await sheet.getByRole('textbox', {name: 'What it is'}).fill('A jar of honey');
+  await sheet
+    .getByRole('group', {name: 'For'})
+    .getByRole('button', {name: 'Juno'})
+    .click();
+  await sheet.getByRole('button', {name: /^Leave It in/u}).click();
+  await expect(sheet).toHaveCount(0);
+  await left.click();
+  await expect(card.locator('.world-fact')).toHaveText([
+    'WhereThe Studio',
+    /^Left byYou, \d/u,
+    'ForJuno',
+    'Seen by MiraNot yet',
+  ]);
+  await card.getByRole('button', {name: 'Close'}).click();
+
+  await tab(page, 'Journal').click();
+  await expect(whose.getByRole('button')).toHaveText([
+    'All',
+    'Juno',
+    'Mira',
+    'You',
+  ]);
+  await expect(linesUnder(page, 'Today')).toHaveText([
+    'You: Left A jar of honey',
+    'Mira: Went to The Studio',
+  ]);
+  await whose.getByRole('button', {name: 'Mira'}).click();
+  await expect(whose.getByRole('button', {name: 'Mira'})).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(linesUnder(page, 'Today')).toHaveText([
+    'Mira: Went to The Studio',
+  ]);
+  await whose.getByRole('button', {name: 'You'}).click();
+  await expect(linesUnder(page, 'Today')).toHaveText([
+    'You: Left A jar of honey',
+  ]);
+});

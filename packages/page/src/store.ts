@@ -33,6 +33,7 @@ import type {
   SubmitOutcome,
   TurnStatus,
   VisibleMessageRole,
+  WorldOutcome,
 } from '@project02/wire/contract';
 import type {HistoryPage} from '@project02/wire/client';
 import {
@@ -281,6 +282,8 @@ export type Settings = {
   readonly catalogs: ReadonlyMap<string, StoreOutcome>;
   /** Character id → her needs as last read, or as the person's change left them, by her page or her Needs page. */
   readonly needs: ReadonlyMap<string, NeedsOutcome>;
+  /** Character id → her world as last read, by her page. */
+  readonly worlds: ReadonlyMap<string, WorldOutcome>;
 };
 
 /**

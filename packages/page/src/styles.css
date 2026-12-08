@@ -1543,6 +1543,19 @@ button.bubble {
   color: var(--link);
 }
 
+/* Who else lives in her world, each face beside her name. */
+.lives-with {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lives-with > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* A value that is no setting but what something is, read as plainly as a row's name. */
 .value-label {
   color: var(--label);
@@ -2296,8 +2309,11 @@ a.button-pill {
   margin-top: 10px;
 }
 
-.chips-group .group-footer + .group-footer {
-  margin-top: 2px;
+/* Her world's places in the preview, their tiles side by side. */
+.preview-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .preview-end {
@@ -2724,7 +2740,9 @@ a.button-pill {
 /* An icon's tile at each size a window draws one, its corner a quarter of its size; one of 22, among words, is round. In dark, a hairline keeps a dark tile's shape. */
 .ui-tile-22,
 .ui-tile-24,
+.ui-tile-26,
 .ui-tile-28,
+.ui-tile-30,
 .ui-tile-40,
 .ui-tile-44,
 .ui-tile-56,
@@ -2744,10 +2762,22 @@ a.button-pill {
   border-radius: 6px;
 }
 
+.ui-tile-26 {
+  width: 26px;
+  height: 26px;
+  border-radius: 6.5px;
+}
+
 .ui-tile-28 {
   width: 28px;
   height: 28px;
   border-radius: 7px;
+}
+
+.ui-tile-30 {
+  width: 30px;
+  height: 30px;
+  border-radius: 7.5px;
 }
 
 .ui-tile-40 {
@@ -2774,7 +2804,7 @@ a.button-pill {
   border-radius: 17px;
 }
 
-/* A state said in a word: in the warning's tint and ink, quiet in the fill, or filled in the page's blue. */
+/* A state said in a word: in the warning's tint and ink, quiet in the fill, good in green, or filled in the page's blue. */
 .ui-badge {
   flex: none;
   display: inline-block;
@@ -2794,6 +2824,11 @@ a.button-pill {
 .ui-badge-quiet {
   background: var(--fill);
   color: var(--secondary);
+}
+
+.ui-badge-good {
+  background: var(--green-tile);
+  color: var(--green-ink);
 }
 
 .ui-badge-filled {
@@ -2999,7 +3034,8 @@ a.button-pill {
   color: #ffffff;
 }
 
-.ui-chip[aria-pressed='true'] > .tile {
+.ui-chip[aria-pressed='true'] > .tile,
+.ui-chip[aria-pressed='true'] > .face {
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
 }
 
@@ -3154,7 +3190,9 @@ a.button-pill {
   }
 
   .ui-tile-24,
+  .ui-tile-26,
   .ui-tile-28,
+  .ui-tile-30,
   .ui-tile-40,
   .ui-tile-44,
   .ui-tile-56,
@@ -4089,6 +4127,11 @@ body:has(> #root > :is(.phone-window, .world-window)) {
 
 .world-scroll > .ui-section {
   margin-top: 22px;
+}
+
+/* Whose lines the journal keeps, 16 under the top line. */
+.world-whose {
+  margin-top: 16px;
 }
 
 /* The tabs: a capsule as wide as its tabs, each 84 at least, in the panel's middle. */

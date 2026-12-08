@@ -92,7 +92,9 @@ export function Tile({
 const solidGlyphs = {
   22: {size: 13, weight: 2},
   24: {size: 15, weight: 1.9},
+  26: {size: 16, weight: 1.9},
   28: {size: 16, weight: 1.9},
+  30: {size: 18, weight: 1.8},
   40: {size: 22, weight: 1.7},
   44: {size: 24, weight: 1.7},
   56: {size: 30, weight: 1.7},
@@ -101,8 +103,9 @@ const solidGlyphs = {
 
 /**
  * An icon white on its tint, at a size a window of hers draws a tile: an
- * app's on her phone, a place's or a thing's in her world. An icon or a
- * tint the page does not know falls back to its plainest.
+ * app's on her phone, a place's or a thing's in her world, and her world's
+ * and its places' in the preview of her file. An icon or a tint the page
+ * does not know falls back to its plainest.
  */
 export function SolidTile({
   icon,

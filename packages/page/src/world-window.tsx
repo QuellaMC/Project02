@@ -28,8 +28,11 @@ import type {Clock, Drawn} from './thread-layout.ts';
 import {WindowBar} from './window-bar.tsx';
 import {
   drawnWords,
+  forChoices,
+  forWords,
   hereNow,
   isUnseen,
+  journalChoices,
   journalOf,
   mostTimes,
   nowOf,
@@ -45,6 +48,7 @@ import {
   type Sheet,
   type Shows,
   type ThingCard,
+  type Whose,
   type WorldState,
 } from './world.ts';
 import type {WorldSession} from './world-session.ts';
@@ -176,6 +180,7 @@ function Views({
         </div>
         <View
           shows={shows}
+          whose={state.whose}
           world={world}
           clock={clock}
           language={language}
@@ -279,7 +284,14 @@ type ViewProps = {
   readonly session: WorldSession;
 };
 
-function View({shows, ...props}: ViewProps & {readonly shows: Shows}) {
+function View({
+  shows,
+  whose,
+  ...props
+}: ViewProps & {
+  readonly shows: Shows;
+  readonly whose: Whose | undefined;
+}) {
   switch (shows.kind) {
     case 'now':
       return <NowView {...props} />;
@@ -288,7 +300,7 @@ function View({shows, ...props}: ViewProps & {readonly shows: Shows}) {
     case 'place':
       return <PlaceView {...props} placeId={shows.placeId} />;
     case 'journal':
-      return <JournalView {...props} />;
+      return <JournalView {...props} whose={whose} />;
   }
 }
 
@@ -344,9 +356,9 @@ function NowView({world, clock, language, session}: ViewProps) {
             {waiting.map(thing => (
               <ThingRow
                 key={thing.id}
+                world={world}
                 thing={thing}
                 language={language}
-                unseen
                 onOpen={() => {
                   session.openThing(thing.id);
                 }}
@@ -493,9 +505,9 @@ function PlaceThings({
         {place.things.map(thing => (
           <ThingRow
             key={thing.id}
+            world={world}
             thing={thing}
             language={language}
-            unseen={isUnseen(world, thing)}
             chevron
             onOpen={() => {
               session.openThing(thing.id);
@@ -507,18 +519,47 @@ function PlaceThings({
   );
 }
 
-/** The journal, by day, newest first. */
-function JournalView({world, clock, language}: ViewProps) {
-  return journalOf(world, clock, language).map(({day, lines}) => (
-    <section key={day} className="ui-section">
-      <h3 className="ui-head">{day}</h3>
-      <div className="ui-card world-lead-28">
-        {lines.map((line, at) => (
-          <LineRow key={at} line={line} />
-        ))}
-      </div>
-    </section>
-  ));
+/** The journal, by day, newest first; while more than one lives there, whose lines it keeps, a capsule each, over it. */
+function JournalView({
+  world,
+  clock,
+  language,
+  session,
+  whose,
+}: ViewProps & {readonly whose: Whose | undefined}) {
+  const choices = journalChoices(world, whose);
+
+  return (
+    <>
+      {choices.length === 0 ? null : (
+        <div className="ui-chips world-whose" role="group" aria-label="Whose">
+          {choices.map(choice => (
+            <button
+              key={choice.name}
+              type="button"
+              className="ui-chip"
+              aria-pressed={choice.on}
+              onClick={() => {
+                session.narrow(choice.value);
+              }}
+            >
+              <span className="ui-label">{choice.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {journalOf(world, clock, language, whose).map(({day, lines}) => (
+        <section key={day} className="ui-section">
+          <h3 className="ui-head">{day}</h3>
+          <div className="ui-card world-lead-28">
+            {lines.map((line, at) => (
+              <LineRow key={at} line={line} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
+  );
 }
 
 /** Each character there: her face, her name, what she is in the middle of, and since when. */
@@ -563,25 +604,30 @@ function Token({
   );
 }
 
-/** A thing as a row, opening its card: its tile, its name, and whether it is not seen yet. */
+/** A thing as a row, opening its card: its tile, its name, whether it is not seen yet, and whom it is for. */
 function ThingRow({
+  world,
   thing,
   language,
-  unseen,
   chevron = false,
   onOpen,
 }: {
+  readonly world: HerWorld;
   readonly thing: WorldThing;
   readonly language: string | undefined;
-  readonly unseen: boolean;
   readonly chevron?: boolean;
   readonly onOpen: () => void;
 }) {
+  const whom = forWords(world, thing);
+
   return (
     <button type="button" className="ui-row" onClick={onOpen}>
       <SolidTile icon={thing.icon} tint={thing.tint} size={28} />
       <Words className="world-name" drawn={drawnWords(thing.name, language)} />
-      {unseen ? <span className="ui-badge">Not seen yet</span> : null}
+      {isUnseen(world, thing) ? (
+        <span className="ui-badge">Not seen yet</span>
+      ) : null}
+      {whom === undefined ? null : <span className="ui-value">{whom}</span>}
       {chevron ? <Chevron /> : null}
     </button>
   );
@@ -727,9 +773,10 @@ function ThingSheet({
 /**
  * Leaving something: its name, in a large box; its kind, among the
  * world's, as tiles; how many times it is enough for, while its kind runs
- * out; where, among the places, as chips; a note; and the one button,
- * which leaves it there once it has a name, and says above it what the
- * daemon refused.
+ * out; where, among the places, as chips; while more than one lives
+ * there, whom it is for, as chips; a note; and the one button, which
+ * leaves it there once it has a name, and says above it what the daemon
+ * refused.
  */
 function LeaveSheet({
   world,
@@ -744,6 +791,7 @@ function LeaveSheet({
 }) {
   const {draft} = sheet;
   const place = world.places.find(held => held.id === draft.place);
+  const whoms = forChoices(world, draft);
 
   return (
     <form
@@ -832,6 +880,31 @@ function LeaveSheet({
           ))}
         </div>
       </section>
+      {whoms.length === 0 ? null : (
+        <section className="ui-section" role="group" aria-label="For">
+          <h3 className="ui-head">For</h3>
+          <div className="ui-chips world-wheres">
+            {whoms.map(whom => (
+              <button
+                key={whom.value ?? ''}
+                type="button"
+                className={
+                  whom.value === undefined ? 'ui-chip' : 'ui-chip ui-chip-led'
+                }
+                aria-pressed={whom.on}
+                onClick={() => {
+                  session.draft({for: whom.value});
+                }}
+              >
+                {whom.value === undefined ? null : (
+                  <Face id={whom.value} name={whom.name} size="crowd" />
+                )}
+                <span className="ui-label">{whom.name}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <textarea
         className="ui-area world-note-box"
         aria-label="A note with it"

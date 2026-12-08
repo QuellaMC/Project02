@@ -1053,7 +1053,7 @@ impl Her {
     fn publish(&self, change: Change) {
         let (state, diagnostic, message) = match change {
             Change::Starting => (CharacterState::Starting, None, None),
-            Change::Ready { warning } => (CharacterState::Ready, warning, None),
+            Change::Ready { warning } => (CharacterState::Ready, warning.clone(), warning),
             Change::NeedsModel(needed) => (
                 CharacterState::NeedsModel,
                 Some(needed.clone()),

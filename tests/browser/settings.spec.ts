@@ -11,6 +11,7 @@ import {
   createHome,
   level,
   needsStood,
+  worldJson,
   zipOf,
 } from '../conformance/harness/home.ts';
 import {startMem0Server} from '../conformance/harness/mem0-server.ts';
@@ -929,7 +930,7 @@ test("page.settings-needs: her page's last row in Mind & Body says her needs are
   await expect(like.getByRole('combobox')).toHaveCount(4);
 });
 
-test('page.settings-no-needs: a character whose package brings no world has no Needs row on her page', async ({
+test('page.settings-no-needs: a character whose package brings no world has no Needs row and no World on her page', async ({
   page,
 }) => {
   const {daemon} = await miraHome(
@@ -951,9 +952,66 @@ test('page.settings-no-needs: a character whose package brings no world has no N
   // Mira's needs, read once Nova's were answered, land after hers.
   await entry(page, 'Mira').click();
   await expect(row).toBeVisible();
+  await expect(group(page, 'World')).toBeVisible();
   await entry(page, 'Nova').click();
   await expect(page.getByRole('switch', {name: 'Nova is on'})).toBeVisible();
   await expect(row).toHaveCount(0);
+  await expect(group(page, 'World')).toHaveCount(0);
+});
+
+test("page.settings-lives-in: her page's World says where she lives, in a menu of the worlds here, and where she is right now; one whose world is not here is said to run without one, with nothing right now, and given another world to live in from the menu, it is in her settings and she lives there", async ({
+  page,
+}) => {
+  const {home, daemon} = await miraHome(
+    {},
+    {
+      characters: {
+        lyra: {
+          'project02.character.json': characterJson('lyra', 'Lyra', {
+            world: 'the-moon',
+          }),
+        },
+      },
+      worlds: {
+        'the-yard': {
+          'project02.world.json': worldJson({
+            id: 'the-yard',
+            name: 'The Yard',
+            places: [
+              {id: 'garden', name: 'The Garden', icon: 'leaf', tint: 'green'},
+            ],
+          }),
+        },
+      },
+    },
+  );
+  const world = group(page, 'World');
+  const livesIn = world.getByRole('combobox', {name: 'Lives In'});
+  const now = world
+    .locator('.line')
+    .filter({hasText: 'Right Now'})
+    .locator('.value');
+  const without = page.getByText(
+    'Her world "the-moon" is not here, so she is running without World. Add her again from a character file that brings it, or give her another world to live in.',
+  );
+
+  await page.goto(daemon.url);
+  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await expect(livesIn.locator('option')).toHaveText(['The Port', 'The Yard']);
+  await expect(livesIn.locator('option:checked')).toHaveText('The Port');
+  await expect(now).toHaveText(/^The Flat, since \d/u);
+
+  await entry(page, 'Lyra').click();
+  await expect(without).toBeVisible();
+  await expect(livesIn.locator('option:checked')).toHaveText('the-moon');
+  await expect(now).toHaveCount(0);
+
+  await livesIn.selectOption({label: 'The Yard'});
+  await expect
+    .poll(() => characterConfig(home, 'lyra'))
+    .toMatchObject({project02: {livesIn: 'the-yard'}});
+  await expect(now).toHaveText(/^The Garden, since \d/u);
+  await expect(without).toHaveCount(0);
 });
 
 test('page.settings-memory: Kept At shows only the boxes of the place chosen; switched on for her before it is set up, her row says Set Up and she still answers; set up, it is her switch again', async ({
@@ -1304,7 +1362,7 @@ test('page.settings-advanced: the Advanced switch shows what most people never n
   await expect(page.getByText('No character uses it right now.')).toBeVisible();
 });
 
-test('page.add-character: a character file, her folder zipped, shows who she is and what she comes with; Add brings her into the sidebar and she answers in the chat; removed, she leaves the window, and added again her chat is still hers', async ({
+test('page.add-character: a character file, her folder zipped with her world beside her, shows who she is, what she comes with, and where she lives, her world coming with her; Add brings her into the sidebar and she answers in the chat; removed, she leaves the window, and added again her chat is still hers and her world already here', async ({
   page,
 }) => {
   const {model, home, daemon} = await miraHome({});
@@ -1317,12 +1375,29 @@ test('page.add-character: a character file, her folder zipped, shows who she is 
           about: 'A quiet one, who notices things.',
         },
         plugins: {recommended: ['reply-style', 'teleport']},
+        world: 'the-sea',
       }),
       description: {'01-the-sea.md': 'You were born by the sea.\n'},
+      world: {
+        'project02.world.json': worldJson({
+          id: 'the-sea',
+          name: 'The Sea',
+          places: [
+            {
+              id: 'lighthouse',
+              name: 'The Lighthouse',
+              icon: 'bulb',
+              tint: 'blue',
+            },
+            {id: 'beach', name: 'The Beach', icon: 'waves', tint: 'cyan'},
+          ],
+        }),
+      },
     },
   });
   const add = entry(page, 'Add Character');
   const roster = page.getByRole('complementary', {name: 'Characters'});
+  const livesIn = group(page, 'She Lives In');
 
   await page.goto(daemon.url);
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
@@ -1337,9 +1412,16 @@ test('page.add-character: a character file, her folder zipped, shows who she is 
     'Look Back',
     'Reply Style',
   ]);
+  await expect(page.locator('.group-footer')).toHaveText([
+    'This app does not have: teleport.',
+    'She thinks with your AI model. You can change what she comes with on her page.',
+  ]);
+  await expect(livesIn.getByText('The Sea', {exact: true})).toBeVisible();
+  await expect(livesIn.locator('.ui-badge')).toHaveText('Comes with Her');
   await expect(
-    page.getByText('This app does not have: teleport.'),
+    livesIn.getByRole('img', {name: 'The Lighthouse, The Beach'}),
   ).toBeVisible();
+  await expect(livesIn.locator('.value')).toHaveText('2 Places');
   expect(addedTo(home)).toEqual([]);
 
   await page.getByRole('button', {name: 'Add Nova'}).click();
@@ -1373,6 +1455,7 @@ test('page.add-character: a character file, her folder zipped, shows who she is 
   await expect(
     page.getByText('Her chats and memories from before are still here.'),
   ).toBeVisible();
+  await expect(livesIn.locator('.ui-badge')).toHaveText('Already Here');
   await page.getByRole('button', {name: 'Add Nova'}).click();
   await expect(page.getByRole('switch', {name: 'Nova is on'})).toBeVisible();
 

@@ -19,6 +19,7 @@ import {
   leaveAnswered,
   leaveOpened,
   looked,
+  narrowed,
   readsAgain,
   removeAnswered,
   removeAsked,
@@ -33,6 +34,7 @@ import {
   worldRefused,
   type Draft,
   type Shows,
+  type Whose,
   type WorldState,
 } from './world.ts';
 
@@ -41,6 +43,8 @@ export type WorldSession = FrameVerbs & {
   readonly subscribe: (listener: () => void) => () => void;
   /** Goes to a tab of the window, or a place. */
   readonly look: (shows: Shows) => void;
+  /** Narrows the journal to one hand's lines, or with none widens it to everyone's. */
+  readonly narrow: (whose: Whose | undefined) => void;
   /** Opens a thing's card. */
   readonly openThing: (thingId: string) => void;
   /** Opens the sheet for leaving her something. */
@@ -72,6 +76,9 @@ export function createWorldSession(
     subscribe,
     look(shows: Shows) {
       apply(current => looked(current, shows));
+    },
+    narrow(whose: Whose | undefined) {
+      apply(current => narrowed(current, whose));
     },
     openThing(thingId: string) {
       apply(current => thingOpened(current, thingId));
