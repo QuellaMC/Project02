@@ -179,6 +179,11 @@ export function characterJson(
   });
 }
 
+/** A world package's descriptor for this world: its id, its name and its places. */
+export function worldJson(world: object): string {
+  return JSON.stringify({format: 'project02.world.v1', ...world});
+}
+
 /** A need as her world keeps it at its ordinary pace, at `strength`. */
 export function level(strength: number): {
   readonly strength: number;

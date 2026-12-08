@@ -5,6 +5,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  worldJson,
 } from '../conformance/harness/home.ts';
 import {
   calling,
@@ -36,7 +37,7 @@ function portHome(model: ModelServer): string {
   });
 }
 
-/** The world Kana's package brings, in her language: her room, with a bed in it, and a café. */
+/** The world Kana lives in, in her language: her room, with a bed in it, and a café. */
 const minato = {
   id: 'minato',
   name: '港町',
@@ -57,7 +58,7 @@ const inEnglish = completion(
   JSON.stringify(['The Harbour Town', 'Her Room', 'Bed', 'The Café']),
 );
 
-/** A home where Kana, whose package says she speaks Japanese and brings Minato, answers through `model`, her heartbeat off. */
+/** A home where Kana, whose package says she speaks Japanese, lives in Minato and answers through `model`, her heartbeat off. */
 function minatoHome(model: ModelServer): string {
   return createHome({
     'config.json': configJson({project02: model.settings}),
@@ -65,10 +66,11 @@ function minatoHome(model: ModelServer): string {
       kana: {
         'project02.character.json': characterJson('kana', 'Kana', {
           identity: {id: 'kana', displayName: 'Kana', language: 'ja'},
-          world: minato,
+          world: 'minato',
         }),
       },
     },
+    worlds: {minato: {'project02.world.json': worldJson(minato)}},
     'character-data': {
       kana: {'config.json': configJson({project02: {heartbeat: 'off'}})},
     },

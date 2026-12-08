@@ -202,7 +202,11 @@ hasData: boolean,
  * Her portrait, when her file holds one that is a PNG, a JPEG or a
  * WebP.
  */
-portrait?: Portrait, } | { "status": "refused", reason: CharacterPreviewRefusal, message: string, };
+portrait?: Portrait, 
+/**
+ * The world she would live in, when her file names one.
+ */
+world?: WorldPreview, } | { "status": "refused", reason: CharacterPreviewRefusal, message: string, };
 
 export type CharacterPreviewRefusal = "invalid";
 
@@ -857,6 +861,12 @@ export type PhoneRefusal = "unknown_character" | "no_phone";
 export type PhoneRing = { appName: string, title: string, body?: string, at: Timestamp, };
 
 /**
+ * A place of the world a preview shows: its name, and the icon and the
+ * tint it is drawn with.
+ */
+export type PlacePreview = { name: string, icon: string, tint: string, };
+
+/**
  * Where a plugin's row belongs on a settings page.
  */
 export type Placement = "mind_body" | "permission";
@@ -1394,7 +1404,20 @@ export type WorldOutcome = { "status": "ok" } & WorldView | { "status": "refused
  */
 export type WorldPlace = { id: Identifier, name: WorldWords, icon: string, tint: string, things: ReadonlyArray<WorldThing>, };
 
+/**
+ * The world the character a file holds would live in, as far as her file
+ * or the home knows it: its id, its name, which is its id when nothing
+ * knows it, its places in order, none when nothing knows them, and how it
+ * stands.
+ */
+export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, standing: WorldStanding, };
+
 export type WorldRefusal = "unknown_character" | "no_world";
+
+/**
+ * How the world the character a file holds would live in stands.
+ */
+export type WorldStanding = { "status": "comes_with_her" } | { "status": "already_here" } | { "status": "not_here", message: string, };
 
 /**
  * A thing in a place: the id the world gave it, its name, icon and tint,

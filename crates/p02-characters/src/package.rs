@@ -1,7 +1,8 @@
 //! A character's package, judged from its files whatever holds them: the
 //! descriptor that says who she is, her description's files, each one
 //! section of it, and her portrait; and which files of her folder are her
-//! package's, the one rule its reader and its writer go by.
+//! package's, the one rule its reader and its writer go by. A world
+//! package's descriptor is read as hers is.
 
 use std::io;
 use std::path::Path;
@@ -9,7 +10,7 @@ use std::path::Path;
 use p02_shared::PathEntry;
 
 use crate::descriptor::{CharacterDefinition, MAX_DESCRIPTOR_BYTES};
-use crate::discovery::PackageProblem;
+use crate::discovery::{PackageKind, PackageProblem};
 
 /// The file that says who she is, the one every package has.
 pub const PACKAGE_DESCRIPTOR: &str = "project02.character.json";
@@ -45,8 +46,8 @@ pub fn is_package_file(name: &str) -> bool {
             .is_some_and(|file| !file.is_empty() && !file.contains('/') && !file.starts_with('.'))
 }
 
-/// What holds a package's files, each named by its path in her folder with
-/// `/` between a folder and what it holds.
+/// What holds a package's files, each named by its path in the package's
+/// folder with `/` between a folder and what it holds.
 pub(crate) trait PackageFiles {
     /// What is at `name`; a link there is not followed.
     fn entry(&self, name: &str) -> PathEntry;
@@ -64,16 +65,13 @@ pub(crate) trait PackageFiles {
 /// portrait is the first of its names her folder holds as a file, and no
 /// byte of it is read.
 pub(crate) fn judge(files: &impl PackageFiles) -> Result<CharacterDefinition, PackageProblem> {
-    let descriptor = match files.entry(PACKAGE_DESCRIPTOR) {
-        PathEntry::File => files
-            .read(PACKAGE_DESCRIPTOR, MAX_DESCRIPTOR_BYTES + 1)
-            .map_err(PackageProblem::UnreadableDescriptor)?,
-        PathEntry::Unreadable(error) => return Err(PackageProblem::UnreadableDescriptor(error)),
-        PathEntry::Absent | PathEntry::Directory | PathEntry::Link | PathEntry::Other => {
-            return Err(PackageProblem::DescriptorNotAFile);
-        }
-    };
-    let definition = CharacterDefinition::read_descriptor(&descriptor)?;
+    let bytes = descriptor(
+        files,
+        PACKAGE_DESCRIPTOR,
+        MAX_DESCRIPTOR_BYTES,
+        PackageKind::Character,
+    )?;
+    let definition = CharacterDefinition::read_descriptor(&bytes)?;
     let definition = definition.with_description(description(files)?)?;
 
     Ok(CharacterDefinition {
@@ -82,6 +80,26 @@ pub(crate) fn judge(files: &impl PackageFiles) -> Result<CharacterDefinition, Pa
             .find(|name| matches!(files.entry(name), PathEntry::File)),
         ..definition
     })
+}
+
+/// The bytes of the descriptor at `name` among `files`, a package of
+/// `kind`: a file and never a link, read only far enough to tell it weighs
+/// more than `limit`.
+pub(crate) fn descriptor(
+    files: &impl PackageFiles,
+    name: &str,
+    limit: usize,
+    kind: PackageKind,
+) -> Result<Vec<u8>, PackageProblem> {
+    match files.entry(name) {
+        PathEntry::File => files
+            .read(name, limit + 1)
+            .map_err(|error| PackageProblem::UnreadableDescriptor(kind, error)),
+        PathEntry::Unreadable(error) => Err(PackageProblem::UnreadableDescriptor(kind, error)),
+        PathEntry::Absent | PathEntry::Directory | PathEntry::Link | PathEntry::Other => {
+            Err(PackageProblem::DescriptorNotAFile(kind))
+        }
+    }
 }
 
 /// The sections her description's files hold, in the order of their names

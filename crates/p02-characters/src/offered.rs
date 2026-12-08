@@ -1,31 +1,48 @@
 //! A package a person offers from a file: her folder zipped, which is the
 //! third holder of a package's files, or her descriptor alone. It is judged
 //! in memory as a folder of the home is, and kept as it was judged, to be
-//! written to her folder.
+//! written to her folder; a zip may bring the world she lives in beside
+//! it, judged as a world's package is, to be written among the home's.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Cursor, Read as _};
 
-use p02_shared::PathEntry;
+use p02_shared::{Identifier, PathEntry};
+use p02_world::WorldDefinition;
 use zip::ZipArchive;
 use zip::result::{ZipError, ZipResult};
 
 use crate::descriptor::CharacterDefinition;
-use crate::discovery::PackageProblem;
+use crate::discovery::{PackageKind, PackageProblem};
 use crate::package::{MAX_PORTRAIT_BYTES, PACKAGE_DESCRIPTOR, PackageFiles, Picture, judge};
+use crate::world::{WORLD_DESCRIPTOR, judge_world};
 
 /// How a zip begins: the signature of its first entry.
 const ZIP_SIGNATURE: &[u8] = b"PK\x03\x04";
 
+/// The folder beside her descriptor that holds the world she comes with.
+const WORLD_FOLDER: &str = "world";
+
 /// A package a person's file holds, judged as a folder of the home is, with
 /// each of its files as it was judged: what adding her writes to her
-/// folder.
+/// folder; and the world it brings, when it brings one.
 #[derive(Debug)]
 pub struct OfferedPackage {
     pub character: CharacterDefinition,
+    /// The world she lives in, when her file brings it: never one of her
+    /// package's files.
+    pub world: Option<OfferedWorld>,
     /// Her package's files, each by its path in her folder.
     files: BTreeMap<String, Vec<u8>>,
+}
+
+/// A world a character file brings: what its package says, and its
+/// descriptor as it was judged, which is what adding her writes.
+#[derive(Debug)]
+pub struct OfferedWorld {
+    pub definition: WorldDefinition,
+    bytes: Vec<u8>,
 }
 
 impl OfferedPackage {
@@ -33,8 +50,8 @@ impl OfferedPackage {
     /// her folder zipped: her package is at the archive's root when her
     /// descriptor is there, or else in the one folder at its root that
     /// holds one. Any other file is her descriptor alone. Of a zip only her
-    /// package's files are read, each within its own bound, and nothing is
-    /// written anywhere.
+    /// package's files and her world's descriptor are read, each within its
+    /// own bound, and nothing is written anywhere.
     ///
     /// # Errors
     ///
@@ -48,7 +65,7 @@ impl OfferedPackage {
     }
 
     /// The package `files` hold, judged, with the files read to judge it and
-    /// her portrait, read within its bound.
+    /// her portrait, read within its bound; and the world they bring.
     fn judged(files: &impl PackageFiles) -> Result<Self, OfferedPackageError> {
         let kept = Kept {
             holder: files,
@@ -66,8 +83,11 @@ impl OfferedPackage {
             }
         }
 
+        let world = brought(files, character.world.as_ref())?;
+
         Ok(Self {
             character,
+            world,
             files: kept.files.into_inner(),
         })
     }
@@ -88,6 +108,38 @@ impl OfferedPackage {
     }
 }
 
+impl OfferedWorld {
+    /// Its descriptor, as it was judged.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+/// The world `files` bring beside her descriptor, in `world/`, judged as a
+/// world's package is: none when they bring none, and refused when it is
+/// not `hers`, the world her descriptor names.
+fn brought(
+    files: &impl PackageFiles,
+    hers: Option<&Identifier>,
+) -> Result<Option<OfferedWorld>, OfferedPackageError> {
+    let name = format!("{WORLD_FOLDER}/{WORLD_DESCRIPTOR}");
+
+    if matches!(files.entry(&name), PathEntry::Absent) {
+        return Ok(None);
+    }
+
+    let (definition, bytes) = judge_world(files, &name)?;
+
+    if hers != Some(definition.id()) {
+        return Err(OfferedPackageError::OtherWorld {
+            brought: definition.id().clone(),
+        });
+    }
+
+    Ok(Some(OfferedWorld { definition, bytes }))
+}
+
 /// Why a person's file holds no package that can be added: the first fault
 /// found in it.
 #[derive(Debug, thiserror::Error)]
@@ -100,6 +152,8 @@ pub enum OfferedPackageError {
     UnreadablePortrait(&'static str, #[source] io::Error),
     #[error("character file's {0} exceeds the size limit of 2 MiB")]
     PortraitTooLarge(&'static str),
+    #[error("character file brings world \"{brought}\", which is not the world she lives in")]
+    OtherWorld { brought: Identifier },
 }
 
 impl OfferedPackageError {
@@ -111,7 +165,12 @@ impl OfferedPackageError {
             Self::Zip(_) => "This file is a zip the app cannot open.".to_owned(),
             Self::Package(PackageProblem::Descriptor(error)) => error.plainly().to_owned(),
             Self::Package(PackageProblem::Description(error)) => error.plainly(),
-            Self::Package(PackageProblem::UnreadableDescriptor(_)) => {
+            Self::Package(PackageProblem::World(error)) => error.plainly().to_owned(),
+            Self::Package(
+                PackageProblem::UnreadableDescriptor(PackageKind::World, _)
+                | PackageProblem::DescriptorNotAFile(PackageKind::World),
+            ) => format!("This file's {WORLD_FOLDER}/{WORLD_DESCRIPTOR} cannot be read."),
+            Self::Package(PackageProblem::UnreadableDescriptor(..)) => {
                 format!("This file's {PACKAGE_DESCRIPTOR} cannot be read.")
             }
             // A zip without her descriptor at its root or in its one folder.
@@ -119,6 +178,9 @@ impl OfferedPackageError {
             Self::UnreadablePortrait(file, _) => format!("This file's {file} cannot be read."),
             Self::PortraitTooLarge(file) => {
                 format!("This file's {file} is too large to be the character's portrait.")
+            }
+            Self::OtherWorld { .. } => {
+                "The world this file brings is not the one the character lives in.".to_owned()
             }
         }
     }
@@ -419,7 +481,7 @@ mod tests {
     #[test]
     fn what_is_beside_her_packages_files_in_a_zip_is_passed_over() {
         let descriptor = descriptor();
-        let files: [(&str, &[u8]); 9] = [
+        let files: [(&str, &[u8]); 8] = [
             ("nova/project02.character.json", &descriptor),
             (
                 "nova/description/01-the-sea.md",
@@ -429,7 +491,6 @@ mod tests {
             ("nova/.DS_Store", b"\0\x01"),
             ("nova/notes.txt", b"Mine."),
             ("nova/portrait.gif", b"GIF89a"),
-            ("nova/world/project02.world.json", b"{not json"),
             (
                 "__MACOSX/nova/._project02.character.json",
                 b"\0\x05\x16\x07",
@@ -447,6 +508,21 @@ mod tests {
             ["You are Nova.", "You were born by the sea."]
         );
         assert_eq!(offered.portrait(), None);
+    }
+
+    #[test]
+    fn a_world_beside_her_descriptor_that_does_not_read_refuses_the_file() {
+        let descriptor = descriptor();
+        let refusal = OfferedPackage::read(&zipped([
+            ("nova/project02.character.json", descriptor.as_slice()),
+            ("nova/world/project02.world.json", b"{not json".as_slice()),
+        ]))
+        .unwrap_err();
+
+        assert_eq!(
+            refusal.plainly(),
+            "This file gives the character's world in a way the app cannot read."
+        );
     }
 
     #[test]

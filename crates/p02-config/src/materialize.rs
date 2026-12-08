@@ -121,7 +121,7 @@ pub(crate) fn merged_overlay(
 
 /// What her package contributes to her settings, as an overlay holding
 /// only that: each plugin of this build it switches on, the world's among
-/// them when it brings a world, the values it gives, the language she
+/// them when it names a world, the values it gives, the language she
 /// speaks and her translation notes, each made as a change on her own
 /// screen would make it. A plugin this build lacks configures nothing. A
 /// value her screen could not set is skipped, as is a credential, a server

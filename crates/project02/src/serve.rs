@@ -199,9 +199,9 @@ async fn serve(
     }
 }
 
-/// What the roster cannot carry: a character package discovery could not
-/// publish, which has no runtime to report itself and would otherwise go
-/// unsaid.
+/// What the roster cannot carry: a package discovery could not publish, a
+/// character's or a world's, which has no runtime to report itself and
+/// would otherwise go unsaid.
 fn report_startup_problems(health: &Health, console: &mut Console) {
     for package in &health.packages.diagnostics {
         console.warn(&package_problem(package));

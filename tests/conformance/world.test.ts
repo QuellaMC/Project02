@@ -11,6 +11,7 @@ import {
   createHome,
   level,
   needsStood,
+  worldJson,
 } from './harness/home.ts';
 import {
   calling,
@@ -84,7 +85,7 @@ function miraHome(model: ModelServer): string {
   });
 }
 
-/** The world Juno's package brings: a kitchen with a kettle in it, and a garden. */
+/** The world Juno lives in, whose package is in the home: a kitchen with a kettle in it, and a garden. */
 const yard = {
   id: 'the-yard',
   name: 'The Yard',
@@ -108,18 +109,24 @@ async function stop(daemon: Daemon): Promise<void> {
   await daemon.exit();
 }
 
-/** A home where its characters answer through `model`, Juno among them, whose package brings the yard, and Zeta, whose package brings no world. */
+/** The yard's package, as a home's `worlds` folder holds it. */
+const yardPackage = {
+  'the-yard': {'project02.world.json': worldJson(yard)},
+};
+
+/** A home where its characters answer through `model`, Juno among them, who lives in the yard, and Zeta, whose package names no world. */
 function yardHome(model: ModelServer): string {
   return createHome({
     'config.json': configJson({project02: model.settings}),
     characters: {
       juno: {
         'project02.character.json': characterJson('juno', 'Juno', {
-          world: yard,
+          world: 'the-yard',
         }),
       },
       zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},
     },
+    worlds: yardPackage,
   });
 }
 
@@ -180,6 +187,47 @@ it('world.told: in a fresh home, Mira is told from her first turn where she is i
   expect(
     existsSync(join(home, 'character-data', 'mira', 'plugin-data', 'world')),
   ).toBe(false);
+});
+
+it('world.from-her-file: a character whose file held her world inside it, as files did before a world had a package of its own, lives on in the world the home keeps for her, where she was', async () => {
+  const wire = wireOf(
+    await startDaemon(
+      createHome({
+        characters: {
+          juno: {
+            'project02.character.json': characterJson('juno', 'Juno', {
+              world: yard,
+            }),
+          },
+        },
+        'world-data': {
+          'the-yard': {
+            'world.json': JSON.stringify({
+              name: 'The Yard',
+              places: [
+                {
+                  id: 'kitchen',
+                  name: 'The Kitchen',
+                  icon: 'grid',
+                  tint: 'gray',
+                },
+                {id: 'garden', name: 'The Garden', icon: 'leaf', tint: 'mint'},
+              ],
+              characters: {
+                juno: {place: 'garden', since: new Date().toISOString()},
+              },
+            }),
+          },
+        },
+      }),
+    ),
+  );
+
+  expect(await wire.world('juno')).toMatchObject({
+    status: 'ok',
+    name: {text: 'The Yard'},
+    characters: [{id: 'juno', place: 'garden'}],
+  });
 });
 
 it("world.go: she goes to a place of her world's by its name in any case, and to somewhere new, which her world then holds; each answer says where she is and what is there, and her next turn's note says she is there", async () => {
@@ -424,14 +472,14 @@ it("world.sleep: she goes to sleep where she is: her next turn's note says she i
   ]);
 });
 
-/** A home where Juno answers through `model`, her package bringing the yard and saying she has needs: the four, and a sweet tooth of her own. */
+/** A home where Juno answers through `model`, living in the yard, her package saying she has needs: the four, and a sweet tooth of her own. */
 function sweetHome(model: ModelServer): string {
   return createHome({
     'config.json': configJson({project02: model.settings}),
     characters: {
       juno: {
         'project02.character.json': characterJson('juno', 'Juno', {
-          world: yard,
+          world: 'the-yard',
           needs: {
             own: [
               {
@@ -451,6 +499,7 @@ function sweetHome(model: ModelServer): string {
         }),
       },
     },
+    worlds: yardPackage,
   });
 }
 
@@ -1036,11 +1085,12 @@ it('world.refused: what is not done in a world is refused in a sentence: a chara
         characters: {
           juno: {
             'project02.character.json': characterJson('juno', 'Juno', {
-              world: yard,
+              world: 'the-yard',
             }),
           },
           zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},
         },
+        worlds: yardPackage,
       }),
     ),
   );
@@ -1079,7 +1129,7 @@ it('world.refused: what is not done in a world is refused in a sentence: a chara
   });
 });
 
-/** The world Kana's package brings, in her language: a room with a bed and tofu in it, and a café. */
+/** The world Kana lives in, in her language: a room with a bed and tofu in it, and a café. */
 const minato = {
   id: 'minato',
   name: '港町',
@@ -1114,7 +1164,7 @@ const refused: Answer = {
   body: {error: {message: 'No translations today.'}},
 };
 
-/** A home where Kana, whose package says she speaks Japanese, brings Minato and notes how one word of hers is put, answers through `model`, the person going by Sam and choosing no language of theirs; with the packages of `others`, by character id. */
+/** A home where Kana, whose package says she speaks Japanese, lives in Minato and notes how one word of hers is put, answers through `model`, the person going by Sam and choosing no language of theirs; with the packages of `others`, by character id, and the yard's for them to live in. */
 function kanaHome(
   model: ModelServer,
   others: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
@@ -1128,10 +1178,14 @@ function kanaHome(
         'project02.character.json': characterJson('kana', 'Kana', {
           identity: {id: 'kana', displayName: 'Kana', language: 'ja'},
           translation: {words: [{hers: '喫茶店', shown: 'Café'}]},
-          world: minato,
+          world: 'minato',
         }),
       },
       ...others,
+    },
+    worlds: {
+      minato: {'project02.world.json': worldJson(minato)},
+      ...yardPackage,
     },
   });
 }
@@ -1210,7 +1264,7 @@ it("world.doing-seen: what she says she is doing, and that she sleeps, reach her
       kanaHome(model, {
         juno: {
           'project02.character.json': characterJson('juno', 'Juno', {
-            world: yard,
+            world: 'the-yard',
           }),
         },
       }),

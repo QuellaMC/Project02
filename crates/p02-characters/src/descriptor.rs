@@ -3,9 +3,7 @@ use std::fmt;
 
 use p02_core::{CharacterProfile, LanguageTag, SleepTimes, SpeakerName, time_of_day};
 use p02_shared::Identifier;
-use p02_world::{
-    NeedsDefinition, NeedsDefinitionError, WORLD_PLUGIN, WorldDefinition, WorldDefinitionError,
-};
+use p02_world::{NeedsDefinition, NeedsDefinitionError, WORLD_PLUGIN, lowercase_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -17,8 +15,8 @@ pub(crate) const MAX_DESCRIPTOR_BYTES: usize = 64 * 1024;
 /// A character as her package defines her: who she is, one line about her
 /// when it gives one, the language she speaks when it names one, the
 /// persona the model is given, the version of that content, the plugins
-/// she expects, her translation notes, the world she comes from when it
-/// brings one, her needs when it says she has any, when she sleeps when it
+/// she expects, her translation notes, the world she lives in when it
+/// names one, her needs when it says she has any, when she sleeps when it
 /// says, and the file of her portrait when it holds one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterDefinition {
@@ -34,10 +32,10 @@ pub struct CharacterDefinition {
     pub version: CharacterVersion,
     pub plugins: PluginExpectations,
     pub translation: TranslationNotes,
-    /// The world she comes from: the home makes its living world from it
-    /// the first time it is read, and keeps it from then on.
-    pub world: Option<WorldDefinition>,
-    /// What her package says of her needs: only a package that brings a
+    /// The id of the world she lives in: a world package of that id is what
+    /// the home makes its living world from, the first time it is read.
+    pub world: Option<Identifier>,
+    /// What her package says of her needs: only a package that names a
     /// world says she has any.
     pub needs: Option<NeedsDefinition>,
     /// When she winds down and when she gets up: her phone's Clock takes
@@ -191,8 +189,8 @@ pub enum ParseDescriptorError {
     InvalidConfigKey(String),
     #[error("character package plugins.config[\"{0}\"] must be an object")]
     ConfigEntryNotAnObject(Identifier),
-    #[error("character package {0}")]
-    World(WorldDefinitionError),
+    #[error("character package world must be the id of a world, an identifier in lowercase")]
+    InvalidWorld,
     #[error("character package needs must come with a world")]
     NeedsWithoutWorld,
     #[error("character package {0}")]
@@ -247,7 +245,9 @@ impl ParseDescriptorError {
             | Self::ConfigEntryNotAnObject(_) => {
                 "This file lists the character's features in a way the app cannot read."
             }
-            Self::World(refusal) => refusal.plainly(),
+            Self::InvalidWorld => {
+                "This file gives the character's world in a way the app cannot read."
+            }
             Self::NeedsWithoutWorld => {
                 "This file says the character has needs, but gives her no world to have them in."
             }
@@ -315,7 +315,7 @@ impl CharacterDefinition {
 
     /// The plugins her package switches on, each once: those it requires,
     /// then those it recommends, which do alike, and the world's exactly
-    /// when it brings a world, since she lives in it through that plugin.
+    /// when it names a world, since she lives in it through that plugin.
     #[must_use]
     #[expect(
         clippy::missing_panics_doc,
@@ -497,20 +497,25 @@ fn translation(descriptor: &Map<String, Value>) -> Result<TranslationNotes, Pars
     })
 }
 
-/// The world she comes from, when her package brings one, read by the
-/// world's own rules.
-fn world(descriptor: &Map<String, Value>) -> Result<Option<WorldDefinition>, ParseDescriptorError> {
+/// The id of the world she lives in, when her package names one: the id
+/// itself, or the `id` of the world a package once held whole in her
+/// descriptor, which is all of it read now.
+fn world(descriptor: &Map<String, Value>) -> Result<Option<Identifier>, ParseDescriptorError> {
     descriptor
         .get("world")
-        .map(|world| WorldDefinition::from_value(world).map_err(ParseDescriptorError::World))
+        .map(|world| {
+            lowercase_id(Some(world))
+                .or_else(|| lowercase_id(world.get("id")))
+                .ok_or(ParseDescriptorError::InvalidWorld)
+        })
         .transpose()
 }
 
 /// Her needs, when her package says she has any, read by their own rules:
-/// a package that brings no `world` says nothing of them.
+/// a package that names no `world` says nothing of them.
 fn needs(
     descriptor: &Map<String, Value>,
-    world: Option<&WorldDefinition>,
+    world: Option<&Identifier>,
 ) -> Result<Option<NeedsDefinition>, ParseDescriptorError> {
     let Some(needs) = descriptor.get("needs") else {
         return Ok(None);
@@ -526,7 +531,7 @@ fn needs(
 }
 
 /// When she sleeps, when her package says: both times, each as a package
-/// writes a time of day, whether or not it brings a world.
+/// writes a time of day, whether or not it names a world.
 fn sleep(descriptor: &Map<String, Value>) -> Result<Option<SleepTimes>, ParseDescriptorError> {
     if descriptor.get("sleep").is_none() {
         return Ok(None);
@@ -628,10 +633,7 @@ mod tests {
                 "/translation",
                 json!({"words": [{"hers": "ダーリン"}], "tone": 42, "voice": "low"}),
             ),
-            (
-                "/world",
-                json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]}),
-            ),
+            ("/world", json!("the-port")),
             ("/needs", json!({"ratios": {"hunger": 1.5}})),
         ]);
         let definition = CharacterDefinition::read_descriptor(&bytes).unwrap();
@@ -660,7 +662,7 @@ mod tests {
             ["character-state", "mem0", "reply-style", "world"]
         );
         assert_eq!(
-            definition.world.as_ref().map(|world| world.id().as_str()),
+            definition.world.as_ref().map(Identifier::as_str),
             Some("the-port")
         );
         assert_eq!(
@@ -786,8 +788,8 @@ mod tests {
                 "translation must be an object",
             ),
             (
-                with(&[("/world", json!({"id": "the-port", "places": []}))]),
-                "character package world.name must be one line",
+                with(&[("/world", json!("The-Port"))]),
+                "character package world must be the id of a world",
             ),
         ];
 
@@ -824,7 +826,7 @@ mod tests {
         let needs = |pointer: &str, replacement: Value| {
             let mut value = descriptor();
 
-            value["world"] = json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]});
+            value["world"] = json!("the-port");
             value["needs"] = json!({"ratios": {"hunger": 1.5}, "own": [sweet_tooth]});
             *value.pointer_mut(pointer).unwrap() = replacement;
             value.to_string().into_bytes()
@@ -924,7 +926,7 @@ mod tests {
         let sleep = |given: Value| with(&[("/sleep", given)]);
         let mut in_a_world = descriptor();
 
-        in_a_world["world"] = json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]});
+        in_a_world["world"] = json!("the-port");
         in_a_world["sleep"] = json!({"windDown": "00:05", "wakeUp": "09:45"});
 
         assert_eq!(

@@ -1,7 +1,9 @@
 //! A character's package in the home, `characters/<id>/`, as a person adds,
 //! updates or removes her: her package's files written whole or removed
 //! while the locks a settings write for her takes are held, her descriptor
-//! first to go and last to come, and never through a link.
+//! first to go and last to come, and never through a link; and the world
+//! her file brings, written among the home's, `worlds/<id>/`, before her
+//! descriptor when no package of that world is here, and never replaced.
 
 use std::ffi::OsStr;
 use std::io;
@@ -9,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use p02_characters::{
-    DESCRIPTION_FOLDER, HOME_PACKAGES, OfferedPackage, PACKAGE_DESCRIPTOR, is_package_file,
+    DESCRIPTION_FOLDER, HOME_PACKAGES, HOME_WORLDS, OfferedPackage, OfferedWorld,
+    PACKAGE_DESCRIPTOR, WORLD_DESCRIPTOR, is_bundled_world, is_package_file,
 };
 use p02_shared::{
     Identifier, PathEntry, create_directories, describe_entry, list_directory, remove_directory,
@@ -28,6 +31,7 @@ pub struct HeldPackage {
     folder: PathBuf,
     description: PathBuf,
     descriptor: PathBuf,
+    worlds: PathBuf,
 }
 
 impl Home {
@@ -60,6 +64,7 @@ impl Home {
             descriptor: folder.join(PACKAGE_DESCRIPTOR),
             folder,
             packages,
+            worlds: self.root().join(HOME_WORLDS),
         });
 
         lease.release();
@@ -68,22 +73,28 @@ impl Home {
 }
 
 impl HeldPackage {
-    /// Replaces her package with `package`, whole: her descriptor goes
-    /// first, then the rest of her package, and then each file of `package`
-    /// is written whole and owner-only, her descriptor last. A crash leaves
-    /// her package as it was, or her folder without a descriptor, which
-    /// discovery reports. Her folder, and the home's folder of packages, are
-    /// made where they are absent. A folder or a descriptor that is there
-    /// but is no real one, a link among them, is refused, and nothing is
-    /// written through it; her folder, made for a write that fails, is
-    /// taken back.
+    /// Replaces her package with `package`, whole: the world it brings is
+    /// written first, as [`HeldPackage::bring`] writes it; then her
+    /// descriptor goes, then the rest of her package, and then each file of
+    /// `package` is written whole and owner-only, her descriptor last. A
+    /// crash leaves her package as it was, or her folder without a
+    /// descriptor, which discovery reports. Her folder, and the home's
+    /// folder of packages, are made where they are absent. A folder or a
+    /// descriptor that is there but is no real one, a link among them, is
+    /// refused, and nothing is written through it; her folder, made for a
+    /// write that fails, is taken back.
     ///
     /// # Errors
     ///
-    /// [`StorageError`] for an entry refused, her package as it was, or for
-    /// a write that failed, her folder left without a descriptor.
+    /// [`StorageError`] for an entry refused, or a world that could not be
+    /// written, her package as it was; or for a write that failed, her
+    /// folder left without a descriptor.
     pub fn write(&self, package: &OfferedPackage) -> Result<(), StorageError> {
         self.check_real()?;
+
+        if let Some(world) = &package.world {
+            self.bring(world)?;
+        }
 
         let made = matches!(describe_entry(&self.folder), PathEntry::Absent);
         let written = remove_file(&self.descriptor)
@@ -98,10 +109,44 @@ impl HeldPackage {
         written
     }
 
+    /// Writes `world`, the world her file brings, whole and owner-only to
+    /// its folder among the home's world packages, made where it is absent,
+    /// when no package of that world is here: none comes with the app, and
+    /// none is in its folder, whether it reads or not, so that one there is
+    /// never replaced. A folder that is there but is no real one, a link
+    /// among them, is refused, and nothing is written through it; its
+    /// folder, made for a write that fails, is taken back.
+    fn bring(&self, world: &OfferedWorld) -> Result<(), StorageError> {
+        let id = world.definition.id();
+        let folder = self.worlds.join(id.as_str());
+        let descriptor = folder.join(WORLD_DESCRIPTOR);
+
+        if is_bundled_world(id) || !matches!(describe_entry(&descriptor), PathEntry::Absent) {
+            return Ok(());
+        }
+
+        check_real(&self.worlds, EntryKind::Directory)?;
+        check_real(&folder, EntryKind::Directory)?;
+
+        let made = matches!(describe_entry(&folder), PathEntry::Absent);
+        let written = create_directories(&folder)
+            .map_err(StorageError::write(&folder))
+            .and_then(|()| {
+                write_file_atomically(&descriptor, world.bytes())
+                    .map_err(StorageError::write(&descriptor))
+            });
+
+        if written.is_err() && made {
+            remove_if_left_over(&folder);
+        }
+
+        written
+    }
+
     /// Removes her descriptor, which removes her, and then the rest of her
     /// package, and her folder when nothing of the person's is left in it.
     /// A link is refused as a write refuses it, so nothing outside her
-    /// folder is touched.
+    /// folder is touched, and the world her file brought stays.
     ///
     /// # Errors
     ///

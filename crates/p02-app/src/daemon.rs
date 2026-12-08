@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::join_all;
-use p02_characters::{CharacterDefinition, discover, is_bundled, portrait};
+use p02_characters::{CharacterDefinition, discover, discover_worlds, is_bundled, portrait};
 use p02_config::{
     CharacterSettings, Connector, Sections, apply_change, config_view, connector_config_view,
     connectors,
@@ -437,10 +437,11 @@ impl Daemon {
     }
 
     /// The daemon's whole state, read now: the roster as the disk says it
-    /// is, each character's state as her actor published it, the
-    /// connectors on the stream, each with its bots, the accounts of a key
-    /// her phone knows, each with whether the home's settings hold it, and
-    /// the home's sign-in to a ChatGPT plan.
+    /// is, the world packages discovery could not publish beside the
+    /// character packages, each character's state as her actor published
+    /// it, the connectors on the stream, each with its bots, the accounts
+    /// of a key her phone knows, each with whether the home's settings hold
+    /// it, and the home's sign-in to a ChatGPT plan.
     pub async fn health(&self) -> Health {
         let daemon = self.clone();
 
@@ -463,6 +464,7 @@ impl Daemon {
                     .discovery
                     .diagnostics
                     .iter()
+                    .chain(&discover_worlds(self.inner.world.home.root()).diagnostics)
                     .map(package_report)
                     .collect(),
             },

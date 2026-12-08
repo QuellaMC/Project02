@@ -6,13 +6,15 @@
 use std::sync::Arc;
 
 use p02_characters::{CharacterDefinition, OfferedPackage, Standing, discover, is_bundled};
+use p02_config::{WorldHere, lives_in};
 use p02_shared::{Identifier, error_sentence};
 use p02_store::CharacterData;
 use p02_wire::{
     AddCharacterOutcome, AddCharacterRefusal, CharacterFeature, CharacterInstalled,
-    CharacterPreviewOutcome, CharacterPreviewRefusal, RemoveCharacterOutcome,
-    RemoveCharacterRefusal,
+    CharacterPreviewOutcome, CharacterPreviewRefusal, PlacePreview, RemoveCharacterOutcome,
+    RemoveCharacterRefusal, WorldPreview, WorldStanding,
 };
+use p02_world::WorldDefinition;
 
 use crate::character::CharacterHandle;
 use crate::daemon::{Daemon, Plugin, World, blocking};
@@ -20,8 +22,9 @@ use crate::outcome::{storage_failure, wire_portrait};
 
 impl Daemon {
     /// Who the character file `file` holds, her folder zipped or her
-    /// descriptor alone, and what adding her would do, judged as an add
-    /// judges it. Nothing is written.
+    /// descriptor alone, where she would live and what adding her would
+    /// do, judged as an add judges it. Nothing is written, and no world is
+    /// read but its package.
     pub async fn preview_character(&self, file: Vec<u8>) -> CharacterPreviewOutcome {
         let world = Arc::clone(self.world());
 
@@ -169,6 +172,7 @@ fn preview(world: &World, file: &[u8]) -> CharacterPreviewOutcome {
         Err(message) => return refused(message),
     };
     let portrait = offered.portrait().map(wire_portrait);
+    let lives_in = world_preview(world, &offered);
     let character = offered.character;
     let installed = match standing(world, &character) {
         Ok(Standing::New) => CharacterInstalled::None,
@@ -187,7 +191,55 @@ fn preview(world: &World, file: &[u8]) -> CharacterPreviewOutcome {
         about: character.about,
         installed,
         portrait,
+        world: lives_in.map(Box::new),
     }
+}
+
+/// The world the character `offered` holds would live in, as far as her
+/// file or the home knows it, and how it stands: here already when a
+/// package of it is, whatever her file brings, which is then never written;
+/// else coming with her when her file brings it; else here when its living
+/// world is; else not here. None when her file names no world.
+fn world_preview(world: &World, offered: &OfferedPackage) -> Option<WorldPreview> {
+    let id = offered.character.world.clone()?;
+    let brought = offered.world.as_ref().map(|brought| &brought.definition);
+    let (standing, known) = match (lives_in(&world.home, &offered.character), brought) {
+        (
+            Some(WorldHere {
+                package: Some(package),
+                ..
+            }),
+            _,
+        ) => (WorldStanding::AlreadyHere, Some(package)),
+        (_, Some(brought)) => (WorldStanding::ComesWithHer, Some(brought.clone())),
+        (Some(_), None) => (WorldStanding::AlreadyHere, None),
+        (None, None) => (
+            WorldStanding::NotHere {
+                message: format!(
+                    "Her world \"{id}\" is not here, and this file does not bring it, so she will \
+                     run without one."
+                ),
+            },
+            None,
+        ),
+    };
+
+    Some(WorldPreview {
+        name: known
+            .as_ref()
+            .map_or_else(|| id.to_string(), |known| known.name().as_str().to_owned()),
+        places: known
+            .iter()
+            .flat_map(WorldDefinition::places)
+            .map(|place| PlacePreview {
+                name: place.name().to_owned(),
+                icon: place.icon().to_owned(),
+                tint: place.tint().to_owned(),
+            })
+            .collect(),
+        id,
+        standing,
+    })
 }
 
 /// The package the character file `file` holds, or the rule it breaks in

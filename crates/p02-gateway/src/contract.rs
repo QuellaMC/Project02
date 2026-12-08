@@ -33,16 +33,16 @@ use p02_wire::{
     OpenConversationBody, OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer,
     PairingDecision, PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody,
     PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront,
-    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlanAccount, Portrait, PortraitOutcome,
-    PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready, Refusal,
-    RemoveCharacterOutcome, RemoveCharacterRefusal, RemoveThingOutcome, RemoveThingRefusal,
-    RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell, ScreenItem, ScreenOutcome,
-    ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime, SetNeedSpeedBody, Settlement,
-    StartOutcome, StartRefusal, StorageFailure, StoreApp, StoreAppStatus, StoreOutcome,
-    SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress, TurnRefusal, TurnStamp,
-    TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing, WorldEnough, WorldEntry,
-    WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace, WorldRefusal, WorldThing,
-    WorldView, WorldWords,
+    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, Portrait,
+    PortraitOutcome, PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready,
+    Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal, RemoveThingOutcome,
+    RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell,
+    ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime,
+    SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
+    StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
+    TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
+    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace,
+    WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView, WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -686,6 +686,16 @@ fn written() -> Vec<(&'static str, Value)> {
                     media_type: "image/png".to_owned(),
                     data: "iVBORw0KGgo=".to_owned(),
                 }),
+                world: Some(Box::new(WorldPreview {
+                    id: id("the-sea"),
+                    name: "The Sea".to_owned(),
+                    places: vec![PlacePreview {
+                        name: "The Lighthouse".to_owned(),
+                        icon: "house".to_owned(),
+                        tint: "blue".to_owned(),
+                    }],
+                    standing: WorldStanding::ComesWithHer,
+                })),
             },
         ),
         value(

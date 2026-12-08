@@ -960,6 +960,10 @@
               "description": "Her portrait, when her file holds one that is a PNG, a JPEG or a\nWebP.",
               "$ref": "#/$defs/Portrait"
             },
+            "world": {
+              "description": "The world she would live in, when her file names one.",
+              "$ref": "#/$defs/WorldPreview"
+            },
             "status": {
               "type": "string",
               "const": "ok"
@@ -2505,7 +2509,7 @@
         {
           "type": "string",
           "const": "no_world",
-          "description": "Her package brings no world, or her settings do not run it."
+          "description": "She lives in no world here, or her settings do not run it."
         },
         {
           "type": "string",
@@ -2807,7 +2811,7 @@
         {
           "type": "string",
           "const": "no_needs",
-          "description": "Her package says nothing of needs, or brings no world, or her\nsettings do not run it."
+          "description": "Her package says nothing of needs, or she lives in no world here,\nor her settings do not run it."
         },
         {
           "type": "string",
@@ -3633,6 +3637,26 @@
       ],
       "description": "A ring the moment of hers that runs now tells her: its app's name, its\ntitle, its body when it has one, and the time it was set for."
     },
+    "PlacePreview": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "tint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "icon",
+        "tint"
+      ],
+      "description": "A place of the world a preview shows: its name, and the icon and the\ntint it is drawn with."
+    },
     "Placement": {
       "oneOf": [
         {
@@ -4005,7 +4029,7 @@
         {
           "type": "string",
           "const": "no_world",
-          "description": "Her package brings no world, or her settings do not run it."
+          "description": "She lives in no world here, or her settings do not run it."
         },
         {
           "type": "string",
@@ -5656,6 +5680,33 @@
       ],
       "description": "A place of a world: its id, its name, its icon and tint, names of the\npage's own set, which falls back for one it does not know, and the\nthings in it in the order they came."
     },
+    "WorldPreview": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlacePreview"
+          }
+        },
+        "standing": {
+          "$ref": "#/$defs/WorldStanding"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "places",
+        "standing"
+      ],
+      "description": "The world the character a file holds would live in, as far as her file\nor the home knows it: its id, its name, which is its id when nothing\nknows it, its places in order, none when nothing knows them, and how it\nstands."
+    },
     "WorldRefusal": {
       "oneOf": [
         {
@@ -5667,9 +5718,57 @@
         {
           "type": "string",
           "const": "no_world",
-          "description": "Her package brings no world, or her settings do not run it."
+          "description": "She lives in no world here, or her settings do not run it."
         }
       ]
+    },
+    "WorldStanding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "comes_with_her"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "description": "Her file brings it, and adding her puts it in the home."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "already_here"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "description": "It is here already, whatever her file brings."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "not_here"
+            }
+          },
+          "required": [
+            "status",
+            "message"
+          ],
+          "description": "It is not here, and her file does not bring it: she would run\nwithout one, as `message` says."
+        }
+      ],
+      "description": "How the world the character a file holds would live in stands."
     },
     "WorldThing": {
       "type": "object",

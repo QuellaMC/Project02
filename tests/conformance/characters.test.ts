@@ -17,6 +17,7 @@ import {
   configJson,
   createHome,
   snapshot,
+  worldJson,
   zipOf,
 } from './harness/home.ts';
 import {messagesOf, reply, startModelServer} from './harness/model-server.ts';
@@ -34,26 +35,52 @@ function overlayOf(home: string, id: string): unknown {
   );
 }
 
-it('characters.broken-package-diagnostic: a broken package is reported at its path, saying what is wrong with it, while the other characters are served', async () => {
+/** A world with one place, as its package gives it. */
+function worldOf(id: string, name: string, place: string): string {
+  return worldJson({
+    id,
+    name,
+    places: [{id: 'here', name: place, icon: 'house', tint: 'blue'}],
+  });
+}
+
+it("characters.broken-package-diagnostic: a broken package, a character's or a world's, is reported at its path, saying what is wrong with it, while the other characters are served, each in her world, whether it comes with the app or its package is in the home", async () => {
   const home = createHome({
-    characters: {broken: {'project02.character.json': '{not json'}},
+    characters: {
+      broken: {'project02.character.json': '{not json'},
+      juno: {
+        'project02.character.json': characterJson('juno', 'Juno', {
+          world: 'the-yard',
+        }),
+      },
+    },
+    worlds: {
+      broken: {'project02.world.json': '{not json'},
+      'the-yard': {
+        'project02.world.json': worldOf('the-yard', 'The Yard', 'The Garden'),
+      },
+    },
   });
   const wire = wireOf(await startDaemon(home, fixedReplies));
+  const notJson = expect.stringContaining('valid JSON') as string;
 
   expect(await wire.start('mira')).toMatchObject({
     character: {state: 'ready'},
   });
   expect(await wire.health()).toMatchObject({
-    characters: [{id: 'mira'}],
+    characters: [{id: 'juno'}, {id: 'mira'}],
     packages: {
       diagnostics: [
+        {path: descriptor(home, 'broken'), message: notJson},
         {
-          path: descriptor(home, 'broken'),
-          message: expect.stringContaining('valid JSON') as string,
+          path: join(home, 'worlds', 'broken', 'project02.world.json'),
+          message: notJson,
         },
       ],
     },
   });
+  expect(await wire.world('juno')).toMatchObject({name: {text: 'The Yard'}});
+  expect(await wire.world('mira')).toMatchObject({name: {text: 'The Port'}});
 });
 
 it('characters.package-discovery-symlinks: a package that is a link, its folder or its descriptor, is never read: it is reported at its own path and cannot be started, nothing of what the link names reaches the daemon, and the real package beside it is served', async () => {
@@ -408,7 +435,108 @@ it("characters.add-from-zip: her folder zipped as a file manager zips it, in one
   expect(existsSync(folder)).toBe(false);
 });
 
-it('characters.add-remove-refusals: a file that is no character, one whose id differs from an installed one only in capital letters, and one that comes with the app are refused and nothing is written; the character that comes with the app is not removed, nor one that is not here; and nothing is written or removed through a link', async () => {
+it("characters.add-with-her-world: a zip with her world beside her descriptor previews it as coming with her, writing nothing, and adding her brings it into the home's worlds, never into her folder, and she lives in it; removing her leaves it; a zip whose world is here already previews it as here, and adding her leaves that world as it is", async () => {
+  const yard = worldOf('the-yard', 'The Yard', 'The Garden');
+  const home = createHome({
+    worlds: {'the-yard': {'project02.world.json': yard}},
+  });
+  const daemon = await startDaemon(home, fixedReplies);
+  const wire = wireOf(daemon);
+  const events = await openEvents(daemon);
+  const sea = worldOf('the-sea', 'The Sea', 'The Lighthouse');
+  const nova = zipOf({
+    'project02.character.json': characterJson('nova', 'Nova', {
+      world: 'the-sea',
+    }),
+    world: {'project02.world.json': sea},
+  });
+  const juno = zipOf({
+    'project02.character.json': characterJson('juno', 'Juno', {
+      world: 'the-yard',
+    }),
+    world: {
+      'project02.world.json': worldOf('the-yard', 'Another Yard', 'The Shed'),
+    },
+  });
+  const worldFile = (id: string) =>
+    readFileSync(join(home, 'worlds', id, 'project02.world.json'), 'utf8');
+
+  expect(await wire.previewCharacter(nova)).toMatchObject({
+    status: 'ok',
+    world: {
+      id: 'the-sea',
+      name: 'The Sea',
+      places: [{name: 'The Lighthouse', icon: 'house', tint: 'blue'}],
+      standing: {status: 'comes_with_her'},
+    },
+  });
+  expect(existsSync(join(home, 'worlds', 'the-sea'))).toBe(false);
+  expect(await wire.addCharacter(nova)).toEqual({
+    status: 'added',
+    characterId: 'nova',
+  });
+  await events.next(
+    frameOf('state_changed', {characterId: 'nova', state: 'ready'}),
+  );
+  expect(worldFile('the-sea')).toBe(sea);
+  expect(readdirSync(join(home, 'characters', 'nova'))).toEqual([
+    'project02.character.json',
+  ]);
+  expect(await wire.world('nova')).toMatchObject({name: {text: 'The Sea'}});
+  expect(await wire.removeCharacter('nova')).toEqual({status: 'removed'});
+  expect(worldFile('the-sea')).toBe(sea);
+
+  expect(await wire.previewCharacter(juno)).toMatchObject({
+    world: {
+      id: 'the-yard',
+      name: 'The Yard',
+      places: [{name: 'The Garden'}],
+      standing: {status: 'already_here'},
+    },
+  });
+  expect(await wire.addCharacter(juno)).toEqual({
+    status: 'added',
+    characterId: 'juno',
+  });
+  expect(worldFile('the-yard')).toBe(yard);
+});
+
+it('characters.world-not-here: a character whose world is nowhere, her file bringing none, previews it as not here in a sentence, and runs without one, her summary saying so plainly', async () => {
+  const lyra = characterJson('lyra', 'Lyra', {world: 'the-moon'});
+  const wire = wireOf(
+    await startDaemon(
+      createHome({characters: {lyra: {'project02.character.json': lyra}}}),
+      fixedReplies,
+    ),
+  );
+
+  expect(await wire.previewCharacter(lyra)).toMatchObject({
+    world: {
+      id: 'the-moon',
+      name: 'the-moon',
+      places: [],
+      standing: {
+        status: 'not_here',
+        message:
+          'Her world "the-moon" is not here, and this file does not bring it, so she will run without one.',
+      },
+    },
+  });
+  expect(await wire.start('lyra')).toMatchObject({
+    character: {
+      state: 'ready',
+      diagnostic:
+        'Her world "the-moon" is not here, so she is running without World. Add her again from a character file that brings it.',
+    },
+  });
+  expect(await wire.world('lyra')).toEqual({
+    status: 'refused',
+    reason: 'no_world',
+    message: 'Lyra has no world.',
+  });
+});
+
+it('characters.add-remove-refusals: a file that is no character, one whose id differs from an installed one only in capital letters, one that brings a world other than hers, and one that comes with the app are refused and nothing is written; the character that comes with the app is not removed, nor one that is not here; and nothing is written or removed through a link', async () => {
   const home = createHome({
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
@@ -416,6 +544,14 @@ it('characters.add-remove-refusals: a file that is no character, one whose id di
   });
   const wire = wireOf(await startDaemon(home, fixedReplies));
   const packages = snapshot(join(home, 'characters'));
+  const anotherWorld = zipOf({
+    'project02.character.json': characterJson('lyra', 'Lyra', {
+      world: 'the-sea',
+    }),
+    world: {
+      'project02.world.json': worldOf('the-yard', 'The Yard', 'The Garden'),
+    },
+  });
 
   for (const offer of [wire.previewCharacter, wire.addCharacter]) {
     expect(await offer('{"name": "Nova"}')).toEqual({
@@ -427,6 +563,12 @@ it('characters.add-remove-refusals: a file that is no character, one whose id di
       status: 'refused',
       reason: 'invalid',
       message: expect.stringContaining('"nova"') as string,
+    });
+    expect(await offer(anotherWorld)).toEqual({
+      status: 'refused',
+      reason: 'invalid',
+      message:
+        'The world this file brings is not the one the character lives in.',
     });
   }
 
@@ -447,6 +589,7 @@ it('characters.add-remove-refusals: a file that is no character, one whose id di
   });
 
   expect(snapshot(join(home, 'characters'))).toEqual(packages);
+  expect(existsSync(join(home, 'worlds'))).toBe(false);
 
   const outside = createHome({
     zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},

@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use p02_characters::{Discovery, discover};
-use p02_config::{CharacterSettings, HostSettings};
+use p02_config::{CharacterSettings, HostSettings, WorldHere};
 use p02_contracts::{FileStoreBackend, LeasedFiles, RoleModelAdapter};
 use p02_core::{LanguageTag, Timestamp};
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
@@ -34,7 +34,7 @@ use p02_wire::{
 };
 use p02_world::{
     Deed, Entry, FULL, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, NeedsDefinition,
-    NeedsError, NeedsNow, RemoveError, Speed, Step, Thing, View, WORLD_PLUGIN, WorldDefinition,
+    NeedsError, NeedsNow, RemoveError, Speed, Step, Thing, View,
 };
 
 use crate::character::{plan_sign_in, translator};
@@ -42,11 +42,11 @@ use crate::daemon::{Daemon, Events, World, blocking};
 use crate::history;
 use crate::outcome::Changed;
 use crate::phone::lease;
-use crate::reconcile::{runs, settings_now};
+use crate::reconcile::settings_now;
 use crate::translator::Between;
 
 /// Why her world was not reached, in a sentence: the daemon knows no such
-/// character, she has none, or its files failed.
+/// character, she lives in none here, or its files failed.
 enum Unreached {
     UnknownCharacter(String),
     NoWorld(String),
@@ -54,15 +54,15 @@ enum Unreached {
 }
 
 /// The world a character lives in, as the daemon reaches it whether she
-/// runs or not: her id, the world her package brings, what her package says
-/// of her needs, none when it says she has none, the world's files in the
-/// home, which her calls to its tools lease too, the language the person
-/// chose to read, none for Automatic, her translator, while one stands
-/// between her and the person, and the stream, which hears whatever changed
-/// her world.
+/// runs or not: her id, the world as her settings say she lives in it, what
+/// her package says of her needs, none when it says she has none, the
+/// world's files in the home, which her calls to its tools lease too, the
+/// language the person chose to read, none for Automatic, her translator,
+/// while one stands between her and the person, and the stream, which hears
+/// whatever changed her world.
 struct HerWorld {
     id: Identifier,
-    world: WorldDefinition,
+    world: WorldHere,
     needs: Option<NeedsDefinition>,
     files: Arc<dyn FileStoreBackend>,
     theirs: Option<LanguageTag>,
@@ -375,20 +375,19 @@ impl Unreached {
 
 impl HerWorld {
     /// The world the character `character` of `discovery` lives in, in the
-    /// home of `world`: her package must bring one, and her settings run
-    /// it; settings that cannot be read do not take it from her, since her
-    /// start says what is wrong with them. Her translator stands between
-    /// her and the person while her settings say so, by the rule that says
-    /// so for their messages.
+    /// home of `world`, as her settings say she lives in it: settings that
+    /// cannot be read say she lives in none, as her start says what is
+    /// wrong with them. Her translator stands between her and the person
+    /// while her settings say so, by the rule that says so for their
+    /// messages.
     fn of(world: &World, discovery: &Discovery, character: &str) -> Result<Self, Unreached> {
         let definition = discovery
             .find(character)
             .map_err(|error| Unreached::UnknownCharacter(error_sentence(&error)))?;
         let settings = settings_now(world, definition);
-        let hers = definition
-            .world
+        let hers = settings
             .as_ref()
-            .filter(|_| runs(settings.as_ref(), WORLD_PLUGIN))
+            .and_then(CharacterSettings::world)
             .ok_or_else(|| {
                 Unreached::NoWorld(format!("{} has no world.", definition.profile.display_name))
             })?;
@@ -398,7 +397,7 @@ impl HerWorld {
             id: definition.profile.id.clone(),
             world: hers.clone(),
             needs: definition.needs.clone(),
-            files: world.home.world_files(hers.id()),
+            files: world.home.world_files(&hers.id),
             theirs: host.and_then(|host| host.user_language.clone()),
             translator: host.and_then(|host| {
                 Some(WorldTranslator {
@@ -444,7 +443,7 @@ impl HerWorld {
         let mut files = lease(self.files.as_ref()).map_err(|error| failed(&error))?;
         let mut living = LivingWorld::read(
             files.as_mut(),
-            &self.world,
+            self.world.package.as_ref(),
             &self.id,
             self.needs.as_ref(),
             &now,
@@ -484,7 +483,7 @@ impl HerWorld {
     /// it again.
     fn changed(&self) {
         self.events.emit(Event::WorldChanged {
-            world: self.world.id().clone(),
+            world: self.world.id.clone(),
         });
     }
 }
@@ -532,7 +531,7 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
         .collect();
 
     WorldView {
-        id: her.world.id().clone(),
+        id: her.world.id.clone(),
         name: words(&name, None, translation.as_deref().filter(|_| translated)),
         places,
         characters: characters

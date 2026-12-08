@@ -47,12 +47,18 @@ pub struct PluginHostBuilder {
     internet: Arc<AppInternet>,
     connections: Arc<dyn Connections>,
     chats: Arc<dyn Chats>,
-    world: Option<(
-        WorldDefinition,
-        Option<NeedsDefinition>,
-        Arc<dyn FileStoreBackend>,
-    )>,
+    world: Option<WorldParts>,
     sleep: Option<SleepTimes>,
+}
+
+/// What the world's plugin is built with: the package of the world she
+/// lives in, when one is here, what her package says of her needs, and the
+/// world's files in the home.
+#[derive(Debug)]
+struct WorldParts {
+    package: Option<WorldDefinition>,
+    needs: Option<NeedsDefinition>,
+    files: Arc<dyn FileStoreBackend>,
 }
 
 /// A plugin as it is enabled: its manifest, the values its character's
@@ -186,18 +192,23 @@ impl PluginHost {
 }
 
 impl PluginHostBuilder {
-    /// The world her package brings, `world`, what her package says of her
-    /// needs, `needs`, none when it says she has none, and the world's files
-    /// in the home, `files`: what the world's plugin is built with, and the
-    /// store it is handed in the place of one in her data.
+    /// The world she lives in: its package, `package`, when one is here to
+    /// make its living world from, what her package says of her needs,
+    /// `needs`, none when it says she has none, and the world's files in the
+    /// home, `files`: what the world's plugin is built with, and the store it
+    /// is handed in the place of one in her data.
     #[must_use]
     pub fn world(
         mut self,
-        world: WorldDefinition,
+        package: Option<WorldDefinition>,
         needs: Option<NeedsDefinition>,
         files: Arc<dyn FileStoreBackend>,
     ) -> Self {
-        self.world = Some((world, needs, files));
+        self.world = Some(WorldParts {
+            package,
+            needs,
+            files,
+        });
         self
     }
 
@@ -215,8 +226,8 @@ impl PluginHostBuilder {
     /// `runtime.plugin`, the host builds itself, linked to it; her phone,
     /// with the App Store's catalog, the internet her apps reach, the
     /// person's connections they ask a model through and when her package
-    /// says she sleeps; and the world's, with the world her package brings
-    /// and what it says of her needs, whatever factory comes with them.
+    /// says she sleeps; and the world's, with the world she lives in and
+    /// what her package says of her needs, whatever factory comes with them.
     #[must_use]
     pub fn plugin(
         mut self,
@@ -284,8 +295,15 @@ impl PluginHostBuilder {
                     ),
                     None,
                 ),
-                (WORLD_PLUGIN, Some((world, needs, files))) => (
-                    world::factory(world.clone(), needs.clone()),
+                (
+                    WORLD_PLUGIN,
+                    Some(WorldParts {
+                        package,
+                        needs,
+                        files,
+                    }),
+                ) => (
+                    world::factory(package.clone(), needs.clone()),
                     Some(Arc::clone(files)),
                 ),
                 _ => (factory, None),

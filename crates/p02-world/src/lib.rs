@@ -7,7 +7,7 @@ mod living;
 mod need;
 
 pub use body::{Doing, NeedNow, NeedsNow, Resident, Sleep};
-pub use definition::{WorldDefinition, WorldDefinitionError};
+pub use definition::{WorldDefinition, WorldDefinitionError, lowercase_id};
 pub use kind::Kind;
 pub use living::{
     Deed, Enough, Entry, Hand, Here, LeaveError, Leaving, LivingWorld, Made, Named, NeedsError,
@@ -16,6 +16,6 @@ pub use living::{
 pub use need::{FULL, NeedsDefinition, NeedsDefinitionError, Speed, Step};
 
 /// The plugin a character lives in her world through: her package switches
-/// it on when it brings a world, and it runs for no character whose package
-/// brings none.
+/// it on when it names a world, and it runs for no character whose world is
+/// not here.
 pub const WORLD_PLUGIN: &str = "world";

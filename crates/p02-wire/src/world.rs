@@ -36,7 +36,7 @@ pub enum WorldOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum WorldRefusal {
     UnknownCharacter,
-    /// Her package brings no world, or her settings do not run it.
+    /// She lives in no world here, or her settings do not run it.
     NoWorld,
 }
 
@@ -256,7 +256,7 @@ pub enum LeaveThingOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum LeaveThingRefusal {
     UnknownCharacter,
-    /// Her package brings no world, or her settings do not run it.
+    /// She lives in no world here, or her settings do not run it.
     NoWorld,
     /// The world holds no place of that id.
     UnknownPlace,
@@ -300,7 +300,7 @@ pub enum RemoveThingOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum RemoveThingRefusal {
     UnknownCharacter,
-    /// Her package brings no world, or her settings do not run it.
+    /// She lives in no world here, or her settings do not run it.
     NoWorld,
     /// No place of the world holds a thing of that id.
     UnknownThing,

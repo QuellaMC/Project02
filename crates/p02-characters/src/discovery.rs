@@ -1,21 +1,36 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::io;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use p02_shared::{Identifier, PathEntry, describe_entry, list_directory, read_at_most};
+use p02_world::WorldDefinition;
 use rust_embed::RustEmbed;
 
 use crate::descriptor::{CharacterDefinition, ParseDescriptorError};
 use crate::package::{DescriptionError, PACKAGE_DESCRIPTOR, PackageFiles, Picture, judge, picture};
+use crate::world::{ParseWorldError, WORLD_DESCRIPTOR, judge_world};
 
-/// The packages compiled into the daemon: the whole of `packages/`, each
-/// in the folder it was authored in.
+/// The character packages compiled into the daemon: the whole of
+/// `packages/`, each in the folder it was authored in.
 #[derive(RustEmbed)]
 #[folder = "packages/"]
-struct Bundled;
+pub(crate) struct Bundled;
 
-/// Where a home keeps the packages its person added, a folder each.
+/// The world packages compiled into the daemon: the whole of `worlds/`,
+/// each in the folder it was authored in.
+#[derive(RustEmbed)]
+#[folder = "worlds/"]
+pub(crate) struct BundledWorlds;
+
+/// Where a home keeps the character packages its person added, a folder
+/// each.
 pub const HOME_PACKAGES: &str = "characters";
+
+/// Where a home keeps the world packages its person added, or a character
+/// file brought, a folder each.
+pub const HOME_WORLDS: &str = "worlds";
 
 /// What discovery found: the characters it published, in id order, and a
 /// diagnostic for each package it could not publish.
@@ -25,15 +40,29 @@ pub struct Discovery {
     pub diagnostics: Vec<PackageDiagnostic>,
 }
 
+/// What discovery found of worlds: the world packages it published, in id
+/// order, and a diagnostic for each it could not publish.
+#[derive(Debug)]
+pub struct WorldPackages {
+    pub worlds: Vec<WorldDefinition>,
+    pub diagnostics: Vec<PackageDiagnostic>,
+}
+
 /// A package discovery could not publish, and why.
 #[derive(Debug)]
 pub struct PackageDiagnostic {
     pub location: PackageLocation,
-    /// The folder the package was found in, which names the character it
-    /// was meant to be; none for a home packages folder that cannot be
-    /// listed.
+    /// The folder the package was found in, which names what it was meant
+    /// to be; none for a home's folder of packages that cannot be listed.
     pub folder: Option<String>,
     pub problem: PackageProblem,
+}
+
+/// Which kind of package a problem is of.
+#[derive(Clone, Copy, Debug)]
+pub enum PackageKind {
+    Character,
+    World,
 }
 
 /// Where a problem lies: in a package compiled into the daemon, or at a
@@ -47,29 +76,56 @@ pub enum PackageLocation {
 /// Why a package was not published.
 #[derive(Debug, thiserror::Error)]
 pub enum PackageProblem {
-    #[error("character package source is unavailable")]
-    SourceUnavailable(#[source] io::Error),
-    #[error("character package directories must be real directories")]
-    LinkedDirectory,
-    #[error("character package directory could not be read")]
-    UnreadableDirectory(#[source] io::Error),
-    #[error("character package descriptor must be a regular file")]
-    DescriptorNotAFile,
-    #[error("character package descriptor is unreadable")]
-    UnreadableDescriptor(#[source] io::Error),
+    #[error("{0} package source is unavailable")]
+    SourceUnavailable(PackageKind, #[source] io::Error),
+    #[error("{0} package directories must be real directories")]
+    LinkedDirectory(PackageKind),
+    #[error("{0} package directory could not be read")]
+    UnreadableDirectory(PackageKind, #[source] io::Error),
+    #[error("{0} package descriptor must be a regular file")]
+    DescriptorNotAFile(PackageKind),
+    #[error("{0} package descriptor is unreadable")]
+    UnreadableDescriptor(PackageKind, #[source] io::Error),
     #[error(transparent)]
     Descriptor(#[from] ParseDescriptorError),
     #[error(transparent)]
     Description(#[from] DescriptionError),
-    #[error("character package folder must match its identity.id \"{claimed}\"")]
-    IdMismatch { claimed: Identifier },
-    /// Another package already has her id, or one differing from it only
-    /// by case: the two would share one data directory.
+    #[error(transparent)]
+    World(#[from] ParseWorldError),
+    #[error("{kind} package folder must match its {member} \"{claimed}\"", member = .kind.id_member())]
+    IdMismatch {
+        kind: PackageKind,
+        claimed: Identifier,
+    },
+    /// Another package of its kind already has its id, or one differing
+    /// from it only by case: the two would share one folder of data.
     #[error(
-        "another character package, \"{taken}\", already has this id or one differing from it \
-         only by case; rename or remove this package"
+        "another {kind} package, \"{taken}\", already has this id or one differing from it only \
+         by case; rename or remove this package"
     )]
-    DuplicateId { taken: Identifier },
+    DuplicateId {
+        kind: PackageKind,
+        taken: Identifier,
+    },
+}
+
+impl PackageKind {
+    /// The member of its descriptor that gives its id.
+    fn id_member(self) -> &'static str {
+        match self {
+            Self::Character => "identity.id",
+            Self::World => "id",
+        }
+    }
+}
+
+impl fmt::Display for PackageKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Character => "character",
+            Self::World => "world",
+        })
+    }
 }
 
 /// Where a character offered to a home would stand once her package is
@@ -239,9 +295,15 @@ impl Discovery {
 /// packages are published first.
 #[must_use]
 pub fn is_bundled(id: &Identifier) -> bool {
-    bundled_folders().iter().any(|folder| {
-        Identifier::new(folder).is_ok_and(|bundled| bundled.collision_key() == id.collision_key())
-    })
+    compiled_in::<Bundled>(id)
+}
+
+/// Whether `id` is a world that comes with the app, or differs from one
+/// only by case: no package of a home can be it, since the bundled packages
+/// are published first.
+#[must_use]
+pub fn is_bundled_world(id: &Identifier) -> bool {
+    compiled_in::<BundledWorlds>(id)
 }
 
 /// Her portrait, read now from the package of hers discovery published,
@@ -253,9 +315,17 @@ pub fn portrait(home: &Path, character: &CharacterDefinition) -> Option<Picture>
     let id = character.profile.id.as_str();
 
     if is_bundled(&character.profile.id) {
-        picture(&Compiled(id), name)
+        picture(&Compiled::<Bundled>::new(id), name)
     } else {
         picture(&Folder(&home.join(HOME_PACKAGES).join(id)), name)
+    }
+}
+
+impl WorldPackages {
+    /// The world published as `id`.
+    #[must_use]
+    pub fn find(&self, id: &Identifier) -> Option<&WorldDefinition> {
+        self.worlds.iter().find(|world| world.id() == id)
     }
 }
 
@@ -266,23 +336,101 @@ impl PackageDiagnostic {
     fn concerns(&self, id: &str) -> bool {
         self.folder.is_none()
             || self.folder.as_deref() == Some(id)
-            || matches!(&self.problem, PackageProblem::IdMismatch { claimed } if claimed.as_str() == id)
+            || matches!(&self.problem, PackageProblem::IdMismatch { claimed, .. } if claimed.as_str() == id)
     }
 }
 
 /// The character packages of `home`: those compiled into the daemon, and
-/// those the person put in folders under `<home>/characters/`. A package is
-/// published when its files read, its folder is named by her id, and no
-/// package before it, the bundled ones first and then the home's in name
-/// order, has her id or one differing from it only by case.
+/// those the person put in folders under `<home>/characters/`, found by
+/// the rule [`found`] finds every package by.
 #[must_use]
 pub fn discover(home: &Path) -> Discovery {
+    let (characters, diagnostics) = found(home);
+
+    Discovery {
+        characters,
+        diagnostics,
+    }
+}
+
+/// The world packages of `home`: those compiled into the daemon, and those
+/// in folders under `<home>/worlds/`, found by the rule [`found`] finds
+/// every package by.
+#[must_use]
+pub fn discover_worlds(home: &Path) -> WorldPackages {
+    let (worlds, diagnostics) = found(home);
+
+    WorldPackages {
+        worlds,
+        diagnostics,
+    }
+}
+
+/// What a package is of, for the one walk that finds both kinds: where
+/// the home keeps them and which are compiled in, the file that says what
+/// one is, and how its files are judged.
+pub(crate) trait Packaged: Sized {
+    const KIND: PackageKind;
+    /// The home's folder of them.
+    const FOLDER: &'static str;
+    /// The file of a package that says what it is.
+    const DESCRIPTOR: &'static str;
+    /// Those compiled into the daemon.
+    type Compiled: RustEmbed;
+
+    /// What a package's files make, or the first rule they break.
+    fn judged(files: &impl PackageFiles) -> Result<Self, PackageProblem>;
+
+    /// Its id, which names its folder.
+    fn id(&self) -> &Identifier;
+}
+
+impl Packaged for CharacterDefinition {
+    const KIND: PackageKind = PackageKind::Character;
+    const FOLDER: &'static str = HOME_PACKAGES;
+    const DESCRIPTOR: &'static str = PACKAGE_DESCRIPTOR;
+    type Compiled = Bundled;
+
+    fn judged(files: &impl PackageFiles) -> Result<Self, PackageProblem> {
+        judge(files)
+    }
+
+    fn id(&self) -> &Identifier {
+        &self.profile.id
+    }
+}
+
+impl Packaged for WorldDefinition {
+    const KIND: PackageKind = PackageKind::World;
+    const FOLDER: &'static str = HOME_WORLDS;
+    const DESCRIPTOR: &'static str = WORLD_DESCRIPTOR;
+    type Compiled = BundledWorlds;
+
+    fn judged(files: &impl PackageFiles) -> Result<Self, PackageProblem> {
+        judge_world(files, WORLD_DESCRIPTOR).map(|(world, _)| world)
+    }
+
+    fn id(&self) -> &Identifier {
+        WorldDefinition::id(self)
+    }
+}
+
+/// The packages of kind `P` that `home` has, in id order, and a diagnostic
+/// for each it could not publish. A package is published when its files
+/// read, its folder is named by its id, and no package before it, the
+/// compiled-in ones first and then the home's in name order, has its id or
+/// one differing from it only by case.
+fn found<P: Packaged>(home: &Path) -> (Vec<P>, Vec<PackageDiagnostic>) {
     let mut diagnostics = Vec::new();
     let mut candidates = Vec::new();
-    let found = bundled_folders()
+    let found = bundled_folders::<P::Compiled>()
         .into_iter()
-        .map(|folder| candidate(&Compiled(&folder), &folder, |_| PackageLocation::Bundled))
-        .chain(home_packages(home));
+        .map(|folder| {
+            candidate::<P>(&Compiled::<P::Compiled>::new(&folder), &folder, |_| {
+                PackageLocation::Bundled
+            })
+        })
+        .chain(home_packages::<P>(home));
 
     for package in found {
         match package {
@@ -291,32 +439,29 @@ pub fn discover(home: &Path) -> Discovery {
         }
     }
 
-    let characters = publish(candidates, &mut diagnostics);
+    let published = publish(candidates, &mut diagnostics);
 
     diagnostics.sort_by(|left, right| {
         (&left.location, &left.folder).cmp(&(&right.location, &right.folder))
     });
 
-    Discovery {
-        characters,
-        diagnostics,
-    }
+    (published, diagnostics)
 }
 
-/// A package that read whole, from the folder her id names.
-struct Candidate {
+/// A package that read whole, from the folder its id names.
+struct Candidate<P> {
     location: PackageLocation,
-    definition: CharacterDefinition,
+    package: P,
 }
 
-/// The entries of `<home>/characters/` that could be packages, in name
-/// order: each folder is read, a link or an entry that cannot be told
-/// apart is refused, and anything else is ignored. The folder may itself be
-/// a link. When nothing is there the home has no packages of its own, and
-/// anything there that does not list, a link leading nowhere among them,
-/// leaves the source unavailable.
-fn home_packages(home: &Path) -> Vec<Result<Candidate, PackageDiagnostic>> {
-    let root = home.join(HOME_PACKAGES);
+/// The entries of the home's folder of packages of kind `P` that could be
+/// packages, in name order: each folder is read, a link or an entry that
+/// cannot be told apart is refused, and anything else is ignored. The
+/// folder may itself be a link. When nothing is there the home has no
+/// packages of its own, and anything there that does not list, a link
+/// leading nowhere among them, leaves the source unavailable.
+fn home_packages<P: Packaged>(home: &Path) -> Vec<Result<Candidate<P>, PackageDiagnostic>> {
+    let root = home.join(P::FOLDER);
 
     if matches!(describe_entry(&root), PathEntry::Absent) {
         return Vec::new();
@@ -328,7 +473,7 @@ fn home_packages(home: &Path) -> Vec<Result<Candidate, PackageDiagnostic>> {
             return vec![Err(PackageDiagnostic {
                 location: PackageLocation::Home(root),
                 folder: None,
-                problem: PackageProblem::SourceUnavailable(error),
+                problem: PackageProblem::SourceUnavailable(P::KIND, error),
             })];
         }
     };
@@ -345,8 +490,8 @@ fn home_packages(home: &Path) -> Vec<Result<Candidate, PackageDiagnostic>> {
                         PackageLocation::Home(within(&directory, file))
                     }));
                 }
-                PathEntry::Link => PackageProblem::LinkedDirectory,
-                PathEntry::Unreadable(error) => PackageProblem::UnreadableDirectory(error),
+                PathEntry::Link => PackageProblem::LinkedDirectory(P::KIND),
+                PathEntry::Unreadable(error) => PackageProblem::UnreadableDirectory(P::KIND, error),
                 PathEntry::File | PathEntry::Other | PathEntry::Absent => return None,
             };
 
@@ -360,29 +505,30 @@ fn home_packages(home: &Path) -> Vec<Result<Candidate, PackageDiagnostic>> {
 }
 
 /// The package `files` hold, from the folder `folder`, which must be named
-/// by her id; or why it is not published, at the file at fault, which
-/// `located` places: one of her description's files, or else her
+/// by its id; or why it is not published, at the file at fault, which
+/// `located` places: one of her description's files, or else its
 /// descriptor.
-fn candidate(
+fn candidate<P: Packaged>(
     files: &impl PackageFiles,
     folder: &str,
     located: impl Fn(&str) -> PackageLocation,
-) -> Result<Candidate, PackageDiagnostic> {
-    let problem = match judge(files) {
-        Ok(definition) if definition.profile.id.as_str() == folder => {
+) -> Result<Candidate<P>, PackageDiagnostic> {
+    let problem = match P::judged(files) {
+        Ok(package) if package.id().as_str() == folder => {
             return Ok(Candidate {
-                location: located(PACKAGE_DESCRIPTOR),
-                definition,
+                location: located(P::DESCRIPTOR),
+                package,
             });
         }
-        Ok(definition) => PackageProblem::IdMismatch {
-            claimed: definition.profile.id,
+        Ok(package) => PackageProblem::IdMismatch {
+            kind: P::KIND,
+            claimed: package.id().clone(),
         },
         Err(problem) => problem,
     };
     let location = located(match &problem {
         PackageProblem::Description(error) => error.file(),
-        _ => PACKAGE_DESCRIPTOR,
+        _ => P::DESCRIPTOR,
     });
 
     Err(PackageDiagnostic {
@@ -392,30 +538,50 @@ fn candidate(
     })
 }
 
-/// The folders of `packages/` compiled into the daemon, in name order.
-fn bundled_folders() -> BTreeSet<String> {
-    Bundled::iter()
+/// Whether `id` is the folder of a package `E` compiled in, or differs
+/// from one only by case.
+fn compiled_in<E: RustEmbed>(id: &Identifier) -> bool {
+    bundled_folders::<E>().iter().any(|folder| {
+        Identifier::new(folder).is_ok_and(|bundled| bundled.collision_key() == id.collision_key())
+    })
+}
+
+/// The folders of the packages `E` compiles into the daemon, in name
+/// order.
+fn bundled_folders<E: RustEmbed>() -> BTreeSet<String> {
+    E::iter()
         .filter_map(|file| Some(file.split_once('/')?.0.to_owned()))
         .collect()
 }
 
-/// A package compiled into the daemon, by the folder it was authored in.
-struct Compiled<'a>(&'a str);
+/// A package compiled into the daemon among those `E` holds, by the folder
+/// it was authored in.
+struct Compiled<'a, E> {
+    folder: &'a str,
+    embedded: PhantomData<E>,
+}
 
-impl Compiled<'_> {
+impl<'a, E: RustEmbed> Compiled<'a, E> {
+    fn new(folder: &'a str) -> Self {
+        Self {
+            folder,
+            embedded: PhantomData,
+        }
+    }
+
     fn path(&self, name: &str) -> String {
-        format!("{}/{name}", self.0)
+        format!("{}/{name}", self.folder)
     }
 }
 
-impl PackageFiles for Compiled<'_> {
+impl<E: RustEmbed> PackageFiles for Compiled<'_, E> {
     fn entry(&self, name: &str) -> PathEntry {
         let path = self.path(name);
         let folder = format!("{path}/");
 
-        if Bundled::get(&path).is_some() {
+        if E::get(&path).is_some() {
             PathEntry::File
-        } else if Bundled::iter().any(|file| file.starts_with(&folder)) {
+        } else if E::iter().any(|file| file.starts_with(&folder)) {
             PathEntry::Directory
         } else {
             PathEntry::Absent
@@ -426,7 +592,7 @@ impl PackageFiles for Compiled<'_> {
         let folder = format!("{}/", self.path(name));
         let mut entries = BTreeMap::new();
 
-        for file in Bundled::iter() {
+        for file in E::iter() {
             if let Some(inside) = file.strip_prefix(&folder) {
                 let (name, entry) = match inside.split_once('/') {
                     Some((folder, _)) => (folder, PathEntry::Directory),
@@ -441,7 +607,7 @@ impl PackageFiles for Compiled<'_> {
     }
 
     fn read(&self, name: &str, limit: usize) -> io::Result<Vec<u8>> {
-        let file = Bundled::get(&self.path(name)).ok_or(io::ErrorKind::NotFound)?;
+        let file = E::get(&self.path(name)).ok_or(io::ErrorKind::NotFound)?;
 
         Ok(file.data.iter().take(limit).copied().collect())
     }
@@ -476,29 +642,26 @@ fn within(directory: &Path, name: &str) -> PathBuf {
 
 /// The first candidate of each id, ids differing only by case being one,
 /// in id order; each later one is diagnosed.
-fn publish(
-    candidates: Vec<Candidate>,
+fn publish<P: Packaged>(
+    candidates: Vec<Candidate<P>>,
     diagnostics: &mut Vec<PackageDiagnostic>,
-) -> Vec<CharacterDefinition> {
-    let mut published: BTreeMap<String, CharacterDefinition> = BTreeMap::new();
+) -> Vec<P> {
+    let mut published: BTreeMap<String, P> = BTreeMap::new();
 
-    for Candidate {
-        location,
-        definition,
-    } in candidates
-    {
-        let id = &definition.profile.id;
+    for Candidate { location, package } in candidates {
+        let key = package.id().collision_key();
 
-        match published.get(&id.collision_key()) {
+        match published.get(&key) {
             Some(taken) => diagnostics.push(PackageDiagnostic {
                 location,
-                folder: Some(id.to_string()),
+                folder: Some(package.id().to_string()),
                 problem: PackageProblem::DuplicateId {
-                    taken: taken.profile.id.clone(),
+                    kind: P::KIND,
+                    taken: taken.id().clone(),
                 },
             }),
             None => {
-                published.insert(id.collision_key(), definition);
+                published.insert(key, package);
             }
         }
     }

@@ -1,4 +1,4 @@
-//! The world package: the world she lives in, which her package brings and
+//! The world package: the world she lives in, which her package names and
 //! the home keeps, and her body there. Its store is that world's files in
 //! the home, which her host hands it in the place of a store of her own,
 //! beside what her package says of her needs. Before each model call she is
@@ -52,23 +52,28 @@ const NAMED: &str = "What it is called.";
 const UNAVAILABLE: &str = "Your world could not be reached just now.";
 
 /// The list's factory of the world, which a host builds itself, handing it
-/// the world her package brings, what it says of her needs and that world's
-/// files: built anywhere else, it is refused.
+/// the world she lives in, what her package says of her needs and that
+/// world's files: built anywhere else, it is refused.
 pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> {
     Err(PluginError::new(format!(
-        "{WORLD_PLUGIN} is built by the plugin host, which hands it the world her package brings \
-         and that world's files"
+        "{WORLD_PLUGIN} is built by the plugin host, which hands it the world she lives in and \
+         that world's files"
     )))
 }
 
-/// How a host builds the world her package brings, `world`, for her, whose
-/// package says `needs` of her needs, none when it says she has none.
-pub(crate) fn factory(world: WorldDefinition, needs: Option<NeedsDefinition>) -> Box<Factory> {
+/// How a host builds the world she lives in for her, whose package says
+/// `needs` of her needs, none when it says she has none: `package`, the
+/// world's package, is what its living world is made from when it is not
+/// made yet, none when no package of it is here.
+pub(crate) fn factory(
+    package: Option<WorldDefinition>,
+    needs: Option<NeedsDefinition>,
+) -> Box<Factory> {
     Box::new(move |_input: &FactoryInput<'_>| {
         let kinds: Vec<&str> = Kind::ALL.iter().map(|kind| kind.name()).collect();
 
         Ok(Arc::new(WorldPlugin {
-            world: world.clone(),
+            package: package.clone(),
             needs: needs.clone(),
             tools: vec![
                 tool(
@@ -148,9 +153,9 @@ pub(crate) fn factory(world: WorldDefinition, needs: Option<NeedsDefinition>) ->
 
 #[derive(Debug)]
 struct WorldPlugin {
-    /// The world her package brings, which the home's is made from the
-    /// first time it is read.
-    world: WorldDefinition,
+    /// The package of the world she lives in, which its living world is
+    /// made from the first time it is read; none when none is here.
+    package: Option<WorldDefinition>,
     /// What her package says of her needs: none when it says she has none.
     needs: Option<NeedsDefinition>,
     tools: Vec<ProvidedTool>,
@@ -214,15 +219,16 @@ impl RuntimePlugin for WorldPlugin {
         let wrote = context
             .turn_text()
             .is_some_and(|text| text.current_user_message.is_some());
-        let (world, needs, her, now) = (
-            self.world.clone(),
+        let (package, needs, her, now) = (
+            self.package.clone(),
             self.needs.clone(),
             context.turn()?.character.id.clone(),
             Timestamp::now(),
         );
         let told = her.clone();
         let (herself, here, asleep, passed_over) = leased(store(context)?, move |files| {
-            let mut living = LivingWorld::read(files, &world, &told, needs.as_ref(), &now)?;
+            let mut living =
+                LivingWorld::read(files, package.as_ref(), &told, needs.as_ref(), &now)?;
 
             if wrote {
                 living.person_wrote(files, &now)?;
@@ -269,14 +275,14 @@ impl RuntimePlugin for WorldPlugin {
         context: &HookContext,
     ) -> Result<ToolCallOutcome, PluginError> {
         let request = Request::of(call)?;
-        let (world, needs, her, now) = (
-            self.world.clone(),
+        let (package, needs, her, now) = (
+            self.package.clone(),
             self.needs.clone(),
             context.turn()?.character.id.clone(),
             Timestamp::now(),
         );
         let ran = leased(store(context)?, move |files| {
-            Ok(request.run(files, &world, needs.as_ref(), &her, &now))
+            Ok(request.run(files, package.as_ref(), needs.as_ref(), &her, &now))
         })
         .await;
 
@@ -313,18 +319,19 @@ impl Request {
         }
     }
 
-    /// What the call comes to in the world `world` makes, as `files` keep
-    /// it, for `her`, whose package says `needs` of her needs, at `now`:
-    /// what she reads, which says so when it woke her, and its record.
+    /// What the call comes to in her world as `files` keep it, made from
+    /// `package` when it is not made yet, for `her`, whose package says
+    /// `needs` of her needs, at `now`: what she reads, which says so when
+    /// it woke her, and its record.
     fn run(
         self,
         files: &mut LeasedStore<'_>,
-        world: &WorldDefinition,
+        package: Option<&WorldDefinition>,
         needs: Option<&NeedsDefinition>,
         her: &Identifier,
         now: &Timestamp,
     ) -> Result<Answered, WorldError> {
-        let mut living = LivingWorld::read(files, world, her, needs, now)?;
+        let mut living = LivingWorld::read(files, package, her, needs, now)?;
         let asleep = living.is_asleep();
         let (mut output, deed) = match self {
             Self::Go(Going { place }) => {

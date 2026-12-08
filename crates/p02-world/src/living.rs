@@ -3,10 +3,11 @@
 //! living there, where she is and since when, what she is doing, whether
 //! she sleeps and how her needs stand; `places/<place id>.json`, the things
 //! in a place; and `journal.jsonl`, what happened there, a line each. It is
-//! made from the world a package brings the first time it is read, and from
-//! then on stands by itself. Documents are replaced whole, the journal is
-//! only appended to, and every read is forgiving: what cannot be used is
-//! passed over and said, and the rest of the world works.
+//! made from the world's package the first time it is read, and from then
+//! on stands by itself, read with no package at hand. Documents are
+//! replaced whole, the journal is only appended to, and every read is
+//! forgiving: what cannot be used is passed over and said, and the rest of
+//! the world works.
 //!
 //! It is read for one character, who lives there from then on, and what is
 //! done in it is done by her or by the person. Whatever reads or changes it
@@ -56,7 +57,16 @@ const MOST_TIMES: u32 = 12;
 const NEWEST_LINES: usize = 200;
 
 const UNREAD_WORLD: &str =
-    "the world's own file does not read, and the world was made again from her package's";
+    "the world's own file does not read, and the world was made again from its package";
+
+/// Why a world is not read: its own file is missing or does not read, and
+/// no package of it is at hand to make it from.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the world's own file is missing or does not read, and no package of it is here to make it \
+     from"
+)]
+struct Unmade;
 
 /// A place in a world: its id, its name, the icon and the tint it is drawn
 /// with, and the person's words for its name, once they are made.
@@ -382,7 +392,7 @@ impl Place {
         self.translation.as_deref()
     }
 
-    fn of(definition: &PlaceDefinition) -> Self {
+    pub(crate) fn of(definition: &PlaceDefinition) -> Self {
         Self {
             id: definition.id.clone(),
             name: definition.name.as_str().to_owned(),
@@ -658,23 +668,24 @@ impl View {
 }
 
 impl LivingWorld {
-    /// The world `definition` makes, as `files` keep it, read at `now` for
-    /// `her`, whose package says `her_needs` of her needs, none when it
-    /// says she has none: made from the definition the first time it is
-    /// read, and from then on as they keep it, whatever the definition
-    /// says. A world whose own file does not read is made again, and each
-    /// of its places keeps the things it keeps. She lives at its first
-    /// place from `now` on while she lives there not yet; everyone living
-    /// there is brought up to `now`; and her needs are made to agree with
-    /// her package. Every other character's needs stay as they are kept,
-    /// since her package is not at hand.
+    /// The world as `files` keep it, read at `now` for `her`, whose package
+    /// says `her_needs` of her needs, none when it says she has none: made
+    /// from `package`, the world's package, the first time it is read, and
+    /// from then on as they keep it, with or without a package at hand. A
+    /// world whose own file does not read is made again from its package,
+    /// and each of its places keeps the things it keeps. She lives at its
+    /// first place from `now` on while she lives there not yet; everyone
+    /// living there is brought up to `now`; and her needs are made to agree
+    /// with her package. Every other character's needs stay as they are
+    /// kept, since her package is not at hand.
     ///
     /// # Errors
     ///
-    /// The store's, when it fails.
+    /// The store's, when it fails, or when the world is to be made and no
+    /// package is at hand.
     pub fn read(
         files: &mut dyn LeasedFiles,
-        definition: &WorldDefinition,
+        package: Option<&WorldDefinition>,
         her: &Identifier,
         her_needs: Option<&NeedsDefinition>,
         now: &Timestamp,
@@ -683,16 +694,18 @@ impl LivingWorld {
         let kept = document
             .as_ref()
             .and_then(|document| Self::kept(document, her, her_needs));
-        let (mut world, mut changed) = if let Some(world) = kept {
-            (world, false)
-        } else {
-            let mut made = Self::made(files, definition, her, her_needs, now)?;
+        let (mut world, mut changed) = match (kept, package) {
+            (Some(world), _) => (world, false),
+            (None, Some(package)) => {
+                let mut made = Self::made(files, package, her, her_needs, now)?;
 
-            if document.is_some() {
-                made.passed_over.push(UNREAD_WORLD.to_owned());
+                if document.is_some() {
+                    made.passed_over.push(UNREAD_WORLD.to_owned());
+                }
+
+                (made, true)
             }
-
-            (made, true)
+            (None, None) => return Err(StoreError::Store(Box::new(Unmade))),
         };
 
         if !world.characters.contains_key(her) {
@@ -1318,18 +1331,18 @@ impl LivingWorld {
         })
     }
 
-    /// The world `definition` makes at `now`, for `her`, whose package says
+    /// The world `package` makes at `now`, for `her`, whose package says
     /// `her_needs` of her needs: its places in order, each with its things
     /// as things from the world itself, but a place whose things are kept
     /// already, which keeps them. Its own file is not written yet.
     fn made(
         files: &mut dyn LeasedFiles,
-        definition: &WorldDefinition,
+        package: &WorldDefinition,
         her: &Identifier,
         her_needs: Option<&NeedsDefinition>,
         now: &Timestamp,
     ) -> Result<Self, StoreError> {
-        for place in &definition.places {
+        for place in &package.places {
             let file = things_file(&place.id);
 
             if files.read_json(&file)?.is_none() {
@@ -1352,9 +1365,9 @@ impl LivingWorld {
         }
 
         Ok(Self {
-            name: definition.name.as_str().to_owned(),
+            name: package.name.as_str().to_owned(),
             translation: None,
-            places: definition.places.iter().map(Place::of).collect(),
+            places: package.places().collect(),
             characters: BTreeMap::new(),
             doing_translations: BTreeMap::new(),
             translated_into: None,
@@ -1800,7 +1813,7 @@ mod tests {
     /// The port as its files keep it, read for Mira at `now`, whose package
     /// says she has no needs.
     fn hers(files: &mut Files, now: &Timestamp) -> LivingWorld {
-        LivingWorld::read(files, &port(), &mira(), None, now).unwrap()
+        LivingWorld::read(files, Some(&port()), &mira(), None, now).unwrap()
     }
 
     /// What a package says of her needs, as it writes it.
@@ -1873,7 +1886,7 @@ mod tests {
     }
 
     #[test]
-    fn a_world_is_made_once_from_its_definition_and_then_stands_by_itself() {
+    fn a_world_is_made_once_from_its_package_and_then_stands_by_itself_with_no_package_at_hand() {
         let mut files = Files::default();
         let mut world = hers(&mut files, &morning());
         let here = world.here(&mut files, &morning()).unwrap();
@@ -1919,16 +1932,10 @@ mod tests {
         );
         assert_ne!(here.things[0].id, here.things[1].id);
 
-        let later = WorldDefinition::from_value(&json!({
-            "id": "the-port",
-            "name": "The New Port",
-            "places": [{"id": "harbour", "name": "The Harbour"}],
-        }))
-        .unwrap();
         let kept = files.documents.clone();
         let mut again = LivingWorld::read(
             &mut files,
-            &later,
+            None,
             &mira(),
             None,
             &at("2026-11-27T09:00:00.000Z"),
@@ -2382,7 +2389,7 @@ mod tests {
         );
         assert_eq!(
             new(
-                LivingWorld::read(&mut files, &port(), &juno, None, &morning())
+                LivingWorld::read(&mut files, Some(&port()), &juno, None, &morning())
                     .unwrap()
                     .here(&mut files, &morning())
                     .unwrap(),
@@ -2925,7 +2932,7 @@ mod tests {
         let mut files = Files::default();
         let ordinary = needs(&json!({}));
         let read = |files: &mut Files, her: &Identifier, now: &str| {
-            LivingWorld::read(files, &port(), her, Some(&ordinary), &at(now)).unwrap()
+            LivingWorld::read(files, Some(&port()), her, Some(&ordinary), &at(now)).unwrap()
         };
 
         read(&mut files, &juno(), "2026-12-07T00:00:00.000Z");
@@ -3067,7 +3074,7 @@ mod tests {
         let package = needs(&json!({"own": [sweet_tooth(10)]}));
         let mut world = LivingWorld::read(
             &mut files,
-            &port(),
+            Some(&port()),
             &mira(),
             Some(&package),
             &at("2026-12-07T08:00:00.000Z"),
@@ -3183,7 +3190,7 @@ mod tests {
             }))
         };
         let read = |files: &mut Files, her: &Identifier, package: Option<&NeedsDefinition>, now| {
-            LivingWorld::read(files, &port(), her, package, &at(now)).unwrap()
+            LivingWorld::read(files, Some(&port()), her, package, &at(now)).unwrap()
         };
         // Her needs as her world keeps them.
         let kept =
@@ -3279,7 +3286,7 @@ mod tests {
         let ordinary = needs(&json!({}));
         let mut world = LivingWorld::read(
             &mut files,
-            &port(),
+            Some(&port()),
             &mira(),
             Some(&ordinary),
             &at("2026-12-07T08:00:00.000Z"),
@@ -3341,7 +3348,8 @@ mod tests {
             );
         }
 
-        let mut without = LivingWorld::read(&mut files, &port(), &juno(), None, &five).unwrap();
+        let mut without =
+            LivingWorld::read(&mut files, Some(&port()), &juno(), None, &five).unwrap();
 
         assert_eq!(without.needs(&mut files, &five).unwrap(), None);
         assert_eq!(

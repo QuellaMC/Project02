@@ -1,8 +1,8 @@
 //! A character's package as a person adds her from a file and removes her:
-//! who a file holds and what adding her would do, and what came of adding
-//! or removing her; and her portrait, as her package holds it. The file is
-//! the body itself, as the person's file holds it, so no type of the wire
-//! reads it.
+//! who a file holds, where she would live and what adding her would do,
+//! and what came of adding or removing her; and her portrait, as her
+//! package holds it. The file is the body itself, as the person's file
+//! holds it, so no type of the wire reads it.
 
 use p02_core::SpeakerName;
 use p02_shared::Identifier;
@@ -41,11 +41,52 @@ pub enum CharacterPreviewOutcome {
         /// WebP.
         #[serde(skip_serializing_if = "Option::is_none")]
         portrait: Option<Portrait>,
+        /// The world she would live in, when her file names one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        world: Option<Box<WorldPreview>>,
     },
     Refused {
         reason: CharacterPreviewRefusal,
         message: String,
     },
+}
+
+/// The world the character a file holds would live in, as far as her file
+/// or the home knows it: its id, its name, which is its id when nothing
+/// knows it, its places in order, none when nothing knows them, and how it
+/// stands.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+pub struct WorldPreview {
+    pub id: Identifier,
+    pub name: String,
+    pub places: Vec<PlacePreview>,
+    pub standing: WorldStanding,
+}
+
+/// A place of the world a preview shows: its name, and the icon and the
+/// tint it is drawn with.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+pub struct PlacePreview {
+    pub name: String,
+    pub icon: String,
+    pub tint: String,
+}
+
+/// How the world the character a file holds would live in stands.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum WorldStanding {
+    /// Her file brings it, and adding her puts it in the home.
+    ComesWithHer,
+    /// It is here already, whatever her file brings.
+    AlreadyHere,
+    /// It is not here, and her file does not bring it: she would run
+    /// without one, as `message` says.
+    NotHere { message: String },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]

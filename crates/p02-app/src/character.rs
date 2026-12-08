@@ -276,10 +276,10 @@ fn not_ready(id: &Identifier, health: &CharacterHealth) -> String {
 /// when she was built: who she is, her data, the name the person goes by,
 /// the model she answers with, or what she needs for one, the model her
 /// translator asks, or what it needs for one, the plugins she answers with,
-/// the world she lives in, by its id, when her package brings one, her
-/// model's window, and those settings and the home's sign-in to the plan
-/// she or her translator thinks with, if either does, which her next
-/// request compares with what they are then.
+/// her model's window, and those settings, the world she lives in among
+/// them, and the home's sign-in to the plan she or her translator thinks
+/// with, if either does, which her next request compares with what they
+/// are then.
 #[derive(Debug)]
 struct Built {
     character: Character,
@@ -289,7 +289,6 @@ struct Built {
     model: Result<Arc<dyn RoleModelAdapter>, String>,
     translator: Result<Arc<dyn RoleModelAdapter>, String>,
     host: PluginHost,
-    lives_in: Option<Identifier>,
     settings: CharacterSettings,
     signed_in: Option<PlanAccount>,
 }
@@ -1366,7 +1365,7 @@ async fn take_turn(
     let line = cause.line();
     let committed = AtomicBool::new(line.is_none());
     let running = Mutex::new(turn);
-    let lives_in = built.lives_in.clone();
+    let lives_in = built.settings.world().map(|hers| hers.id.clone());
     let listener = |progress: Progress| {
         if matches!(progress, Progress::UserMessage { .. }) {
             committed.store(true, Ordering::Relaxed);
@@ -1428,8 +1427,8 @@ async fn take_turn(
 /// catalog for her phone to read, the internet her apps reach, the
 /// person's connections they ask a model through, until `stop`, her
 /// conversation with the person as her phone's own apps show it, and the
-/// world her package brings, with what it says of her needs and the world's
-/// files in the home.
+/// world she lives in, with what her package says of her needs and the
+/// world's files in the home.
 fn assemble(
     world: &Arc<World>,
     id: &Identifier,
@@ -1480,11 +1479,11 @@ fn assemble(
         Arc::new(chats),
     )
     .sleep(definition.sleep);
-    let builder = match &definition.world {
+    let builder = match settings.world() {
         Some(hers) => builder.world(
-            hers.clone(),
+            hers.package.clone(),
             definition.needs.clone(),
-            world.home.world_files(hers.id()),
+            world.home.world_files(&hers.id),
         ),
         None => builder,
     };
@@ -1515,7 +1514,6 @@ fn assemble(
             model,
             translator,
             host,
-            lives_in: definition.world.as_ref().map(|hers| hers.id().clone()),
             settings,
             signed_in,
         },

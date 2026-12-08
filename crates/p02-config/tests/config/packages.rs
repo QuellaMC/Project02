@@ -96,11 +96,11 @@ fn her_first_start_writes_only_her_packages_settings_for_the_plugins_this_build_
     );
 }
 
-/// The world's plugin runs for Mira, whose package brings a world, and for
-/// no character whose package brings none, whatever her package or her
+/// The world's plugin runs for Mira, whose world comes with the app, and
+/// for no character whose package names none, whatever her package or her
 /// settings say: she starts without it, warned of it.
 #[test]
-fn the_worlds_plugin_runs_exactly_for_a_character_whose_package_brings_a_world() {
+fn the_worlds_plugin_runs_exactly_for_a_character_whose_world_is_here() {
     let world = World::new();
     let runs = |character: &str| {
         world

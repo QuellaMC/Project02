@@ -12,6 +12,7 @@ use p02_contracts::ConfigField;
 use p02_shared::{Fingerprint, Identifier};
 use p02_store::{CharacterData, Home, SettingsDocument, StorageError};
 use p02_wire::{Code, ConfigTarget, Diagnostic, Namespace, Source};
+use p02_world::WORLD_PLUGIN;
 use serde_json::{Map, Value, json};
 
 use crate::activation;
@@ -20,9 +21,10 @@ use crate::declaration::{Declared, Layer, Sections, Target, authorable, outside_
 use crate::document::{Document, Read, Stanza, ignored_key, unknown};
 use crate::host::{HostSettings, host_fields};
 use crate::materialize::merged_overlay;
+use crate::world::{WorldHere, lives_in};
 
 /// A target's settings, resolved: the home's, or one character's over the
-/// home's.
+/// home's, with the world she lives in when it is here.
 pub struct Resolution<'s> {
     target: Target,
     layers: Layers,
@@ -30,6 +32,7 @@ pub struct Resolution<'s> {
     host: Vec<Field<'s>>,
     resolved: Vec<Section<'s>>,
     diagnostics: Vec<Diagnostic>,
+    world: Option<WorldHere>,
 }
 
 /// Names whose settings they are, by their fingerprint and findings, and
@@ -292,7 +295,9 @@ impl<'s> Resolution<'s> {
 
     /// The settings `character` runs on: her overlay over the home's, with
     /// her package's settings in it as her next start will have merged
-    /// them, while the fingerprint stays that of the overlay her file holds.
+    /// them, while the fingerprint stays that of the overlay her file holds;
+    /// and the world she lives in, the one place that says so, which the
+    /// world's plugin runs in only while it is here.
     ///
     /// # Errors
     ///
@@ -333,13 +338,16 @@ impl<'s> Resolution<'s> {
             },
             skipped,
         );
-        let worldless = activation::worldless(character, &mut resolution.resolved);
-        let unmet = activation::expected(character, &resolution.resolved)
+        let world = lives_in(home, character);
+        let expected = activation::expected(character, &resolution.resolved);
+        let worldless = activation::worldless(character, world.as_ref(), &mut resolution.resolved);
+        let unmet = expected
             .into_iter()
             .chain(worldless)
             .chain(activation::not_set_up(&resolution.resolved));
 
         resolution.diagnostics.extend(unmet);
+        resolution.world = world;
         Ok(resolution)
     }
 
@@ -406,6 +414,7 @@ impl<'s> Resolution<'s> {
             host,
             resolved,
             diagnostics: all,
+            world: None,
         }
     }
 
@@ -421,8 +430,8 @@ impl<'s> Resolution<'s> {
     /// not used, sections named that this build lacks, host values held
     /// outside their scope or refused, what of her package's settings is
     /// skipped, what is wrong with each section, the plugins her package
-    /// expects that she does not run, the world's she does not run since her
-    /// package brings no world, and those she has switched on before their
+    /// expects that she does not run, the world's she does not run since she
+    /// lives in no world here, and those she has switched on before their
     /// setup is finished.
     #[must_use]
     pub fn diagnostics(&self) -> &[Diagnostic] {
@@ -447,16 +456,17 @@ impl<'s> Resolution<'s> {
         })
     }
 
-    /// What a character runs on by these settings: the host's values, and
-    /// the plugins that run by them, each with its values in effect, so a
-    /// field left to its default and one set to the same value run her
-    /// alike. Two that are equal run the same character, so a running one
-    /// is rebuilt only when hers differ from those she was built from, a
-    /// plugin whose setup was finished or undone among them.
+    /// What a character runs on by these settings: the host's values, the
+    /// plugins that run by them, each with its values in effect, so a field
+    /// left to its default and one set to the same value run her alike, and
+    /// the world she lives in while the world's plugin is among them. Two
+    /// that are equal run the same character, so a running one is rebuilt
+    /// only when hers differ from those she was built from, a plugin whose
+    /// setup was finished or undone, or a world come or gone, among them.
     #[must_use]
     pub fn settings(&self) -> CharacterSettings {
         let host = HostSettings::of(&self.host);
-        let plugins = self
+        let plugins: Vec<(Identifier, Map<String, Value>)> = self
             .resolved
             .iter()
             .filter(|section| {
@@ -470,8 +480,16 @@ impl<'s> Resolution<'s> {
                 )
             })
             .collect();
+        let world = self
+            .world
+            .clone()
+            .filter(|_| plugins.iter().any(|(id, _)| id.as_str() == WORLD_PLUGIN));
 
-        CharacterSettings { host, plugins }
+        CharacterSettings {
+            host,
+            plugins,
+            world,
+        }
     }
 
     /// The value in effect for field `field` of the section `id` of
@@ -511,14 +529,16 @@ impl<'s> Resolution<'s> {
     }
 }
 
-/// What a character runs on: the host's values, and each plugin that runs
-/// by her settings with each of its values in effect by field name, a
-/// declared default among them, secrets in the clear, for the plugin host
-/// to resolve against its manifest.
+/// What a character runs on: the host's values, each plugin that runs by
+/// her settings with each of its values in effect by field name, a declared
+/// default among them, secrets in the clear, for the plugin host to resolve
+/// against its manifest, and the world she lives in while the world's
+/// plugin runs.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CharacterSettings {
     host: HostSettings,
     plugins: Vec<(Identifier, Map<String, Value>)>,
+    world: Option<WorldHere>,
 }
 
 impl CharacterSettings {
@@ -533,9 +553,18 @@ impl CharacterSettings {
     pub fn plugins(&self) -> impl Iterator<Item = (&Identifier, &Map<String, Value>)> {
         self.plugins.iter().map(|(id, values)| (id, values))
     }
+
+    /// The world she lives in, which the world's plugin runs in: none when
+    /// her package names none, the one it names is not here, or her
+    /// settings switch the plugin off.
+    #[must_use]
+    pub fn world(&self) -> Option<&WorldHere> {
+        self.world.as_ref()
+    }
 }
 
-/// Names the plugins and their fields only: the values include secrets.
+/// Names the plugins and their fields only, and the world by its id: the
+/// values include secrets.
 impl fmt::Debug for CharacterSettings {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -549,6 +578,7 @@ impl fmt::Debug for CharacterSettings {
                     .map(|(id, values)| (id, values.keys().collect::<Vec<_>>()))
                     .collect::<Vec<_>>(),
             )
+            .field("world", &self.world.as_ref().map(|world| &world.id))
             .finish()
     }
 }
