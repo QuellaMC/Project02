@@ -563,11 +563,12 @@ export type LayoutWhen = { field: Identifier, is: ReadonlyArray<string>, };
  * A thing the person leaves her in a place of her world: its name, one
  * line of 128 characters at most; its kind, by the id of one of the
  * world's kinds; the place, by its id; their note, when they write one,
- * not blank and 280 characters at most, which may have several lines; and,
+ * not blank and 280 characters at most, which may have several lines;
  * for a kind that runs out, how many times it is enough for, from 1 to 12,
- * once when they say nothing.
+ * once when they say nothing; and, when they leave it for one of those
+ * living there, whom it is for, by her id.
  */
-export type LeaveThingBody = { name: string, kind: string, place: string, note?: string, enough?: number, };
+export type LeaveThingBody = { name: string, kind: string, place: string, note?: string, enough?: number, for?: string, };
 
 /**
  * What came of leaving her a thing: the thing as her world now holds it,
@@ -575,7 +576,7 @@ export type LeaveThingBody = { name: string, kind: string, place: string, note?:
  */
 export type LeaveThingOutcome = { "status": "ok", thing: WorldThing, } | { "status": "refused", reason: LeaveThingRefusal, message: string, } | { "status": "failed", message: string, };
 
-export type LeaveThingRefusal = "unknown_character" | "no_world" | "unknown_place" | "unknown_kind" | "invalid_name" | "invalid_note" | "invalid_enough" | "no_room" | "not_translated";
+export type LeaveThingRefusal = "unknown_character" | "no_world" | "unknown_place" | "not_living_there" | "unknown_kind" | "invalid_name" | "invalid_note" | "invalid_enough" | "no_room" | "not_translated";
 
 /**
  * How a readout's reading moves, in milliseconds since the epoch.
@@ -1421,13 +1422,14 @@ export type WorldStanding = { "status": "comes_with_her" } | { "status": "alread
 
 /**
  * A thing in a place: the id the world gave it, its name, icon and tint,
- * how many times it is enough for when it runs out, whom it is from, when
- * it came, the note the person left with it when they wrote one, and, for
- * a thing the person left, the characters who have been told of it where
- * it is. Until a character has, it is new to her; what the world itself
- * brought and what she made never are.
+ * how many times it is enough for when it runs out, whom it is from, whom
+ * the person left it for, by her id, when they left it for one of those
+ * living there, when it came, the note the person left with it when they
+ * wrote one, and, for a thing the person left, the characters who have
+ * been told of it where it is. Until a character has, it is new to her;
+ * what the world itself brought and what she made never are.
  */
-export type WorldThing = { id: string, name: WorldWords, icon: string, tint: string, enough?: WorldEnough, from: WorldHand, came: Timestamp, note?: WorldWords, seen: ReadonlyArray<Identifier>, };
+export type WorldThing = { id: string, name: WorldWords, icon: string, tint: string, enough?: WorldEnough, from: WorldHand, for?: Identifier, came: Timestamp, note?: WorldWords, seen: ReadonlyArray<Identifier>, };
 
 /**
  * Everything a person sees of a world: its id and name; its places in

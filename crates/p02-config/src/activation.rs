@@ -8,7 +8,7 @@ use p02_wire::{Code, Diagnostic, Namespace};
 use p02_world::WORLD_PLUGIN;
 
 use crate::resolve::{Section, Status};
-use crate::world::WorldHere;
+use crate::world::LivesIn;
 
 /// The plugins `character`'s package expects that she does not run,
 /// `resolved` being her sections: a warning each, and she starts without
@@ -52,12 +52,12 @@ pub(crate) fn expected(
 }
 
 /// The world's plugin, when `resolved`, her sections, switch it on but
-/// `character` lives in no world here, `lives_in` being none: her package
-/// names none, or the one it names is not here. She lives through the
-/// plugin in her world, so it does not run, and a warning says why.
+/// she lives in no world here, as `lives_in` says where she lives: her
+/// package names none, or the one she lives in is not here. She lives
+/// through the plugin in her world, so it does not run, and a warning says
+/// why.
 pub(crate) fn worldless(
-    character: &CharacterDefinition,
-    lives_in: Option<&WorldHere>,
+    lives_in: Option<&LivesIn>,
     resolved: &mut [Section<'_>],
 ) -> Option<Diagnostic> {
     let section = resolved.iter_mut().find(|section| {
@@ -65,7 +65,9 @@ pub(crate) fn worldless(
             && section.declared.id().as_str() == WORLD_PLUGIN
     })?;
 
-    if lives_in.is_some() || !matches!(section.status, Status::Active(_)) {
+    let here = lives_in.is_some_and(|lives_in| lives_in.here.is_some());
+
+    if here || !matches!(section.status, Status::Active(_)) {
         return None;
     }
 
@@ -76,13 +78,15 @@ pub(crate) fn worldless(
     Some(
         Diagnostic::warning(
             Code::PluginNotRunning,
-            match &character.world {
+            match lives_in {
                 None => {
                     format!("Her package brings no world, so she is running without {without}.")
                 }
-                Some(world) => format!(
-                    "Her world \"{world}\" is not here, so she is running without {without}. Add \
-                     her again from a character file that brings it."
+                Some(lives_in) => format!(
+                    "Her world \"{}\" is not here, so she is running without {without}. Add her \
+                     again from a character file that brings it, or give her another world to \
+                     live in.",
+                    lives_in.id
                 ),
             },
         )

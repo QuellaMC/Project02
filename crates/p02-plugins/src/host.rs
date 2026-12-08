@@ -21,7 +21,7 @@ use crate::management;
 use crate::phone::{self, AppCatalog, AppInternet, Connections, PHONE_PLUGIN};
 use crate::policy;
 use crate::turn::Turn;
-use crate::world;
+use crate::world::{self, LivingThere};
 
 /// Builds an instance of a plugin from its manifest and resolved config: a
 /// plugin's `create`, or any function of its shape.
@@ -52,13 +52,14 @@ pub struct PluginHostBuilder {
 }
 
 /// What the world's plugin is built with: the package of the world she
-/// lives in, when one is here, what her package says of her needs, and the
-/// world's files in the home.
+/// lives in, when one is here, what her package says of her needs, the
+/// world's files in the home, and who lives there now.
 #[derive(Debug)]
 struct WorldParts {
     package: Option<WorldDefinition>,
     needs: Option<NeedsDefinition>,
     files: Arc<dyn FileStoreBackend>,
+    living_there: Arc<dyn LivingThere>,
 }
 
 /// A plugin as it is enabled: its manifest, the values its character's
@@ -194,20 +195,23 @@ impl PluginHost {
 impl PluginHostBuilder {
     /// The world she lives in: its package, `package`, when one is here to
     /// make its living world from, what her package says of her needs,
-    /// `needs`, none when it says she has none, and the world's files in the
-    /// home, `files`: what the world's plugin is built with, and the store it
-    /// is handed in the place of one in her data.
+    /// `needs`, none when it says she has none, the world's files in the
+    /// home, `files`, and who lives there now, `living_there`: what the
+    /// world's plugin is built with, and the store it is handed in the
+    /// place of one in her data.
     #[must_use]
     pub fn world(
         mut self,
         package: Option<WorldDefinition>,
         needs: Option<NeedsDefinition>,
         files: Arc<dyn FileStoreBackend>,
+        living_there: Arc<dyn LivingThere>,
     ) -> Self {
         self.world = Some(WorldParts {
             package,
             needs,
             files,
+            living_there,
         });
         self
     }
@@ -301,9 +305,10 @@ impl PluginHostBuilder {
                         package,
                         needs,
                         files,
+                        living_there,
                     }),
                 ) => (
-                    world::factory(package.clone(), needs.clone()),
+                    world::factory(package.clone(), needs.clone(), Arc::clone(living_there)),
                     Some(Arc::clone(files)),
                 ),
                 _ => (factory, None),

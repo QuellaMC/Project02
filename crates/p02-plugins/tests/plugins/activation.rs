@@ -13,7 +13,7 @@ use p02_world::WorldDefinition;
 use serde_json::{Map, Value, json};
 
 use crate::storage::{Files, Storage};
-use crate::support::{Enable, Probe, Scripted, Seen, Spec, Verbose, builder, turn};
+use crate::support::{Alone, Enable, Probe, Scripted, Seen, Spec, Verbose, builder, turn};
 
 #[test]
 fn a_plugin_enabled_twice_or_built_in_vain_is_refused_at_activation() {
@@ -97,7 +97,12 @@ async fn the_listed_plugins_activate_together() {
         .unwrap()
         .iter()
         .fold(
-            builder(Storage::new()).world(Some(world), None, Arc::new(Files::default())),
+            builder(Storage::new()).world(
+                Some(world),
+                None,
+                Arc::new(Files::default()),
+                Arc::new(Alone),
+            ),
             |builder, (manifest, _, factory)| {
                 builder.plugin(manifest.clone(), set_up.clone(), *factory)
             },

@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 
-use crate::support::{Quiet, Unconnected, builder, id, nowhere, offline};
+use crate::support::{Alone, Quiet, Unconnected, builder, id, nowhere, offline};
 
 /// How long a test waits for a settings document's lock.
 const SETTINGS_WAIT: Duration = Duration::from_secs(5);
@@ -153,7 +153,12 @@ impl MiraHome {
                     Arc::new(Unconnected),
                     Arc::new(Quiet),
                 )
-                .world(world.package.clone(), mira.needs.clone(), files)
+                .world(
+                    world.package.clone(),
+                    mira.needs.clone(),
+                    files,
+                    Arc::new(Alone),
+                )
                 .sleep(mira.sleep),
                 |builder, (plugin, values)| {
                     let (manifest, _, factory) = bundled(plugin.as_str());

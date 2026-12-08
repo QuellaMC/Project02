@@ -49,7 +49,7 @@ use crate::phone::HerChats;
 use crate::reconcile::settings_now;
 use crate::rings::{Rings, rang, ringing};
 use crate::translator::Between;
-use crate::world::asleep;
+use crate::world::{Residents, asleep};
 
 /// What a character whose settings choose no AI service needs, which the
 /// settings page answers.
@@ -1427,8 +1427,8 @@ async fn take_turn(
 /// catalog for her phone to read, the internet her apps reach, the
 /// person's connections they ask a model through, until `stop`, her
 /// conversation with the person as her phone's own apps show it, and the
-/// world she lives in, with what her package says of her needs and the
-/// world's files in the home.
+/// world she lives in, with what her package says of her needs, the world's
+/// files in the home and who lives there now.
 fn assemble(
     world: &Arc<World>,
     id: &Identifier,
@@ -1484,6 +1484,10 @@ fn assemble(
             hers.package.clone(),
             definition.needs.clone(),
             world.home.world_files(&hers.id),
+            Arc::new(Residents {
+                world: Arc::clone(world),
+                id: hers.id.clone(),
+            }),
         ),
         None => builder,
     };

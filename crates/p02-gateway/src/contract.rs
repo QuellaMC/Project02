@@ -390,6 +390,7 @@ fn read() -> Vec<(&'static str, Value)> {
                 "place": "flat",
                 "note": "For your toast.",
                 "enough": 6,
+                "for": "mira",
             }),
         ),
         reads::<LeaveThingBody>(
@@ -1302,13 +1303,13 @@ fn phone() -> (PhoneApp, Screen) {
 }
 
 /// Mira's world as a person sees it, she speaking Japanese and the person
-/// reading English: a thing from each hand, the person's with their note,
-/// each in her words with what they wrote, enough for a number of times
-/// and seen by her, the others with the person's words for their names, but
-/// one that is the same in both; where she is and what she is doing, a line
-/// of the journal about a thing and one that says what she started, each
-/// with the person's words, and a kind, which runs out; and the thing the
-/// person left.
+/// reading English: a thing from each hand, the person's for her with their
+/// note, each in her words with what they wrote, enough for a number of
+/// times and seen by her, the others with the person's words for their
+/// names, but one that is the same in both; where she is and what she is
+/// doing, a line of the journal about a thing and one that says what she
+/// started, each with the person's words, and a kind, which runs out; and
+/// the thing the person left.
 fn world() -> (WorldView, WorldThing) {
     let id = |text: &str| Identifier::new(text).unwrap();
     let at = Timestamp::new("2026-11-26T09:00:00.000Z").unwrap();
@@ -1324,6 +1325,7 @@ fn world() -> (WorldView, WorldThing) {
         tint: "brown".to_owned(),
         enough: None,
         from,
+        r#for: None,
         came: at.clone(),
         note: None,
         seen: Vec::new(),
@@ -1332,6 +1334,7 @@ fn world() -> (WorldView, WorldThing) {
         icon: "fork".to_owned(),
         tint: "orange".to_owned(),
         enough: Some(WorldEnough { left: 5, of: 6 }),
+        r#for: Some(id("mira")),
         note: Some(words("トーストにどうぞ。", Some("For your toast."), None)),
         seen: vec![id("mira")],
         ..thing(

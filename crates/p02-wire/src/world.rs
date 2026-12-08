@@ -85,11 +85,12 @@ pub struct WorldPlace {
 }
 
 /// A thing in a place: the id the world gave it, its name, icon and tint,
-/// how many times it is enough for when it runs out, whom it is from, when
-/// it came, the note the person left with it when they wrote one, and, for
-/// a thing the person left, the characters who have been told of it where
-/// it is. Until a character has, it is new to her; what the world itself
-/// brought and what she made never are.
+/// how many times it is enough for when it runs out, whom it is from, whom
+/// the person left it for, by her id, when they left it for one of those
+/// living there, when it came, the note the person left with it when they
+/// wrote one, and, for a thing the person left, the characters who have
+/// been told of it where it is. Until a character has, it is new to her;
+/// what the world itself brought and what she made never are.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
@@ -101,6 +102,8 @@ pub struct WorldThing {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enough: Option<WorldEnough>,
     pub from: WorldHand,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub r#for: Option<Identifier>,
     pub came: Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<WorldWords>,
@@ -214,9 +217,10 @@ pub struct WorldKind {
 /// A thing the person leaves her in a place of her world: its name, one
 /// line of 128 characters at most; its kind, by the id of one of the
 /// world's kinds; the place, by its id; their note, when they write one,
-/// not blank and 280 characters at most, which may have several lines; and,
+/// not blank and 280 characters at most, which may have several lines;
 /// for a kind that runs out, how many times it is enough for, from 1 to 12,
-/// once when they say nothing.
+/// once when they say nothing; and, when they leave it for one of those
+/// living there, whom it is for, by her id.
 #[derive(Debug, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(optional_fields)]
@@ -228,6 +232,8 @@ pub struct LeaveThingBody {
     pub note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enough: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#for: Option<String>,
 }
 
 /// What came of leaving her a thing: the thing as her world now holds it,
@@ -260,6 +266,8 @@ pub enum LeaveThingRefusal {
     NoWorld,
     /// The world holds no place of that id.
     UnknownPlace,
+    /// Nobody of that id lives there.
+    NotLivingThere,
     /// The kind is none of the world's.
     UnknownKind,
     /// The name is not one line of 1 to 128 characters.

@@ -501,7 +501,7 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
   expect(worldFile('the-yard')).toBe(yard);
 });
 
-it('characters.world-not-here: a character whose world is nowhere, her file bringing none, previews it as not here in a sentence, and runs without one, her summary saying so plainly', async () => {
+it('characters.world-not-here: a character whose world is nowhere, her file bringing none, previews it as not here in a sentence and what she comes with without it, and runs without one, her summary saying so plainly', async () => {
   const lyra = characterJson('lyra', 'Lyra', {world: 'the-moon'});
   const wire = wireOf(
     await startDaemon(
@@ -511,6 +511,11 @@ it('characters.world-not-here: a character whose world is nowhere, her file brin
   );
 
   expect(await wire.previewCharacter(lyra)).toMatchObject({
+    comesWith: [
+      {kind: 'plugin', id: 'character-memory', displayName: 'Notebook'},
+      {kind: 'plugin', id: 'phone', displayName: 'Phone'},
+      {kind: 'plugin', id: 'session-history', displayName: 'Look Back'},
+    ],
     world: {
       id: 'the-moon',
       name: 'the-moon',
@@ -526,7 +531,7 @@ it('characters.world-not-here: a character whose world is nowhere, her file brin
     character: {
       state: 'ready',
       diagnostic:
-        'Her world "the-moon" is not here, so she is running without World. Add her again from a character file that brings it.',
+        'Her world "the-moon" is not here, so she is running without World. Add her again from a character file that brings it, or give her another world to live in.',
     },
   });
   expect(await wire.world('lyra')).toEqual({

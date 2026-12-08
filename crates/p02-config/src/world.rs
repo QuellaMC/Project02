@@ -1,6 +1,7 @@
-//! Where a character lives: the world her package names, when it is here.
+//! Where a character lives: the world her Lives In names, or else the one
+//! her package names, when it is here.
 
-use p02_characters::{CharacterDefinition, discover_worlds};
+use p02_characters::{CharacterDefinition, WorldPackages, discover_worlds};
 use p02_shared::Identifier;
 use p02_store::Home;
 use p02_world::WorldDefinition;
@@ -14,13 +15,63 @@ pub struct WorldHere {
     pub package: Option<WorldDefinition>,
 }
 
-/// The world `character` lives in, in `home`: the one her package names,
-/// when its living world is there or a package of it is here to make it
-/// from; none when her package names none, or the one it names is neither.
+/// Where a character whose package names a world lives, as her settings
+/// and the home have it: the world her package names; the one she lives
+/// in, which her Lives In names, or else that one; it as the home has it,
+/// when it is here; and the worlds she can be given, each with its name:
+/// the world packages here, in their order, and then the one she lives in,
+/// by its id, while the home keeps it with no package here.
+#[derive(Debug)]
+pub(crate) struct LivesIn {
+    pub(crate) named: Identifier,
+    pub(crate) id: Identifier,
+    pub(crate) here: Option<WorldHere>,
+    pub(crate) choices: Vec<(Identifier, String)>,
+}
+
+impl LivesIn {
+    /// Where `character` lives in `home`, her Lives In naming `chosen`
+    /// when it names a world: none when her package names none, whatever
+    /// her Lives In says.
+    pub(crate) fn of(
+        home: &Home,
+        character: &CharacterDefinition,
+        chosen: Option<Identifier>,
+    ) -> Option<Self> {
+        let named = character.world.clone()?;
+        let id = chosen.unwrap_or_else(|| named.clone());
+        let packages = discover_worlds(home.root());
+        let here = here(home, &packages, &id);
+        let mut choices: Vec<(Identifier, String)> = packages
+            .worlds
+            .iter()
+            .map(|world| (world.id().clone(), world.name().as_str().to_owned()))
+            .collect();
+
+        if here.as_ref().is_some_and(|here| here.package.is_none()) {
+            choices.push((id.clone(), id.to_string()));
+        }
+
+        Some(Self {
+            named,
+            id,
+            here,
+            choices,
+        })
+    }
+}
+
+/// The world of id `id` as `home` has it: none when neither its living
+/// world nor a package of it is here.
 #[must_use]
-pub fn lives_in(home: &Home, character: &CharacterDefinition) -> Option<WorldHere> {
-    let id = character.world.as_ref()?;
-    let package = discover_worlds(home.root()).find(id).cloned();
+pub fn world_here(home: &Home, id: &Identifier) -> Option<WorldHere> {
+    here(home, &discover_worlds(home.root()), id)
+}
+
+/// The world of id `id` as `home` has it, `packages` being the world
+/// packages here.
+fn here(home: &Home, packages: &WorldPackages, id: &Identifier) -> Option<WorldHere> {
+    let package = packages.find(id).cloned();
 
     (package.is_some() || home.keeps_world(id)).then(|| WorldHere {
         id: id.clone(),

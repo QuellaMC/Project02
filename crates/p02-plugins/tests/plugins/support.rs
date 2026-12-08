@@ -21,8 +21,8 @@ use p02_core::{
 use p02_phone::{Account, Chats};
 use p02_plugins::{
     AppCatalog, AppInternet, ConfigControl, ConfirmationDecision, ConfirmationRequest, Confirmer,
-    Connections, FieldChange, FieldChangeOutcome, PluginHost, PluginHostBuilder, PluginSettings,
-    ProposedToolCall, ReadConfigError, ToolCallReport, Turn, Unanswered, list,
+    Connections, FieldChange, FieldChangeOutcome, LivingThere, PluginHost, PluginHostBuilder,
+    PluginSettings, ProposedToolCall, ReadConfigError, ToolCallReport, Turn, Unanswered, list,
 };
 use p02_shared::{BaseUrl, Identifier};
 use p02_wire::{ActivationStatus, AppConnection, HistoryMessage};
@@ -265,6 +265,16 @@ impl Chats for Quiet {
 
     fn newest(&self, _app: &str, _count: usize) -> Result<Vec<HistoryMessage>, String> {
         Ok(Vec::new())
+    }
+}
+
+/// Who lives in her world: nobody but her.
+#[derive(Debug)]
+pub(crate) struct Alone;
+
+impl LivingThere for Alone {
+    fn now(&self) -> Vec<CharacterProfile> {
+        Vec::new()
     }
 }
 

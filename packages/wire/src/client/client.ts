@@ -206,7 +206,7 @@ export type GatewayClient = {
     characterId: string,
     options?: GatewayCallOptions,
   ): Promise<WorldOutcome>;
-  /** Leaves her a thing in a place of her world, with the person's note when they write one; nothing tells her, and she finds it when she is next there. */
+  /** Leaves her a thing in a place of her world, with the person's note when they write one, and for one of those living there when they say whom; nothing tells her, and whoever is next there finds it, told whom it is for. */
   leaveThing(
     characterId: string,
     thing: LeaveThingBody,

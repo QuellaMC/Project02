@@ -1,17 +1,22 @@
-//! The world package: the world she lives in, which her package names and
+//! The world package: the world she lives in, which her settings name and
 //! the home keeps, and her body there. Its store is that world's files in
 //! the home, which her host hands it in the place of a store of her own,
-//! beside what her package says of her needs. Before each model call she is
-//! told how she is, when there is anything to say, and then where she is,
-//! what is there and where else she can go; before that, a turn with a line
-//! of the person's tells her world that they wrote, and nothing else of the
-//! line. Her tools let her go somewhere, make something where she is, use
-//! something there, say what she starts doing and go to sleep, each read and
-//! written under the lease of the hook that calls it; any but going to sleep
-//! wakes her. A thing the person left she is told of as new the first time
-//! she is told what is where it is, with their note; nobody tells her who
-//! left it, and nothing tells her when it is left or taken away.
+//! beside what her package says of her needs and a way to ask who lives
+//! there now, which every read of the world is told. Before each model call
+//! she is told how she is, when there is anything to say, and then where
+//! she is, what is there, where each other character living there is, and
+//! where else she can go; before that, a turn with a line of the person's
+//! tells her world that they wrote, and nothing else of the line. Her tools
+//! let her go somewhere, make something where she is, use something there,
+//! say what she starts doing and go to sleep, each read and written under
+//! the lease of the hook that calls it; any but going to sleep wakes her. A
+//! thing the person left she is told of as new the first time she is told
+//! what is where it is, with their note, and whenever she is told of it,
+//! whom it is for when they left it for one of those living there; nobody
+//! tells her who left it, and nothing tells her when it is left or taken
+//! away.
 
+use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,7 +26,7 @@ use p02_contracts::{
     EvidenceStatus, FactoryInput, FileStore, HookContext, LeasedStore, PluginError, ProvidedTool,
     RuntimePlugin, ToolCall, ToolCallOutcome,
 };
-use p02_core::{Timestamp, ago};
+use p02_core::{CharacterProfile, Timestamp, ago};
 use p02_shared::{Identifier, error_chain, sentence};
 use p02_world::{
     Here, Kind, LivingWorld, NeedsDefinition, NeedsNow, Place, Resident, Thing, WORLD_PLUGIN,
@@ -51,6 +56,15 @@ const NAMED: &str = "What it is called.";
 /// What she reads when her world's files fail.
 const UNAVAILABLE: &str = "Your world could not be reached just now.";
 
+/// Who lives in her world now: the characters whose settings say so, which
+/// the app knows and the world never keeps. Her host's caller supplies it,
+/// and the world's plugin asks it each time it reads her world. Every call
+/// does disk work, so a hook makes it on the blocking pool.
+pub trait LivingThere: Send + Sync + fmt::Debug {
+    /// Each character living in her world now, by her id and her name.
+    fn now(&self) -> Vec<CharacterProfile>;
+}
+
 /// The list's factory of the world, which a host builds itself, handing it
 /// the world she lives in, what her package says of her needs and that
 /// world's files: built anywhere else, it is refused.
@@ -64,10 +78,12 @@ pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>
 /// How a host builds the world she lives in for her, whose package says
 /// `needs` of her needs, none when it says she has none: `package`, the
 /// world's package, is what its living world is made from when it is not
-/// made yet, none when no package of it is here.
+/// made yet, none when no package of it is here; `living_there` says who
+/// lives there now.
 pub(crate) fn factory(
     package: Option<WorldDefinition>,
     needs: Option<NeedsDefinition>,
+    living_there: Arc<dyn LivingThere>,
 ) -> Box<Factory> {
     Box::new(move |_input: &FactoryInput<'_>| {
         let kinds: Vec<&str> = Kind::ALL.iter().map(|kind| kind.name()).collect();
@@ -75,6 +91,7 @@ pub(crate) fn factory(
         Ok(Arc::new(WorldPlugin {
             package: package.clone(),
             needs: needs.clone(),
+            living_there: Arc::clone(&living_there),
             tools: vec![
                 tool(
                     GO,
@@ -158,6 +175,7 @@ struct WorldPlugin {
     package: Option<WorldDefinition>,
     /// What her package says of her needs: none when it says she has none.
     needs: Option<NeedsDefinition>,
+    living_there: Arc<dyn LivingThere>,
     tools: Vec<ProvidedTool>,
 }
 
@@ -207,11 +225,12 @@ impl RuntimePlugin for WorldPlugin {
     }
 
     /// Says how she is, when there is anything to say, then where she is,
-    /// what is there, where else she can go and how she goes, makes, uses,
-    /// starts something and sleeps; a turn with a line of the person's tells
-    /// her world first that they wrote. Telling her is what puts her at the
-    /// world's first place while she has none there yet, and what makes a
-    /// thing new to her there seen.
+    /// what is there, where each other character living there is, where
+    /// else she can go and how she goes, makes, uses, starts something and
+    /// sleeps; a turn with a line of the person's tells her world first that
+    /// they wrote. Telling her is what puts her at the world's first place
+    /// while she has none there yet, and what makes a thing new to her there
+    /// seen.
     async fn before_role_model_call(
         &self,
         context: &HookContext,
@@ -219,16 +238,24 @@ impl RuntimePlugin for WorldPlugin {
         let wrote = context
             .turn_text()
             .is_some_and(|text| text.current_user_message.is_some());
-        let (package, needs, her, now) = (
+        let (package, needs, living_there, her, now) = (
             self.package.clone(),
             self.needs.clone(),
+            Arc::clone(&self.living_there),
             context.turn()?.character.id.clone(),
             Timestamp::now(),
         );
         let told = her.clone();
-        let (herself, here, asleep, passed_over) = leased(store(context)?, move |files| {
-            let mut living =
-                LivingWorld::read(files, package.as_ref(), &told, needs.as_ref(), &now)?;
+        let (herself, here, asleep, passed_over, there) = leased(store(context)?, move |files| {
+            let there = living_there.now();
+            let mut living = LivingWorld::read(
+                files,
+                package.as_ref(),
+                &told,
+                needs.as_ref(),
+                &ids(&there),
+                &now,
+            )?;
 
             if wrote {
                 living.person_wrote(files, &now)?;
@@ -243,6 +270,7 @@ impl RuntimePlugin for WorldPlugin {
                 here,
                 living.is_asleep(),
                 living.passed_over().to_vec(),
+                there,
             ))
         })
         .await?;
@@ -253,7 +281,7 @@ impl RuntimePlugin for WorldPlugin {
         let context_items = herself
             .map(|herself| note("herself", herself))
             .into_iter()
-            .chain([note("here", noted(&here, &her, asleep))])
+            .chain([note("here", noted(&here, &her, &there, asleep))])
             .collect::<Result<_, _>>()?;
 
         Ok(BeforeRoleModelCallOutput {
@@ -275,14 +303,17 @@ impl RuntimePlugin for WorldPlugin {
         context: &HookContext,
     ) -> Result<ToolCallOutcome, PluginError> {
         let request = Request::of(call)?;
-        let (package, needs, her, now) = (
+        let (package, needs, living_there, her, now) = (
             self.package.clone(),
             self.needs.clone(),
+            Arc::clone(&self.living_there),
             context.turn()?.character.id.clone(),
             Timestamp::now(),
         );
         let ran = leased(store(context)?, move |files| {
-            Ok(request.run(files, package.as_ref(), needs.as_ref(), &her, &now))
+            let there = living_there.now();
+
+            Ok(request.run(files, package.as_ref(), needs.as_ref(), &her, &there, &now))
         })
         .await;
 
@@ -321,17 +352,18 @@ impl Request {
 
     /// What the call comes to in her world as `files` keep it, made from
     /// `package` when it is not made yet, for `her`, whose package says
-    /// `needs` of her needs, at `now`: what she reads, which says so when
-    /// it woke her, and its record.
+    /// `needs` of her needs, while `there` live there, at `now`: what she
+    /// reads, which says so when it woke her, and its record.
     fn run(
         self,
         files: &mut LeasedStore<'_>,
         package: Option<&WorldDefinition>,
         needs: Option<&NeedsDefinition>,
         her: &Identifier,
+        there: &[CharacterProfile],
         now: &Timestamp,
     ) -> Result<Answered, WorldError> {
-        let mut living = LivingWorld::read(files, package, her, needs, now)?;
+        let mut living = LivingWorld::read(files, package, her, needs, &ids(there), now)?;
         let asleep = living.is_asleep();
         let (mut output, deed) = match self {
             Self::Go(Going { place }) => {
@@ -343,7 +375,7 @@ impl Request {
                         "here": here
                             .things
                             .iter()
-                            .map(|thing| found(thing, her))
+                            .map(|thing| found(thing, her, there))
                             .collect::<Vec<_>>(),
                     }),
                     format!("went to \"{}\"", here.place.id()),
@@ -365,7 +397,7 @@ impl Request {
             }
             Self::Use(Using { thing }) => {
                 let used = living.use_thing(files, &thing, now)?;
-                let mut thing = with_note(&used.thing);
+                let mut thing = with_note(&used.thing, her, there);
                 let mut deed = "used";
 
                 if let Some(enough) = used.thing.enough() {
@@ -444,10 +476,22 @@ fn named(place: &Place) -> Value {
     json!({"id": place.id(), "name": place.name()})
 }
 
-/// A thing as she reads of it again: its name, and the note the person left
-/// with it, when they wrote one.
-fn with_note(thing: &Thing) -> Value {
+/// A thing as she reads of it: its name, and whom it is for, as `her`
+/// reads it, when the person left it for one of those living there.
+fn known(thing: &Thing, her: &Identifier, there: &[CharacterProfile]) -> Value {
     let mut said = json!({"name": thing.name()});
+
+    if let Some(whom) = for_whom(thing, her, there) {
+        said["for"] = json!(whom);
+    }
+
+    said
+}
+
+/// A thing as she reads of it again: as [`known`] says it, with the note
+/// the person left with it, when they wrote one.
+fn with_note(thing: &Thing, her: &Identifier, there: &[CharacterProfile]) -> Value {
+    let mut said = known(thing, her, there);
 
     if let Some(note) = thing.note() {
         said["note"] = json!(note);
@@ -456,17 +500,48 @@ fn with_note(thing: &Thing) -> Value {
     said
 }
 
-/// A thing where she arrives, as her going's answer says it: by its name,
-/// and, when it is new to `her`, that it is, with the person's note.
-fn found(thing: &Thing, her: &Identifier) -> Value {
+/// A thing where she arrives, as her going's answer says it: as [`known`]
+/// says it, and, when it is new to `her`, that it is, with the person's
+/// note.
+fn found(thing: &Thing, her: &Identifier, there: &[CharacterProfile]) -> Value {
     if !thing.is_new_to(her) {
-        return json!({"name": thing.name()});
+        return known(thing, her, there);
     }
 
-    let mut said = with_note(thing);
+    let mut said = with_note(thing, her, there);
 
     said["new"] = json!(true);
     said
+}
+
+/// The ids of `there`, who live in her world.
+fn ids(there: &[CharacterProfile]) -> Vec<Identifier> {
+    there.iter().map(|character| character.id.clone()).collect()
+}
+
+/// The name of the character of id `id`, as those living in her world,
+/// `there`, have it: her id's words, when she is none of them.
+fn name_of(id: &Identifier, there: &[CharacterProfile]) -> String {
+    there
+        .iter()
+        .find(|character| character.id == *id)
+        .map_or_else(
+            || id.display_name(),
+            |character| character.display_name.to_string(),
+        )
+}
+
+/// Whom `thing` is for, as `her` reads it: you, when it is for her, or the
+/// name of the one it is for, as [`name_of`] gives it; none when the
+/// person left it for no one.
+fn for_whom(thing: &Thing, her: &Identifier, there: &[CharacterProfile]) -> Option<String> {
+    let whom = thing.for_whom()?;
+
+    Some(if whom == her {
+        "you".to_owned()
+    } else {
+        name_of(whom, there)
+    })
 }
 
 /// One of the world's notes to her, by `id`.
@@ -515,17 +590,33 @@ fn since(then: &Timestamp, now: &Timestamp) -> String {
 }
 
 /// What she knows of where she is: the place, what is there, a thing new to
-/// `her` said so, the other places, each by its name and its id, and how
-/// she goes, makes, uses and starts something, and, awake, goes to sleep;
-/// `asleep`, that any of them wakes her.
-fn noted(here: &Here, her: &Identifier, asleep: bool) -> String {
+/// `her` said so, each other character living there, by her name as
+/// `there` have it, here with her or in which place, the other places, each
+/// by its name and its id, and how she goes, makes, uses and starts
+/// something, and, awake, goes to sleep; `asleep`, that any of them wakes
+/// her.
+fn noted(here: &Here, her: &Identifier, there: &[CharacterProfile], asleep: bool) -> String {
     let mut note = vec![format!("You are in {}.", here.place.name())];
 
     if !here.things.is_empty() {
-        let things: Vec<String> = here.things.iter().map(|thing| said(thing, her)).collect();
+        let things: Vec<String> = here
+            .things
+            .iter()
+            .map(|thing| said(thing, her, there))
+            .collect();
 
         note.push(format!("Here: {}.", things.join("; ")));
     }
+
+    note.extend(here.characters.iter().map(|(character, place)| {
+        let name = name_of(character, there);
+
+        if place.id() == here.place.id() {
+            format!("{name} is here with you.")
+        } else {
+            format!("{name} is in {}.", place.name())
+        }
+    }));
 
     let others: Vec<String> = here
         .others
@@ -553,15 +644,19 @@ fn noted(here: &Here, her: &Identifier, asleep: bool) -> String {
 
 /// A thing where she is, as her note says it: by its name, with its kind
 /// when she can eat or drink it and how many times are left of it when it
-/// runs out, and, the first time she is told of a thing new to `her`, as
-/// something that was not there before, with the person's note when they
-/// wrote one.
-fn said(thing: &Thing, her: &Identifier) -> String {
+/// runs out, whom it is for when it is for one of those living there, and,
+/// the first time she is told of a thing new to `her`, as something that
+/// was not there before, with the person's note when they wrote one.
+fn said(thing: &Thing, her: &Identifier, there: &[CharacterProfile]) -> String {
     let kind = thing.kind();
-    let name = match thing.enough() {
+    let named = match thing.enough() {
         Some(enough) => format!("{} ({}, {} left)", thing.name(), kind.name(), enough.left),
         None if kind.runs_out() => format!("{} ({})", thing.name(), kind.name()),
         None => thing.name().to_owned(),
+    };
+    let name = match for_whom(thing, her, there) {
+        Some(whom) => format!("{named}, for {whom}"),
+        None => named,
     };
 
     match (thing.is_new_to(her), thing.note()) {

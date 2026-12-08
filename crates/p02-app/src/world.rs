@@ -1,5 +1,6 @@
 //! The world a character lives in as the daemon reads it, from the home's
-//! files of it whether she runs or not: everything a person sees of it;
+//! files of it whether she runs or not, telling it who lives there now:
+//! the characters whose settings say so. Everything a person sees of it;
 //! whether she is asleep there, which her heartbeat asks; her needs, as her
 //! page reads them; and the person's hand in it, a thing left in a place
 //! with a note, a thing removed, whoever it is from, her needs switched off
@@ -21,10 +22,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use p02_characters::{Discovery, discover};
+use p02_characters::{CharacterDefinition, Discovery, discover};
 use p02_config::{CharacterSettings, HostSettings, WorldHere};
 use p02_contracts::{FileStoreBackend, LeasedFiles, RoleModelAdapter};
-use p02_core::{LanguageTag, Timestamp};
+use p02_core::{CharacterProfile, LanguageTag, Timestamp};
+use p02_plugins::LivingThere;
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
 use p02_wire::{
     Event, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, Need, NeedSpeed, NeedStep,
@@ -54,15 +56,16 @@ enum Unreached {
 }
 
 /// The world a character lives in, as the daemon reaches it whether she
-/// runs or not: her id, the world as her settings say she lives in it, what
-/// her package says of her needs, none when it says she has none, the
-/// world's files in the home, which her calls to its tools lease too, the
-/// language the person chose to read, none for Automatic, her translator,
-/// while one stands between her and the person, and the stream, which hears
-/// whatever changed her world.
+/// runs or not: her id, the world as her settings say she lives in it, who
+/// lives there now, what her package says of her needs, none when it says
+/// she has none, the world's files in the home, which her calls to its
+/// tools lease too, the language the person chose to read, none for
+/// Automatic, her translator, while one stands between her and the person,
+/// and the stream, which hears whatever changed her world.
 struct HerWorld {
     id: Identifier,
     world: WorldHere,
+    residents: Vec<Identifier>,
     needs: Option<NeedsDefinition>,
     files: Arc<dyn FileStoreBackend>,
     theirs: Option<LanguageTag>,
@@ -75,6 +78,14 @@ struct HerWorld {
 struct WorldTranslator {
     between: Between,
     host: HostSettings,
+}
+
+/// Who lives in the world of id `id`, in the home of `world`, as the
+/// world's plugin asks it: what [`living_in`] says each time.
+#[derive(Debug)]
+pub(crate) struct Residents {
+    pub(crate) world: Arc<World>,
+    pub(crate) id: Identifier,
 }
 
 /// What came of the person's look at her needs, or of their change to them,
@@ -347,6 +358,68 @@ pub(crate) fn asleep(world: &World, character: &Identifier) -> bool {
         .unwrap_or(false)
 }
 
+/// Where each character the home of `world` has lives now, by her id and
+/// the id of her world, as her settings say: what [`moved_out`] is handed
+/// before her settings change. Read on the calling thread, which waits on
+/// the disk.
+pub(crate) fn lodged(world: &World) -> Vec<(Identifier, Identifier)> {
+    residences(world, &discover(world.home.root()))
+        .map(|(definition, lives_in)| (definition.profile.id.clone(), lives_in))
+        .collect()
+}
+
+/// Each of `lodged`, where the home's characters lived before their
+/// settings changed, who lives there no longer as they say it now, lives
+/// there no longer from now on, so that none of the time she is away counts
+/// for her, and the stream says that world changed. A world whose files
+/// fail is passed over: the next read of it finds her gone. Made on the
+/// calling thread, which waits on the disk.
+pub(crate) fn moved_out(world: &World, lodged: &[(Identifier, Identifier)]) {
+    let still = self::lodged(world);
+    let now = Timestamp::now();
+
+    for (her, lived_in) in lodged.iter().filter(|lodging| !still.contains(lodging)) {
+        let files = world.home.world_files(lived_in);
+        let left = lease(files.as_ref())
+            .is_ok_and(|mut files| LivingWorld::left(files.as_mut(), her, &now).unwrap_or(false));
+
+        if left {
+            world.events.emit(Event::WorldChanged {
+                world: lived_in.clone(),
+            });
+        }
+    }
+}
+
+/// The characters of `discovery` who live in the world of id `id` now, in
+/// the home of `world`: those whose settings say so. Read on the calling
+/// thread, which waits on the disk.
+fn living_in(world: &World, discovery: &Discovery, id: &Identifier) -> Vec<CharacterProfile> {
+    residences(world, discovery)
+        .filter(|(_, lives_in)| lives_in == id)
+        .map(|(definition, _)| definition.profile.clone())
+        .collect()
+}
+
+/// Each character of `discovery` who lives in a world now, in the home of
+/// `world`, with the id of that world, as her settings say it now.
+fn residences<'d>(
+    world: &World,
+    discovery: &'d Discovery,
+) -> impl Iterator<Item = (&'d CharacterDefinition, Identifier)> {
+    discovery.characters.iter().filter_map(move |definition| {
+        let lives_in = settings_now(world, definition)?.world()?.id.clone();
+
+        Some((definition, lives_in))
+    })
+}
+
+impl LivingThere for Residents {
+    fn now(&self) -> Vec<CharacterProfile> {
+        living_in(&self.world, &discover(self.world.home.root()), &self.id)
+    }
+}
+
 impl WorldTranslator {
     /// The model it asks, as her settings have it now, through `daemon`; or
     /// what it needs for one.
@@ -396,6 +469,10 @@ impl HerWorld {
         Ok(Self {
             id: definition.profile.id.clone(),
             world: hers.clone(),
+            residents: living_in(world, discovery, &hers.id)
+                .into_iter()
+                .map(|character| character.id)
+                .collect(),
             needs: definition.needs.clone(),
             files: world.home.world_files(&hers.id),
             theirs: host.and_then(|host| host.user_language.clone()),
@@ -446,6 +523,7 @@ impl HerWorld {
             self.world.package.as_ref(),
             &self.id,
             self.needs.as_ref(),
+            &self.residents,
             &now,
         )
         .map_err(|error| failed(&error))?;
@@ -627,8 +705,13 @@ fn needs_shown(her: &HerWorld, view: View, needs: &NeedsNow, discovery: &Discove
 /// What the person leaves as they wrote it, enough for the number of times
 /// they said; or, in the sentence they read, why it is not left.
 fn leaving(thing: &LeaveThingBody) -> Result<Leaving, LeaveThingOutcome> {
-    let leaving = Leaving::new(&thing.name, &thing.kind, thing.note.as_deref())
-        .map_err(|refusal| not_left(&refusal))?;
+    let leaving = Leaving::new(
+        &thing.name,
+        &thing.kind,
+        thing.note.as_deref(),
+        thing.r#for.as_deref(),
+    )
+    .map_err(|refusal| not_left(&refusal))?;
 
     match thing.enough {
         Some(times) => leaving
@@ -646,6 +729,7 @@ fn leaving(thing: &LeaveThingBody) -> Result<Leaving, LeaveThingOutcome> {
 fn not_left(refusal: &LeaveError) -> LeaveThingOutcome {
     let reason = match refusal {
         LeaveError::NoPlace { .. } => LeaveThingRefusal::UnknownPlace,
+        LeaveError::NotLivingThere { .. } => LeaveThingRefusal::NotLivingThere,
         LeaveError::Name => LeaveThingRefusal::InvalidName,
         LeaveError::NoKind { .. } => LeaveThingRefusal::UnknownKind,
         LeaveError::Note => LeaveThingRefusal::InvalidNote,
@@ -696,7 +780,8 @@ fn not_set(refusal: &NeedsError) -> NeedsOutcome {
 }
 
 /// `thing` as a person sees it: its name and its note with what they wrote
-/// of each, and the person's words for its name while `translated`.
+/// of each, the person's words for its name while `translated`, and whom
+/// they left it for.
 fn drawn(thing: &Thing, translated: bool) -> WorldThing {
     WorldThing {
         id: thing.id().to_owned(),
@@ -712,6 +797,7 @@ fn drawn(thing: &Thing, translated: bool) -> WorldThing {
             of: enough.of,
         }),
         from: hand(thing.from()),
+        r#for: thing.for_whom().cloned(),
         came: thing.came().clone(),
         note: thing
             .note()

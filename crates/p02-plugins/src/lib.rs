@@ -36,3 +36,4 @@ pub use phone::{
 };
 pub use tool_call::{ProposedToolCall, ToolCallReport};
 pub use turn::Turn;
+pub use world::LivingThere;

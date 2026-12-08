@@ -41,6 +41,7 @@ use crate::outcome::{duplicate, package_report, storage_failure, wire_portrait};
 use crate::pairing::Pairings;
 use crate::phone::accounts;
 use crate::reconcile::{Reconciler, Roster, settings_now};
+use crate::world::{lodged, moved_out};
 
 type Factory =
     dyn Fn(&FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> + Send + Sync;
@@ -760,12 +761,14 @@ impl Daemon {
 
     /// The one way the settings change, a client's change and a
     /// character's own plugin's alike: made as p02-config makes every
-    /// change, under the documents' locks; once it lands, health as it now
-    /// stands goes out to every surface before the answer does, and a
-    /// reconcile pass acts on it behind the answer, on a task of its own,
-    /// by its rule. It waits on the disk.
+    /// change, under the documents' locks; once it lands, whoever it took
+    /// out of the world she lived in lives there no longer from then on,
+    /// health as it now stands goes out to every surface before the answer
+    /// does, and a reconcile pass acts on it behind the answer, on a task of
+    /// its own, by its rule. It waits on the disk.
     pub(crate) fn change_settings(&self, change: &ConfigChange) -> ChangeOutcome {
         let world = &self.inner.world;
+        let lodged = lodged(world);
         let outcome = apply_change(
             &world.home,
             &world.sections,
@@ -775,6 +778,7 @@ impl Daemon {
         );
 
         if matches!(outcome, ChangeOutcome::Applied { .. }) {
+            moved_out(world, &lodged);
             self.announce_health();
             tokio::spawn(self.reconcile());
         }

@@ -21,4 +21,4 @@ pub use view::{
     ConfigReport, ConnectorReport, HostReport, PluginReport, RuntimeConfigReport, config_view,
     connector_config_view,
 };
-pub use world::{WorldHere, lives_in};
+pub use world::{WorldHere, world_here};

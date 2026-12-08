@@ -2430,6 +2430,12 @@
           ],
           "format": "uint32",
           "minimum": 0
+        },
+        "for": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2437,7 +2443,7 @@
         "kind",
         "place"
       ],
-      "description": "A thing the person leaves her in a place of her world: its name, one\nline of 128 characters at most; its kind, by the id of one of the\nworld's kinds; the place, by its id; their note, when they write one,\nnot blank and 280 characters at most, which may have several lines; and,\nfor a kind that runs out, how many times it is enough for, from 1 to 12,\nonce when they say nothing."
+      "description": "A thing the person leaves her in a place of her world: its name, one\nline of 128 characters at most; its kind, by the id of one of the\nworld's kinds; the place, by its id; their note, when they write one,\nnot blank and 280 characters at most, which may have several lines;\nfor a kind that runs out, how many times it is enough for, from 1 to 12,\nonce when they say nothing; and, when they leave it for one of those\nliving there, whom it is for, by her id."
     },
     "LeaveThingOutcome": {
       "oneOf": [
@@ -2515,6 +2521,11 @@
           "type": "string",
           "const": "unknown_place",
           "description": "The world holds no place of that id."
+        },
+        {
+          "type": "string",
+          "const": "not_living_there",
+          "description": "Nobody of that id lives there."
         },
         {
           "type": "string",
@@ -5791,6 +5802,9 @@
         "from": {
           "$ref": "#/$defs/WorldHand"
         },
+        "for": {
+          "$ref": "#/$defs/Identifier"
+        },
         "came": {
           "$ref": "#/$defs/Timestamp"
         },
@@ -5813,7 +5827,7 @@
         "came",
         "seen"
       ],
-      "description": "A thing in a place: the id the world gave it, its name, icon and tint,\nhow many times it is enough for when it runs out, whom it is from, when\nit came, the note the person left with it when they wrote one, and, for\na thing the person left, the characters who have been told of it where\nit is. Until a character has, it is new to her; what the world itself\nbrought and what she made never are."
+      "description": "A thing in a place: the id the world gave it, its name, icon and tint,\nhow many times it is enough for when it runs out, whom it is from, whom\nthe person left it for, by her id, when they left it for one of those\nliving there, when it came, the note the person left with it when they\nwrote one, and, for a thing the person left, the characters who have\nbeen told of it where it is. Until a character has, it is new to her;\nwhat the world itself brought and what she made never are."
     },
     "WorldView": {
       "type": "object",

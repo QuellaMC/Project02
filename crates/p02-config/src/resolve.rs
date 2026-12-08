@@ -19,12 +19,12 @@ use crate::activation;
 use crate::conceal::conceal_document;
 use crate::declaration::{Declared, Layer, Sections, Target, authorable, outside_scope};
 use crate::document::{Document, Read, Stanza, ignored_key, unknown};
-use crate::host::{HostSettings, host_fields};
+use crate::host::{HostSettings, chosen_world, host_fields};
 use crate::materialize::merged_overlay;
-use crate::world::{WorldHere, lives_in};
+use crate::world::{LivesIn, WorldHere};
 
 /// A target's settings, resolved: the home's, or one character's over the
-/// home's, with the world she lives in when it is here.
+/// home's, with where she lives when her package names a world.
 pub struct Resolution<'s> {
     target: Target,
     layers: Layers,
@@ -32,7 +32,7 @@ pub struct Resolution<'s> {
     host: Vec<Field<'s>>,
     resolved: Vec<Section<'s>>,
     diagnostics: Vec<Diagnostic>,
-    world: Option<WorldHere>,
+    lives_in: Option<LivesIn>,
 }
 
 /// Names whose settings they are, by their fingerprint and findings, and
@@ -296,8 +296,9 @@ impl<'s> Resolution<'s> {
     /// The settings `character` runs on: her overlay over the home's, with
     /// her package's settings in it as her next start will have merged
     /// them, while the fingerprint stays that of the overlay her file holds;
-    /// and the world she lives in, the one place that says so, which the
-    /// world's plugin runs in only while it is here.
+    /// and where she lives, the one place that says so: the world her Lives
+    /// In names, or else her package's, which the world's plugin runs in
+    /// only while it is here.
     ///
     /// # Errors
     ///
@@ -338,16 +339,16 @@ impl<'s> Resolution<'s> {
             },
             skipped,
         );
-        let world = lives_in(home, character);
+        let lives_in = LivesIn::of(home, character, chosen_world(&resolution.host));
         let expected = activation::expected(character, &resolution.resolved);
-        let worldless = activation::worldless(character, world.as_ref(), &mut resolution.resolved);
+        let worldless = activation::worldless(lives_in.as_ref(), &mut resolution.resolved);
         let unmet = expected
             .into_iter()
             .chain(worldless)
             .chain(activation::not_set_up(&resolution.resolved));
 
         resolution.diagnostics.extend(unmet);
-        resolution.world = world;
+        resolution.lives_in = lives_in;
         Ok(resolution)
     }
 
@@ -414,7 +415,7 @@ impl<'s> Resolution<'s> {
             host,
             resolved,
             diagnostics: all,
-            world: None,
+            lives_in: None,
         }
     }
 
@@ -462,7 +463,8 @@ impl<'s> Resolution<'s> {
     /// the world she lives in while the world's plugin is among them. Two
     /// that are equal run the same character, so a running one is rebuilt
     /// only when hers differ from those she was built from, a plugin whose
-    /// setup was finished or undone, or a world come or gone, among them.
+    /// setup was finished or undone, or a world come, gone or given her,
+    /// among them.
     #[must_use]
     pub fn settings(&self) -> CharacterSettings {
         let host = HostSettings::of(&self.host);
@@ -481,8 +483,9 @@ impl<'s> Resolution<'s> {
             })
             .collect();
         let world = self
-            .world
-            .clone()
+            .lives_in
+            .as_ref()
+            .and_then(|lives_in| lives_in.here.clone())
             .filter(|_| plugins.iter().any(|(id, _)| id.as_str() == WORLD_PLUGIN));
 
         CharacterSettings {
@@ -516,6 +519,10 @@ impl<'s> Resolution<'s> {
 
     pub(crate) fn host(&self) -> &[Field<'s>] {
         &self.host
+    }
+
+    pub(crate) fn lives_in(&self) -> Option<&LivesIn> {
+        self.lives_in.as_ref()
     }
 
     pub(crate) fn sections(&self) -> &[Section<'s>] {
@@ -555,7 +562,7 @@ impl CharacterSettings {
     }
 
     /// The world she lives in, which the world's plugin runs in: none when
-    /// her package names none, the one it names is not here, or her
+    /// her package names none, the one she lives in is not here, or her
     /// settings switch the plugin off.
     #[must_use]
     pub fn world(&self) -> Option<&WorldHere> {

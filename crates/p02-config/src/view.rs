@@ -20,7 +20,9 @@ use serde_json::{Map, Value};
 
 use crate::conceal::conceal;
 use crate::declaration::{Declared, Sections, Target, connector};
-use crate::host::{HostSettings, TranslationWord, host_fields, plan_shaped, services};
+use crate::host::{
+    HostSettings, TranslationWord, host_fields, plan_shaped, services, world_shaped,
+};
 use crate::resolve::{
     Effective, Field, ReadSettingsError, Resolution, Section, Status, values_in_effect,
 };
@@ -105,7 +107,9 @@ impl Resolution<'_> {
                 .iter()
                 .zip(self.host())
                 .filter(|(declared, _)| self.target().authors(declared.scope()))
-                .map(|(_, field)| plan_shaped(field_view(field), account))
+                .filter_map(|(_, field)| {
+                    world_shaped(plan_shaped(field_view(field), account), self.lives_in())
+                })
                 .collect(),
             sections,
         }

@@ -172,6 +172,7 @@ export function wireOf(daemon: Address) {
         readonly place: string;
         readonly note?: string;
         readonly enough?: number;
+        readonly for?: string;
       },
     ) =>
       call(
@@ -427,6 +428,19 @@ export async function changeConfig(
     expectedFingerprint: view.fingerprint,
     operation,
   });
+}
+
+/** A host field as the target's view shows it, if the view has it. */
+export async function hostField(
+  wire: Wire,
+  target: Parameters<Wire['configView']>[0],
+  name: string,
+): Promise<unknown> {
+  const view = (await wire.configView(target)) as {
+    readonly project02: readonly {readonly name: string}[];
+  };
+
+  return view.project02.find(field => field.name === name);
 }
 
 /** One change as a page sends it; a change not applied is a failure that names the outcome. */
