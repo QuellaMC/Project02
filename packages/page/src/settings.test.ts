@@ -212,6 +212,7 @@ const novaFile: CharacterPreviewOutcome = {
   comesWith: [],
   installed: 'none',
   hasData: false,
+  portrait: {mediaType: 'image/webp', data: 'UklGRg=='},
 };
 
 /** A live tab whose roster is these characters, the window open on this page. */
@@ -557,7 +558,7 @@ describe('settings window', () => {
     });
   });
 
-  it("previews a chosen file over the page it was chosen from, keeping its bytes only while she can be added from it; adding her opens her page and lets the file go, and a refusal or a write that failed stays on the preview in the daemon's words", () => {
+  it("previews a chosen file over the page it was chosen from, keeping its bytes only while she can be added from it, and her picture while it holds one; adding her opens her page and lets the file go, and a refusal or a write that failed stays on the preview in the daemon's words", () => {
     const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
     const from: SettingsPage = {kind: 'character', characterId: 'mira'};
     const shown = characterPreviewed(
@@ -571,6 +572,7 @@ describe('settings window', () => {
       fileName: 'nova.zip',
       bytes,
       preview: novaFile,
+      picture: 'data:image/webp;base64,UklGRg==',
       from,
     });
 

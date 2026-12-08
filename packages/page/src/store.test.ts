@@ -1376,8 +1376,12 @@ describe('web store', () => {
     expect(away.notices).toEqual([]);
   });
 
-  it("applies roster events, clears a maintenance note on a fresh start, keeps the language she speaks, and keeps another conversation's progress for it", () => {
-    const speaking: CharacterSummary = {...mira, language: 'ja'};
+  it("applies roster events, clears a maintenance note on a fresh start, keeps the language she speaks and her portrait, and keeps another conversation's progress for it", () => {
+    const speaking: CharacterSummary = {
+      ...mira,
+      portrait: '2.2.0',
+      language: 'ja',
+    };
     let state = applyEvent(opened(), {
       kind: 'health_changed',
       health: health(speaking),

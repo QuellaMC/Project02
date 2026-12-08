@@ -46,6 +46,7 @@ import {
   type Asking,
 } from './dock.ts';
 import {noWindows, type HerWindows} from './her-windows.ts';
+import {noPortraits, type Portraits} from './portraits.ts';
 
 export type Connection =
   | {readonly status: 'connecting'}
@@ -179,6 +180,8 @@ export type SettingsPage =
       /** The file's bytes as they were read, sent again to add her; none when it holds no character. */
       readonly bytes?: Uint8Array<ArrayBuffer>;
       readonly preview: CharacterPreviewOutcome;
+      /** Her picture as the file holds it, made once, as an `<img>` draws it; none when it holds none. */
+      readonly picture?: string;
       /** What the daemon said when adding her did not land. */
       readonly problem?: string;
       /** The page the file was chosen from, which Cancel goes back to. */
@@ -283,10 +286,12 @@ export type Settings = {
 /**
  * The tab's value: what waits for the person's answer, whose rules are
  * dock.ts's, the windows of hers beside the chat, whose rules are
- * her-windows.ts's, and everything else it shows.
+ * her-windows.ts's, each character's portrait, whose rules are
+ * portraits.ts's, and everything else it shows.
  */
 export type WebState = Asking &
-  HerWindows & {
+  HerWindows &
+  Portraits & {
     readonly connection: Connection;
     readonly health?: GatewayHealth;
     /** The one open DM. */
@@ -365,6 +370,7 @@ export const initialState: WebState = {
   turns: new Map(),
   phoning: new Set(),
   ...noWindows,
+  ...noPortraits,
   unseen: new Set(),
   notices: [],
 };
@@ -1385,6 +1391,7 @@ function summaryOf(
   return {
     id: character.id,
     displayName: character.displayName,
+    ...(character.portrait === undefined ? {} : {portrait: character.portrait}),
     ...(character.language === undefined ? {} : {language: character.language}),
     enabled: character.enabled,
     builtIn: character.builtIn,

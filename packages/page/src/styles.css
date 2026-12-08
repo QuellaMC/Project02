@@ -329,7 +329,7 @@ code {
   text-align: left;
 }
 
-.roster-open .avatar {
+.roster-open .face {
   grid-row: 1 / 3;
 }
 
@@ -400,17 +400,6 @@ code {
   background: transparent;
   color: var(--link);
   text-align: left;
-}
-
-.avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  color: #ffffff;
-  font-weight: 600;
-  font-size: 14px;
 }
 
 /* A character's state: a dot in its colour, then its word. */
@@ -1713,6 +1702,12 @@ button.bubble {
   font-weight: 600;
 }
 
+/* Her picture fills her circle, cropped to it and never stretched, inside a hairline. */
+img.face {
+  object-fit: cover;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+
 .face-person {
   background: linear-gradient(180deg, #a9a9af, #86868c);
 }
@@ -1752,6 +1747,13 @@ button.bubble {
   font-size: 13px;
 }
 
+/* Among the characters beside the chat, and at the head of hers. */
+.face-chat {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+
 .face-you {
   width: 36px;
   height: 36px;
@@ -1768,6 +1770,13 @@ button.bubble {
   width: 64px;
   height: 64px;
   font-size: 28px;
+}
+
+/* At the head of a character file's preview. */
+.face-preview {
+  width: 84px;
+  height: 84px;
+  font-size: 36px;
 }
 
 /* Controls. */
@@ -2236,6 +2245,13 @@ a.button-pill {
   flex-direction: column;
   align-items: flex-start;
   gap: 14px;
+}
+
+/* Her face above her name. */
+.preview-her .page-header {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
 }
 
 .preview-top .page-title,

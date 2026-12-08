@@ -1,7 +1,8 @@
 /**
- * A character file the person chose: who she is and what adding her would
- * do, as the daemon previews it, or why she cannot be added from it. Adding
- * her opens her page; Cancel goes back where the file was chosen from.
+ * A character file the person chose: who she is, with her face as her file
+ * draws it, and what adding her would do, as the daemon previews it, or why
+ * she cannot be added from it. Adding her opens her page; Cancel goes back
+ * where the file was chosen from.
  */
 import {
   Cell,
@@ -10,6 +11,7 @@ import {
   Group,
   Label,
   PageHeader,
+  Pictures,
   Tile,
 } from './settings-controls.tsx';
 import type {Ctx} from './settings-fields.tsx';
@@ -77,10 +79,12 @@ export function AddPage({
 
   return (
     <>
-      <div className="preview-top">
+      <div className="preview-top preview-her">
         <PageHeader
           art={
-            <Face id={preview.id} name={preview.displayName} size="welcome" />
+            <Pictures value={() => page.picture}>
+              <Face id={preview.id} name={preview.displayName} size="preview" />
+            </Pictures>
           }
           title={preview.displayName}
           subtitle={`Version ${preview.version} · ${page.fileName}`}

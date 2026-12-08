@@ -30,6 +30,7 @@ import {
   type HerWindow,
 } from './her-windows.ts';
 import {notificationFor} from './notifications.ts';
+import {keepPortraits} from './portraits.ts';
 import {readOf} from './reads.ts';
 import {
   createSettingsVerbs,
@@ -105,6 +106,7 @@ export function createSession(address: string): Session {
   const settings = createSettingsVerbs({client, getState, apply});
   const windows = linkHerWindows(address, {client, apply}, getState);
   const askedOf = readsHerSettings({client, apply});
+  const portraits = keepPortraits({getState, apply, client});
   /** Only the latest open applies; an earlier one that settles later is let go. */
   let opens = 0;
   /**
@@ -221,9 +223,10 @@ export function createSession(address: string): Session {
 
       // Config moved, here or on another surface, or a connector's
       // process came or went: whether she has a phone and a world is
-      // asked again.
+      // asked again; and each portrait it names is kept as it says.
       if (event.kind === 'health_changed') {
         windows.read();
+        portraits(event.health);
       }
 
       // The settings open show what is there now: what health, her phone
@@ -235,6 +238,7 @@ export function createSession(address: string): Session {
       // already in flight for it says what it shows any more.
       reads.clear();
       apply(current => installSnapshot(current, snapshot));
+      portraits(snapshot.health);
       snapshot.confirmations.forEach(askedOf);
 
       const {thread} = getState();

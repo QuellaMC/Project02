@@ -15,10 +15,12 @@ import {useEffect, useSyncExternalStore} from 'react';
 import type {WorldPlace, WorldThing} from '@project02/wire/contract';
 import {AddressRefused} from './app.tsx';
 import {tintOf, type IconName} from './look.ts';
+import {picturesIn} from './portraits.ts';
 import {
   Chevron,
   Face,
   Icon,
+  Pictures,
   RoundBack,
   SolidTile,
 } from './settings-controls.tsx';
@@ -78,32 +80,34 @@ export function WorldWindow({session}: {readonly session: WorldSession}) {
   }, [title]);
 
   return (
-    <div className="world-window">
-      <WindowBar
-        lead={
-          world === undefined ? undefined : (
-            <SolidTile icon="globe" tint="green" size={24} />
-          )
-        }
-        title={title}
-        titleLang={name?.lang}
-        end={world === undefined ? undefined : <LivesHere world={world} />}
-        frame={frame}
-        verbs={session}
-        closeLabel="Close her world"
-      />
-      <div className="ui-panel world-panel">
-        {said === undefined ? (
-          world === undefined ? null : (
-            <Views state={state} world={world} session={session} />
-          )
-        ) : (
-          <p className="world-said" role="status">
-            {said}
-          </p>
-        )}
+    <Pictures value={picturesIn(state)}>
+      <div className="world-window">
+        <WindowBar
+          lead={
+            world === undefined ? undefined : (
+              <SolidTile icon="globe" tint="green" size={24} />
+            )
+          }
+          title={title}
+          titleLang={name?.lang}
+          end={world === undefined ? undefined : <LivesHere world={world} />}
+          frame={frame}
+          verbs={session}
+          closeLabel="Close her world"
+        />
+        <div className="ui-panel world-panel">
+          {said === undefined ? (
+            world === undefined ? null : (
+              <Views state={state} world={world} session={session} />
+            )
+          ) : (
+            <p className="world-said" role="status">
+              {said}
+            </p>
+          )}
+        </div>
       </div>
-    </div>
+    </Pictures>
   );
 }
 

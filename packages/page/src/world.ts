@@ -30,6 +30,7 @@ import type {
   WorldWords,
 } from '@project02/wire/contract';
 import type {Frame} from './her-windows.ts';
+import {noPortraits, type Portraits} from './portraits.ts';
 import type {Connection} from './store.ts';
 import {
   formIn,
@@ -76,7 +77,8 @@ export type Sheet = (
   | {readonly kind: 'leave'; readonly draft: Draft}
 ) & {readonly sending: boolean; readonly problem?: string | undefined};
 
-export type WorldState = {
+/** The window's value: each character's portrait, whose rules are portraits.ts's, and everything else it shows. */
+export type WorldState = Portraits & {
   /** Whose world the window shows: the address names her. */
   readonly characterId: string;
   readonly connection: Connection;
@@ -180,6 +182,7 @@ export function initialWorldState(characterId: string): WorldState {
     characterId,
     connection: {status: 'connecting'},
     shows: {kind: 'now'},
+    ...noPortraits,
   };
 }
 

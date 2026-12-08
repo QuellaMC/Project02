@@ -20,6 +20,7 @@ import type {
   RuntimeConfigSectionInspectShape,
   RuntimeConfigSectionNamespace,
 } from '@project02/wire/contract';
+import {pictureOf} from './portraits.ts';
 import {
   characterLeft,
   noticed,
@@ -233,8 +234,8 @@ export const unreadableFile = "This file can't be read.";
 /**
  * A file the person chose, and what was said of it: the window shows its
  * preview, keeping the file's bytes to send again only when it holds a
- * character. A file chosen from a preview goes back where the first was
- * chosen from.
+ * character, and her picture when it holds one. A file chosen from a
+ * preview goes back where the first was chosen from.
  */
 export function characterPreviewed(
   state: WebState,
@@ -254,6 +255,9 @@ export function characterPreviewed(
       ? {bytes: file.bytes}
       : {}),
     preview,
+    ...(preview.status === 'ok' && preview.portrait !== undefined
+      ? {picture: pictureOf(preview.portrait)}
+      : {}),
     from: page.kind === 'add' ? page.from : page,
   });
 }

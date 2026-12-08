@@ -7,7 +7,13 @@
  * from the settings model, or a window's, and each reports a change through
  * the props it is given.
  */
-import {useRef, useState, type ReactNode} from 'react';
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import {
   avatarColor,
@@ -119,7 +125,20 @@ export function SolidTile({
   );
 }
 
-/** A character's initial on her colour, the same wherever she appears. */
+/**
+ * How a face finds her picture by her id, in the part of the page it is
+ * drawn in: among the portraits its surface keeps, or in a file before she
+ * is added. None, and her face is her initial.
+ */
+export const Pictures = createContext<
+  (characterId: string) => string | undefined
+>(() => undefined);
+
+/**
+ * A character's face, the same wherever she appears: her picture filling
+ * its circle when there is one, else her initial on her colour. Her name
+ * is always beside it, so a reader of the screen passes over it.
+ */
 export function Face({
   id,
   name,
@@ -127,9 +146,20 @@ export function Face({
 }: {
   readonly id: string;
   readonly name: string;
-  readonly size: 'crowd' | 'bar' | 'side' | 'line' | 'row' | 'page' | 'welcome';
+  readonly size:
+    | 'crowd'
+    | 'bar'
+    | 'side'
+    | 'line'
+    | 'row'
+    | 'chat'
+    | 'page'
+    | 'welcome'
+    | 'preview';
 }) {
-  return (
+  const picture = useContext(Pictures)(id);
+
+  return picture === undefined ? (
     <span
       className={`face face-${size}`}
       style={{background: avatarColor(id)}}
@@ -137,6 +167,13 @@ export function Face({
     >
       {initialOf(name)}
     </span>
+  ) : (
+    <img
+      className={`face face-${size}`}
+      src={picture}
+      alt=""
+      draggable={false}
+    />
   );
 }
 

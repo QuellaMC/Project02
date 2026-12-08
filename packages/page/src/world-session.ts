@@ -8,6 +8,7 @@
  * suite is its cover.
  */
 import {framed} from './her-windows.ts';
+import {keepPortraits} from './portraits.ts';
 import {streamLost, streamResumed} from './store.ts';
 import {clientFor, createValue, follow, problem} from './surface.ts';
 import {frameOf, tellTheChat, type FrameVerbs} from './window-link.ts';
@@ -99,6 +100,7 @@ export function createWorldSession(
     return {...looking, leave: () => undefined, remove: () => undefined};
   }
 
+  const portraits = keepPortraits({getState, apply, client});
   /** Only the latest read applies; an earlier one that settles later is let go. */
   let reads = 0;
   const read = async (): Promise<void> => {
@@ -117,6 +119,7 @@ export function createWorldSession(
     event: event => {
       if (event.kind === 'health_changed') {
         apply(current => languageSaid(current, event.health));
+        portraits(event.health);
       }
 
       if (readsAgain(getState(), event)) {
@@ -125,6 +128,7 @@ export function createWorldSession(
     },
     ready: snapshot => {
       apply(current => worldReady(current, snapshot));
+      portraits(snapshot.health);
       void read();
     },
     lost: () => {

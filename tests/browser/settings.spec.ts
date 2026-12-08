@@ -1418,6 +1418,64 @@ test('page.add-character-refused: a file too large to be a character file, and o
   expect(addedTo(home)).toEqual([]);
 });
 
+test("page.portrait: a character whose package holds a portrait has it for her face in the list of characters, at her chat's head, on her page and in the bars of her phone and her world, while one whose package holds none keeps her initial; a character file's preview shows the portrait it holds, and so does her page once she is added", async ({
+  page,
+}) => {
+  const {daemon} = await miraHome(
+    {},
+    {
+      characters: {
+        nova: {'project02.character.json': characterJson('nova', 'Nova')},
+      },
+    },
+  );
+  const picture = (await wireOf(daemon).portrait('mira')) as {
+    readonly mediaType: string;
+    readonly data: string;
+  };
+  const portrait = `data:${picture.mediaType};base64,${picture.data}`;
+  const roster = page.getByRole('complementary', {name: 'Characters'});
+  const mira = roster.getByRole('button', {name: /^Mira/u});
+  const header = page.locator('.page-header .face');
+  const bar = page.locator('.ui-bar .face');
+
+  await page.goto(daemon.url);
+  await expect(mira.locator('.face')).toHaveAttribute('src', portrait);
+  await expect(
+    roster.getByRole('button', {name: /^Nova/u}).locator('.face'),
+  ).toHaveText('N');
+  await mira.click();
+  await expect(page.locator('.thread-header .face')).toHaveAttribute(
+    'src',
+    portrait,
+  );
+
+  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await expect(header).toHaveAttribute('src', portrait);
+
+  await chooseFile(
+    page,
+    entry(page, 'Add Character'),
+    'iris.zip',
+    zipOf({
+      iris: {
+        'project02.character.json': characterJson('iris', 'Iris'),
+        'portrait.png': Buffer.from(picture.data, 'base64'),
+      },
+    }),
+  );
+  await expect(page.getByText('Version 1.0.0 · iris.zip')).toBeVisible();
+  await expect(header).toHaveAttribute('src', portrait);
+  await page.getByRole('button', {name: 'Add Iris'}).click();
+  await expect(page.getByRole('switch', {name: 'Iris is on'})).toBeVisible();
+  await expect(header).toHaveAttribute('src', portrait);
+
+  await page.goto(`${daemon.origin}/?phone=mira#token=${daemon.token}`);
+  await expect(bar).toHaveAttribute('src', portrait);
+  await page.goto(`${daemon.origin}/?world=mira#token=${daemon.token}`);
+  await expect(bar).toHaveAttribute('src', portrait);
+});
+
 test('page.settings-two-tabs: what one tab changes shows in another without a click, and a tab that fell behind sends its own change again once over the newer settings', async ({
   context,
   page,

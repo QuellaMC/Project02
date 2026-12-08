@@ -3,10 +3,12 @@ import {useSyncExternalStore} from 'react';
 import type {CharacterSummary} from '@project02/wire/contract';
 import {askersOf} from './dock.ts';
 import {Bottom} from './dock-view.tsx';
+import {picturesIn} from './portraits.ts';
 import type {Session} from './session.ts';
+import {Face, Pictures} from './settings-controls.tsx';
 import {SettingsWindow} from './settings-window.tsx';
 import type {WebState} from './store.ts';
-import {Avatar, StatePill, ThreadPane} from './thread.tsx';
+import {StatePill, ThreadPane} from './thread.tsx';
 import {Welcome} from './welcome.tsx';
 
 /** States a line cannot reach; the daemon holds a line through the rest. */
@@ -20,32 +22,34 @@ export function App({session}: {readonly session: Session}) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const {settings} = state;
 
-  if (settings === undefined) {
-    return <Chat state={state} session={session} />;
-  }
-
-  // The window and the welcome take the whole page; the chat waits behind.
   return (
-    <>
-      <header className="banners">
-        <ConnectionBanners state={state} />
-      </header>
-      {settings.screen.kind === 'welcome' ? (
-        <Welcome
-          state={state}
-          settings={settings}
-          step={settings.screen.step}
-          session={session}
-        />
+    <Pictures value={picturesIn(state)}>
+      {settings === undefined ? (
+        <Chat state={state} session={session} />
       ) : (
-        <SettingsWindow
-          state={state}
-          settings={settings}
-          page={settings.screen.page}
-          session={session}
-        />
+        // The window and the welcome take the whole page; the chat waits behind.
+        <>
+          <header className="banners">
+            <ConnectionBanners state={state} />
+          </header>
+          {settings.screen.kind === 'welcome' ? (
+            <Welcome
+              state={state}
+              settings={settings}
+              step={settings.screen.step}
+              session={session}
+            />
+          ) : (
+            <SettingsWindow
+              state={state}
+              settings={settings}
+              page={settings.screen.page}
+              session={session}
+            />
+          )}
+        </>
       )}
-    </>
+    </Pictures>
   );
 }
 
@@ -220,7 +224,7 @@ function Roster({
               onOpen(character.id);
             }}
           >
-            <Avatar id={character.id} name={character.displayName} />
+            <Face id={character.id} name={character.displayName} size="chat" />
             <span className="roster-line">
               <span className="roster-name">{character.displayName}</span>
               {unseen.has(character.id) ? (

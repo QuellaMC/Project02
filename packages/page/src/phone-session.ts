@@ -30,6 +30,7 @@ import {
   type PhoneState,
   type ViewLook,
 } from './phone.ts';
+import {keepPortraits} from './portraits.ts';
 import {streamLost, streamResumed} from './store.ts';
 import {clientFor, createValue, follow, problem} from './surface.ts';
 import {frameOf, tellTheChat, type FrameVerbs} from './window-link.ts';
@@ -73,6 +74,7 @@ export function createPhoneSession(
     };
   }
 
+  const portraits = keepPortraits({getState, apply, client});
   /** Only the latest read of her conversation's newest page applies. */
   let conversationReads = 0;
   const readConversation = async (): Promise<void> => {
@@ -193,6 +195,7 @@ export function createPhoneSession(
       // is read again.
       if (event.kind === 'health_changed') {
         apply(current => healthSaid(current, event.health));
+        portraits(event.health);
         void read();
       }
 
@@ -217,6 +220,7 @@ export function createPhoneSession(
     },
     ready: snapshot => {
       apply(current => phoneReady(current, snapshot));
+      portraits(snapshot.health);
       void read();
       void readConversation();
     },
