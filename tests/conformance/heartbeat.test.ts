@@ -40,6 +40,7 @@ import {
   changeConfig,
   conversationOf,
   converse,
+  hostField,
   saveConfig,
   wireOf,
   type Wire,
@@ -140,19 +141,6 @@ function toolsOf(request: ModelRequest | undefined): readonly unknown[] {
     (request?.body as {readonly tools?: readonly unknown[]} | undefined)
       ?.tools ?? []
   );
-}
-
-/** A host field as the target's view shows it, if the view has it. */
-async function hostField(
-  wire: Wire,
-  target: Parameters<Wire['configView']>[0],
-  name: string,
-): Promise<unknown> {
-  const view = (await wire.configView(target)) as {
-    readonly project02: readonly {readonly name: string}[];
-  };
-
-  return view.project02.find(field => field.name === name);
 }
 
 it("heartbeat.moment: after a person's turn and a heartbeat of quiet a turn of her own runs, the model asked with the moment's note last, naming how long ago the person wrote, said running and completed with no line's stamps; another comes a heartbeat after it, and a turn of the person's sets the next one a whole heartbeat ahead", async () => {

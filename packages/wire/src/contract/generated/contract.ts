@@ -197,7 +197,16 @@ comesWith: ReadonlyArray<CharacterFeature>, installed: CharacterInstalled,
  * Whether a data folder of hers is in the home: she was here
  * before, and her chats come back with her.
  */
-hasData: boolean, } | { "status": "refused", reason: CharacterPreviewRefusal, message: string, };
+hasData: boolean, 
+/**
+ * Her portrait, when her file holds one that is a PNG, a JPEG or a
+ * WebP.
+ */
+portrait?: Portrait, 
+/**
+ * The world she would live in, when her file names one.
+ */
+world?: WorldPreview, } | { "status": "refused", reason: CharacterPreviewRefusal, message: string, };
 
 export type CharacterPreviewRefusal = "invalid";
 
@@ -210,6 +219,11 @@ export type CharacterRuntimeState = "starting" | "ready" | "needs_model" | "stop
  * One installed character, as health reports her.
  */
 export type CharacterSummary = { id: Identifier, displayName: SpeakerName, 
+/**
+ * When she has a portrait, a text that changes when her package's
+ * version does, which the page keeps her picture by.
+ */
+portrait?: string, 
 /**
  * The language she speaks, when her settings say one: she and the
  * person read each other through a translator.
@@ -414,8 +428,9 @@ source?: ClientStamp, clientMessageId?: ClientStamp, status: TurnStatus,
  */
 committed: boolean, reason?: string, message?: string, } | { "kind": "confirmation_requested" } & PendingConfirmation | { "kind": "confirmation_settled", characterId: Identifier, id: ConfirmationId, } & ({ "decision": "approved" } | { "decision": "denied" } | { "decision": "cancelled", reason: ConfirmationCancelReason, }) | { "kind": "pairing_requested" } & PairingRequest | { "kind": "pairing_settled", connectorId: Identifier, code: string, subject: PairingSubject, decision: PairingDecision, } | { "kind": "state_changed", characterId: Identifier, state: CharacterRuntimeState, 
 /**
- * Present when a failure caused the change, or when she needs a
- * model: what to do about it.
+ * Present when a failure caused the change, when she needs a
+ * model, or when she is ready with a warning: what to do about
+ * it.
  */
 message?: string, } | { "kind": "health_changed", health: GatewayHealth, } | { "kind": "maintenance_failed", characterId: Identifier, at: Timestamp, message: string, } | { "kind": "phone_changed", characterId: Identifier, } | { "kind": "world_changed", world: Identifier, };
 
@@ -549,11 +564,12 @@ export type LayoutWhen = { field: Identifier, is: ReadonlyArray<string>, };
  * A thing the person leaves her in a place of her world: its name, one
  * line of 128 characters at most; its kind, by the id of one of the
  * world's kinds; the place, by its id; their note, when they write one,
- * not blank and 280 characters at most, which may have several lines; and,
+ * not blank and 280 characters at most, which may have several lines;
  * for a kind that runs out, how many times it is enough for, from 1 to 12,
- * once when they say nothing.
+ * once when they say nothing; and, when they leave it for one of those
+ * living there, whom it is for, by her id.
  */
-export type LeaveThingBody = { name: string, kind: string, place: string, note?: string, enough?: number, };
+export type LeaveThingBody = { name: string, kind: string, place: string, note?: string, enough?: number, for?: string, };
 
 /**
  * What came of leaving her a thing: the thing as her world now holds it,
@@ -561,7 +577,7 @@ export type LeaveThingBody = { name: string, kind: string, place: string, note?:
  */
 export type LeaveThingOutcome = { "status": "ok", thing: WorldThing, } | { "status": "refused", reason: LeaveThingRefusal, message: string, } | { "status": "failed", message: string, };
 
-export type LeaveThingRefusal = "unknown_character" | "no_world" | "unknown_place" | "unknown_kind" | "invalid_name" | "invalid_note" | "invalid_enough" | "no_room" | "not_translated";
+export type LeaveThingRefusal = "unknown_character" | "no_world" | "unknown_place" | "not_living_there" | "unknown_kind" | "invalid_name" | "invalid_note" | "invalid_enough" | "no_room" | "not_translated";
 
 /**
  * How a readout's reading moves, in milliseconds since the epoch.
@@ -847,6 +863,12 @@ export type PhoneRefusal = "unknown_character" | "no_phone";
 export type PhoneRing = { appName: string, title: string, body?: string, at: Timestamp, };
 
 /**
+ * A place of the world a preview shows: its name, and the icon and the
+ * tint it is drawn with.
+ */
+export type PlacePreview = { name: string, icon: string, tint: string, };
+
+/**
  * Where a plugin's row belongs on a settings page.
  */
 export type Placement = "mind_body" | "permission";
@@ -881,6 +903,19 @@ order: number,
  * a plugin whose home settings are an account set up once.
  */
 connection?: string, };
+
+/**
+ * A portrait: its media type, `image/png`, `image/jpeg` or `image/webp`,
+ * and its bytes in base64.
+ */
+export type Portrait = { mediaType: string, data: string, };
+
+/**
+ * Her portrait, read from her package now, or that she has none.
+ */
+export type PortraitOutcome = { "status": "ok" } & Portrait | { "status": "none" } | { "status": "refused", reason: PortraitRefusal, message: string, };
+
+export type PortraitRefusal = "unknown_character";
 
 /**
  * The message of hers in a conversation that the person read: the newest
@@ -1069,7 +1104,23 @@ caption?: string,
 /**
  * A quieter line under the caption.
  */
-detail?: string, } | { "kind": "strip", cells: ReadonlyArray<ScreenCell>, } | { "kind": "ranges", rows: ReadonlyArray<ScreenRange>, } | { "kind": "times", header?: string, times: ReadonlyArray<ScreenTime>, } | { "kind": "field", text: string, icon?: string, } | { "kind": "note", text: string, } | { "kind": "bubble", from: BubbleFrom, text: string, };
+detail?: string, } | { "kind": "strip", cells: ReadonlyArray<ScreenCell>, } | { "kind": "ranges", rows: ReadonlyArray<ScreenRange>, } | { "kind": "times", header?: string, times: ReadonlyArray<ScreenTime>, } | { "kind": "field", text: string, icon?: string, } | { "kind": "note", text: string, } | { "kind": "bubble", from: BubbleFrom, text: string, } | { "kind": "month", name: string, year?: string, 
+/**
+ * The weekday its first day falls on, 1 (Monday) to 7 (Sunday).
+ */
+begins: number, 
+/**
+ * How many days it has, 28 to 31.
+ */
+days: number, 
+/**
+ * Today's day, when today is in it.
+ */
+today?: number, 
+/**
+ * The days that hold something, each once and in order.
+ */
+marked: ReadonlyArray<number>, };
 
 /**
  * One view of an app on her phone, as a person looking around it sees it:
@@ -1371,17 +1422,31 @@ export type WorldOutcome = { "status": "ok" } & WorldView | { "status": "refused
  */
 export type WorldPlace = { id: Identifier, name: WorldWords, icon: string, tint: string, things: ReadonlyArray<WorldThing>, };
 
+/**
+ * The world the character a file holds would live in, as far as her file
+ * or the home knows it: its id, its name, which is its id when nothing
+ * knows it, its places in order, none when nothing knows them, and how it
+ * stands.
+ */
+export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, standing: WorldStanding, };
+
 export type WorldRefusal = "unknown_character" | "no_world";
 
 /**
- * A thing in a place: the id the world gave it, its name, icon and tint,
- * how many times it is enough for when it runs out, whom it is from, when
- * it came, the note the person left with it when they wrote one, and, for
- * a thing the person left, the characters who have been told of it where
- * it is. Until a character has, it is new to her; what the world itself
- * brought and what she made never are.
+ * How the world the character a file holds would live in stands.
  */
-export type WorldThing = { id: string, name: WorldWords, icon: string, tint: string, enough?: WorldEnough, from: WorldHand, came: Timestamp, note?: WorldWords, seen: ReadonlyArray<Identifier>, };
+export type WorldStanding = { "status": "comes_with_her" } | { "status": "already_here" } | { "status": "not_here", message: string, };
+
+/**
+ * A thing in a place: the id the world gave it, its name, icon and tint,
+ * how many times it is enough for when it runs out, whom it is from, whom
+ * the person left it for, by her id, when they left it for one of those
+ * living there, when it came, the note the person left with it when they
+ * wrote one, and, for a thing the person left, the characters who have
+ * been told of it where it is. Until a character has, it is new to her;
+ * what the world itself brought and what she made never are.
+ */
+export type WorldThing = { id: string, name: WorldWords, icon: string, tint: string, enough?: WorldEnough, from: WorldHand, for?: Identifier, came: Timestamp, note?: WorldWords, seen: ReadonlyArray<Identifier>, };
 
 /**
  * Everything a person sees of a world: its id and name; its places in

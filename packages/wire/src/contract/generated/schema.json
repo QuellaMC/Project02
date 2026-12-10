@@ -86,7 +86,7 @@
           "required": [
             "status"
           ],
-          "description": "Her package could not be written, and is as it was."
+          "description": "Her package could not be written whole: she is not added, and a\npackage of hers already here is as it was, or left without its\ndescriptor until she is added again."
         }
       ],
       "description": "What came of adding the character a file holds. `added`: she is new\nhere; `updated`: her package replaced the one installed. Either way her\npackage is on disk, and she starts as any enabled character does."
@@ -956,6 +956,14 @@
               "type": "boolean",
               "description": "Whether a data folder of hers is in the home: she was here\nbefore, and her chats come back with her."
             },
+            "portrait": {
+              "description": "Her portrait, when her file holds one that is a PNG, a JPEG or a\nWebP.",
+              "$ref": "#/$defs/Portrait"
+            },
+            "world": {
+              "description": "The world she would live in, when her file names one.",
+              "$ref": "#/$defs/WorldPreview"
+            },
             "status": {
               "type": "string",
               "const": "ok"
@@ -1031,6 +1039,10 @@
         },
         "displayName": {
           "$ref": "#/$defs/SpeakerName"
+        },
+        "portrait": {
+          "type": "string",
+          "description": "When she has a portrait, a text that changes when her package's\nversion does, which the page keeps her picture by."
         },
         "language": {
           "description": "The language she speaks, when her settings say one: she and the\nperson read each other through a translator.",
@@ -1972,7 +1984,7 @@
             },
             "message": {
               "type": "string",
-              "description": "Present when a failure caused the change, or when she needs a\nmodel: what to do about it."
+              "description": "Present when a failure caused the change, when she needs a\nmodel, or when she is ready with a warning: what to do about\nit."
             },
             "kind": {
               "type": "string",
@@ -2418,6 +2430,12 @@
           ],
           "format": "uint32",
           "minimum": 0
+        },
+        "for": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2425,7 +2443,7 @@
         "kind",
         "place"
       ],
-      "description": "A thing the person leaves her in a place of her world: its name, one\nline of 128 characters at most; its kind, by the id of one of the\nworld's kinds; the place, by its id; their note, when they write one,\nnot blank and 280 characters at most, which may have several lines; and,\nfor a kind that runs out, how many times it is enough for, from 1 to 12,\nonce when they say nothing."
+      "description": "A thing the person leaves her in a place of her world: its name, one\nline of 128 characters at most; its kind, by the id of one of the\nworld's kinds; the place, by its id; their note, when they write one,\nnot blank and 280 characters at most, which may have several lines;\nfor a kind that runs out, how many times it is enough for, from 1 to 12,\nonce when they say nothing; and, when they leave it for one of those\nliving there, whom it is for, by her id."
     },
     "LeaveThingOutcome": {
       "oneOf": [
@@ -2497,12 +2515,17 @@
         {
           "type": "string",
           "const": "no_world",
-          "description": "Her package brings no world, or her settings do not run it."
+          "description": "She lives in no world here, or her settings do not run it."
         },
         {
           "type": "string",
           "const": "unknown_place",
           "description": "The world holds no place of that id."
+        },
+        {
+          "type": "string",
+          "const": "not_living_there",
+          "description": "Nobody of that id lives there."
         },
         {
           "type": "string",
@@ -2799,7 +2822,7 @@
         {
           "type": "string",
           "const": "no_needs",
-          "description": "Her package says nothing of needs, or brings no world, or her\nsettings do not run it."
+          "description": "Her package says nothing of needs, or she lives in no world here,\nor her settings do not run it."
         },
         {
           "type": "string",
@@ -3625,6 +3648,26 @@
       ],
       "description": "A ring the moment of hers that runs now tells her: its app's name, its\ntitle, its body when it has one, and the time it was set for."
     },
+    "PlacePreview": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "tint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "icon",
+        "tint"
+      ],
+      "description": "A place of the world a preview shows: its name, and the icon and the\ntint it is drawn with."
+    },
     "Placement": {
       "oneOf": [
         {
@@ -3688,6 +3731,79 @@
         "order"
       ],
       "description": "How a plugin's row on a settings page is drawn, as its manifest\ndeclares it."
+    },
+    "Portrait": {
+      "type": "object",
+      "properties": {
+        "mediaType": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mediaType",
+        "data"
+      ],
+      "description": "A portrait: its media type, `image/png`, `image/jpeg` or `image/webp`,\nand its bytes in base64."
+    },
+    "PortraitOutcome": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Portrait",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "description": "Her package holds no portrait, or one that is not a PNG, a JPEG or\na WebP of at most 2 MiB."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/PortraitRefusal"
+            },
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "status",
+            "reason",
+            "message"
+          ]
+        }
+      ],
+      "description": "Her portrait, read from her package now, or that she has none."
+    },
+    "PortraitRefusal": {
+      "type": "string",
+      "enum": [
+        "unknown_character"
+      ]
     },
     "ReadBody": {
       "type": "object",
@@ -3924,7 +4040,7 @@
         {
           "type": "string",
           "const": "no_world",
-          "description": "Her package brings no world, or her settings do not run it."
+          "description": "She lives in no world here, or her settings do not run it."
         },
         {
           "type": "string",
@@ -4544,6 +4660,57 @@
             "text"
           ],
           "description": "One turn of a conversation, as a chat draws it: words that are not\nblank, and whom they are from."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "year": {
+              "type": "string"
+            },
+            "begins": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "description": "The weekday its first day falls on, 1 (Monday) to 7 (Sunday)."
+            },
+            "days": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "description": "How many days it has, 28 to 31."
+            },
+            "today": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "description": "Today's day, when today is in it."
+            },
+            "marked": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "description": "The days that hold something, each once and in order."
+            },
+            "kind": {
+              "type": "string",
+              "const": "month"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "begins",
+            "days",
+            "marked"
+          ],
+          "description": "A month as a calendar draws it: its days laid into weeks from Monday,\ntoday marked and a dot under each day that holds something. At the\nhead of its screen its name, with its year after it when it has\none, is the view's title."
         }
       ],
       "description": "A piece of a screen."
@@ -5575,6 +5742,33 @@
       ],
       "description": "A place of a world: its id, its name, its icon and tint, names of the\npage's own set, which falls back for one it does not know, and the\nthings in it in the order they came."
     },
+    "WorldPreview": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlacePreview"
+          }
+        },
+        "standing": {
+          "$ref": "#/$defs/WorldStanding"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "places",
+        "standing"
+      ],
+      "description": "The world the character a file holds would live in, as far as her file\nor the home knows it: its id, its name, which is its id when nothing\nknows it, its places in order, none when nothing knows them, and how it\nstands."
+    },
     "WorldRefusal": {
       "oneOf": [
         {
@@ -5586,9 +5780,57 @@
         {
           "type": "string",
           "const": "no_world",
-          "description": "Her package brings no world, or her settings do not run it."
+          "description": "She lives in no world here, or her settings do not run it."
         }
       ]
+    },
+    "WorldStanding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "comes_with_her"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "description": "Her file brings it, and adding her puts it in the home."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "already_here"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "description": "It is here already, whatever her file brings."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "not_here"
+            }
+          },
+          "required": [
+            "status",
+            "message"
+          ],
+          "description": "It is not here, and her file does not bring it: she would run\nwithout one, as `message` says."
+        }
+      ],
+      "description": "How the world the character a file holds would live in stands."
     },
     "WorldThing": {
       "type": "object",
@@ -5610,6 +5852,9 @@
         },
         "from": {
           "$ref": "#/$defs/WorldHand"
+        },
+        "for": {
+          "$ref": "#/$defs/Identifier"
         },
         "came": {
           "$ref": "#/$defs/Timestamp"
@@ -5633,7 +5878,7 @@
         "came",
         "seen"
       ],
-      "description": "A thing in a place: the id the world gave it, its name, icon and tint,\nhow many times it is enough for when it runs out, whom it is from, when\nit came, the note the person left with it when they wrote one, and, for\na thing the person left, the characters who have been told of it where\nit is. Until a character has, it is new to her; what the world itself\nbrought and what she made never are."
+      "description": "A thing in a place: the id the world gave it, its name, icon and tint,\nhow many times it is enough for when it runs out, whom it is from, whom\nthe person left it for, by her id, when they left it for one of those\nliving there, when it came, the note the person left with it when they\nwrote one, and, for a thing the person left, the characters who have\nbeen told of it where it is. Until a character has, it is new to her;\nwhat the world itself brought and what she made never are."
     },
     "WorldView": {
       "type": "object",

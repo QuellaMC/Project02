@@ -526,20 +526,18 @@ test("page.notification: in the desktop app, a message of hers while the window 
 test('page.reconnect-same-address: once the daemon stops the page says Connecting… and keeps the thread; once another starts on the home it is back on the same address by itself, and the next line is answered without a click', async ({
   page,
 }) => {
-  // Nova beside her, off: with two characters no thread opens itself, so
-  // a restart cannot hide behind one.
+  // Nova beside her: with two characters on, no thread opens itself, so a
+  // restart cannot hide behind one.
   const {model, home, daemon} = await miraHome({
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
-    },
-    'character-data': {
-      nova: {'config.json': configJson({project02: {enabled: false}})},
     },
   });
   const replies = page.locator('.bubble-theirs .bubble-text');
 
   model.answer(reply('Hello to you.'), reply('Again, hello.'));
   await page.goto(daemon.url);
+  await expect(page.getByText('Pick a character.')).toBeVisible();
   await page.getByRole('button', {name: /^Mira\b/u}).click();
   await send(page, 'Hello.');
   await expect(replies).toHaveText(['Hello to you.']);

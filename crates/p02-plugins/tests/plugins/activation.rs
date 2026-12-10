@@ -13,7 +13,7 @@ use p02_world::WorldDefinition;
 use serde_json::{Map, Value, json};
 
 use crate::storage::{Files, Storage};
-use crate::support::{Enable, Probe, Scripted, Seen, Spec, Verbose, builder, turn};
+use crate::support::{Alone, Enable, Probe, Scripted, Seen, Spec, Verbose, builder, turn};
 
 #[test]
 fn a_plugin_enabled_twice_or_built_in_vain_is_refused_at_activation() {
@@ -85,7 +85,7 @@ async fn a_plugins_labels_are_held_at_activation_to_what_a_record_has_room_for()
 #[tokio::test]
 async fn the_listed_plugins_activate_together() {
     // A plugin is built once it is set up: Long-Term Memory with its key,
-    // and the world's with the world her package brings.
+    // and the world's with the world she lives in.
     let set_up = Map::from_iter([("apiKey".to_owned(), Value::from("m0-key"))]);
     let world = WorldDefinition::from_value(&json!({
         "id": "the-yard",
@@ -97,7 +97,12 @@ async fn the_listed_plugins_activate_together() {
         .unwrap()
         .iter()
         .fold(
-            builder(Storage::new()).world(world, None, Arc::new(Files::default())),
+            builder(Storage::new()).world(
+                Some(world),
+                None,
+                Arc::new(Files::default()),
+                Arc::new(Alone),
+            ),
             |builder, (manifest, _, factory)| {
                 builder.plugin(manifest.clone(), set_up.clone(), *factory)
             },

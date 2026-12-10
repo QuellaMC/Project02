@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use p02_characters::HOME_PACKAGES;
+use p02_characters::{HOME_PACKAGES, HOME_WORLDS};
 use p02_core::Timestamp;
 use p02_shared::{
     DAEMON_RECORD_FILE, Identifier, PathEntry, create_directories, describe_entry, list_directory,
@@ -214,13 +214,13 @@ impl Home {
     }
 
     /// What a home holds before its marker is written: its settings, the
-    /// daemon's record, its locks, the character packages its person added,
-    /// which may be linked in, its characters' data, each of whose
-    /// directories is vouched for by a marker of its own and judged when she
-    /// is reached, so that damage there fails her alone, the files of the
-    /// worlds they live in, judged as each is leased, the directory its
-    /// conversations go in while it is still empty, and what a writer of a
-    /// control file left when it died.
+    /// daemon's record, its locks, the character packages and the world
+    /// packages its person added, either of which may be linked in, its
+    /// characters' data, each of whose directories is vouched for by a
+    /// marker of its own and judged when she is reached, so that damage
+    /// there fails her alone, the files of the worlds they live in, judged
+    /// as each is leased, the directory its conversations go in while it is
+    /// still empty, and what a writer of a control file left when it died.
     fn belongs_before_its_marker(
         &self,
         name: &OsStr,
@@ -242,7 +242,7 @@ impl Home {
                         .map_err(StorageError::read(&path))?
                         .is_empty()
             }
-            HOME_PACKAGES => matches!(entry, PathEntry::Directory | PathEntry::Link),
+            HOME_PACKAGES | HOME_WORLDS => matches!(entry, PathEntry::Directory | PathEntry::Link),
             CONFIG_FILE | DAEMON_RECORD_FILE => matches!(entry, PathEntry::File),
             _ => {
                 matches!(entry, PathEntry::File)

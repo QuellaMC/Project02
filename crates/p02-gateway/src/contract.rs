@@ -33,15 +33,16 @@ use p02_wire::{
     OpenConversationBody, OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer,
     PairingDecision, PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody,
     PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront,
-    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlanAccount, ProtocolVersion, ReadBody,
-    ReadOutcome, ReadRefusal, Ready, Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal,
-    RemoveThingOutcome, RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen,
-    ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile,
-    ScreenTime, SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
+    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, Portrait,
+    PortraitOutcome, PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready,
+    Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal, RemoveThingOutcome,
+    RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell,
+    ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime,
+    SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
     StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
     TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
     WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace,
-    WorldRefusal, WorldThing, WorldView, WorldWords,
+    WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView, WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -65,6 +66,7 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<CharacterPreviewOutcome>();
     wire.written::<AddCharacterOutcome>();
     wire.written::<RemoveCharacterOutcome>();
+    wire.written::<PortraitOutcome>();
     wire.written::<OpenOutcome>();
     wire.written::<SubmitOutcome>();
     wire.written::<HistoryOutcome>();
@@ -388,6 +390,7 @@ fn read() -> Vec<(&'static str, Value)> {
                 "place": "flat",
                 "note": "For your toast.",
                 "enough": 6,
+                "for": "mira",
             }),
         ),
         reads::<LeaveThingBody>(
@@ -433,6 +436,7 @@ fn written() -> Vec<(&'static str, Value)> {
         characters: vec![CharacterSummary {
             id: id("mira"),
             display_name: mira.clone(),
+            portrait: Some("2.2.0".to_owned()),
             language: Some(LanguageTag::parse("ja").unwrap()),
             enabled: true,
             built_in: true,
@@ -679,6 +683,20 @@ fn written() -> Vec<(&'static str, Value)> {
                 ],
                 installed: CharacterInstalled::OtherVersion,
                 has_data: true,
+                portrait: Some(Portrait {
+                    media_type: "image/png".to_owned(),
+                    data: "iVBORw0KGgo=".to_owned(),
+                }),
+                world: Some(Box::new(WorldPreview {
+                    id: id("the-sea"),
+                    name: "The Sea".to_owned(),
+                    places: vec![PlacePreview {
+                        name: "The Lighthouse".to_owned(),
+                        icon: "house".to_owned(),
+                        tint: "blue".to_owned(),
+                    }],
+                    standing: WorldStanding::ComesWithHer,
+                })),
             },
         ),
         value(
@@ -714,6 +732,21 @@ fn written() -> Vec<(&'static str, Value)> {
             &RemoveCharacterOutcome::Refused {
                 reason: RemoveCharacterRefusal::UnknownCharacter,
                 message: "No character \"nova\" is here to remove.".to_owned(),
+            },
+        ),
+        value(
+            "PortraitOutcome",
+            &PortraitOutcome::Ok(Portrait {
+                media_type: "image/png".to_owned(),
+                data: "iVBORw0KGgo=".to_owned(),
+            }),
+        ),
+        value("PortraitOutcome", &PortraitOutcome::None),
+        value(
+            "PortraitOutcome",
+            &PortraitOutcome::Refused {
+                reason: PortraitRefusal::UnknownCharacter,
+                message: "Character \"nova\" was not found; the characters are mira.".to_owned(),
             },
         ),
         read_back(
@@ -1263,6 +1296,14 @@ fn phone() -> (PhoneApp, Screen) {
                     from: BubbleFrom::Them,
                     text: "Two to three minutes.".to_owned(),
                 },
+                ScreenItem::Month {
+                    name: "April".to_owned(),
+                    year: words("212"),
+                    begins: 3,
+                    days: 30,
+                    today: Some(7),
+                    marked: vec![7, 9, 11, 15],
+                },
             ],
             page: words("reminders"),
         },
@@ -1270,13 +1311,13 @@ fn phone() -> (PhoneApp, Screen) {
 }
 
 /// Mira's world as a person sees it, she speaking Japanese and the person
-/// reading English: a thing from each hand, the person's with their note,
-/// each in her words with what they wrote, enough for a number of times
-/// and seen by her, the others with the person's words for their names, but
-/// one that is the same in both; where she is and what she is doing, a line
-/// of the journal about a thing and one that says what she started, each
-/// with the person's words, and a kind, which runs out; and the thing the
-/// person left.
+/// reading English: a thing from each hand, the person's for her with their
+/// note, each in her words with what they wrote, enough for a number of
+/// times and seen by her, the others with the person's words for their
+/// names, but one that is the same in both; where she is and what she is
+/// doing, a line of the journal about a thing and one that says what she
+/// started, each with the person's words, and a kind, which runs out; and
+/// the thing the person left.
 fn world() -> (WorldView, WorldThing) {
     let id = |text: &str| Identifier::new(text).unwrap();
     let at = Timestamp::new("2026-11-26T09:00:00.000Z").unwrap();
@@ -1292,6 +1333,7 @@ fn world() -> (WorldView, WorldThing) {
         tint: "brown".to_owned(),
         enough: None,
         from,
+        r#for: None,
         came: at.clone(),
         note: None,
         seen: Vec::new(),
@@ -1300,6 +1342,7 @@ fn world() -> (WorldView, WorldThing) {
         icon: "fork".to_owned(),
         tint: "orange".to_owned(),
         enough: Some(WorldEnough { left: 5, of: 6 }),
+        r#for: Some(id("mira")),
         note: Some(words("トーストにどうぞ。", Some("For your toast."), None)),
         seen: vec![id("mira")],
         ..thing(

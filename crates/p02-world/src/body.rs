@@ -24,8 +24,9 @@ use crate::need::{FULL, Growth, HOURS, Need, NeedsDefinition, ORDINARY, RATIOS, 
 /// strength moves by its pace times the milliseconds gone by, over this.
 const HOUR_IN_HUNDREDTHS: i128 = 3_600_000 * 100;
 
-/// A character living in a world, as it keeps her: the place she is in and
-/// since when, what she is doing, whether she sleeps, and her needs.
+/// A character of a world, as it keeps her: the place she is in and since
+/// when, what she is doing, whether she sleeps, and her needs; and, while
+/// she lives there no longer, since when.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Resident {
     pub place: Identifier,
@@ -40,6 +41,10 @@ pub struct Resident {
     pub sleep: Option<Sleep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     needs: Option<Needs>,
+    /// Since when she has lived there no longer: none while she lives
+    /// there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    away: Option<Timestamp>,
 }
 
 /// What she said she started doing, in her words, one line of 1 to 128
@@ -143,13 +148,15 @@ impl Resident {
             doing: None,
             sleep: None,
             needs: None,
+            away: None,
         }
     }
 
     /// The character `character` as `entry` keeps her, read forgivingly:
     /// none when where she is does not read; what she is doing, her sleep,
-    /// her needs or one of them that does not read is passed over and
-    /// said, and she keeps the rest.
+    /// her needs or one of them, or since when she has lived there no
+    /// longer, that does not read is passed over and said, and she keeps
+    /// the rest.
     pub(crate) fn read(
         character: &str,
         entry: &Value,
@@ -181,6 +188,14 @@ impl Resident {
         let needs = entry
             .get("needs")
             .and_then(|needs| Needs::read(character, needs, passed_over));
+        let away = entry.get("away").and_then(|away| {
+            said(Timestamp::deserialize(away).ok(), passed_over, || {
+                format!(
+                    "since when \"{character}\" has lived elsewhere does not read, and was passed \
+                     over"
+                )
+            })
+        });
 
         Some(Self {
             place,
@@ -188,11 +203,59 @@ impl Resident {
             doing,
             sleep,
             needs,
+            away,
         })
     }
 
     pub(crate) fn is_asleep(&self) -> bool {
         self.slept().is_some()
+    }
+
+    pub(crate) fn lives_there(&self) -> bool {
+        self.away.is_none()
+    }
+
+    /// She lives there no longer from `at` on: her record stands as it is
+    /// until she lives there again. Whether she lived there until then.
+    pub(crate) fn moved_out(&mut self, at: &Timestamp) -> bool {
+        let lived = self.lives_there();
+
+        if lived {
+            self.away = Some(at.clone());
+        }
+
+        lived
+    }
+
+    /// She lives there again from `at` on, where she was and with her body
+    /// as it was: each of her instants moves on by the time she was away,
+    /// so that none of it counts. Whether she was away.
+    pub(crate) fn returned(&mut self, at: &Timestamp) -> bool {
+        let Some(away) = self.away.take() else {
+            return false;
+        };
+        let gone = (at.unix_millis() - away.unix_millis()).max(0);
+        let moved = |instant: &mut Timestamp| {
+            if let Some(later) = Timestamp::from_unix_millis(instant.unix_millis() + gone) {
+                *instant = later;
+            }
+        };
+
+        moved(&mut self.since);
+
+        if let Some(doing) = &mut self.doing {
+            moved(&mut doing.since);
+        }
+
+        if let Some(sleep) = &mut self.sleep {
+            moved(&mut sleep.since);
+        }
+
+        if let Some(needs) = &mut self.needs {
+            moved(&mut needs.as_of);
+        }
+
+        true
     }
 
     /// Since when she has been asleep: none while she is awake.

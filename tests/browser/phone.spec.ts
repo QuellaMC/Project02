@@ -14,6 +14,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  worldJson,
 } from '../conformance/harness/home.ts';
 import {
   calling,
@@ -233,7 +234,7 @@ test("page.phone-follows-her: her phone's address shows her home screen with the
 
   await page.goto(phoneOf(daemon, 'nova'));
   await expect(page.locator('.phone-said')).toHaveText(
-    'Character "nova" was not found; the characters are mira.',
+    'Character "nova" was not found; the characters are mira, wren.',
   );
 });
 
@@ -401,6 +402,147 @@ test('page.phone-sleep: while her Clock keeps her sleep times, its Alarms view d
   );
   await expect(tiles.first()).toHaveCSS('background-color', 'rgb(86, 74, 222)');
   await expect(tiles.last()).toHaveCSS('background-color', 'rgb(197, 83, 0)');
+});
+
+test("page.phone-calendar: her phone's Calendar, on its red tile, draws the month of her world as the design does: its name the title with the year after it, quieter; the weekdays' letters, Monday first, over its days laid into weeks from the Wednesday it begins on; today on the red disc; a dot under each day that holds something and under no other; and under Coming Up what those days hold, one line each with its day", async ({
+  page,
+}) => {
+  const model = await startModelServer();
+  // Juno lives in The Isle, whose first day was Tuesday 7 April 212: today
+  // there is within three days of it, and her Calendar keeps what the 11th
+  // and the 15th hold, after any today it can be.
+  const daemon = await startDaemon(
+    createHome({
+      'config.json': configJson({project02: model.settings}),
+      characters: {
+        juno: {
+          'project02.character.json': characterJson('juno', 'Juno', {
+            world: 'the-isle',
+          }),
+        },
+      },
+      worlds: {
+        'the-isle': {
+          'project02.world.json': worldJson({
+            id: 'the-isle',
+            name: 'The Isle',
+            begins: {month: 4, day: 7, year: 212},
+            places: [{id: 'shore', name: 'The Shore'}],
+          }),
+        },
+      },
+      'character-data': {
+        juno: {
+          'config.json': configJson({project02: {heartbeat: 'off'}}),
+          'plugin-data': {
+            phone: {
+              apps: {
+                'calendar.json': JSON.stringify({
+                  storage: {
+                    issued: 2,
+                    events: [
+                      {
+                        id: 'e1',
+                        title: 'Mr. Osk inspects',
+                        year: 212,
+                        month: 4,
+                        day: 15,
+                      },
+                      {
+                        id: 'e2',
+                        title: 'Hill round',
+                        year: 212,
+                        month: 4,
+                        day: 11,
+                      },
+                    ],
+                  },
+                }),
+              },
+            },
+          },
+        },
+      },
+    }),
+  );
+  const {screen} = (await wireOf(daemon).phoneScreen(
+    'juno',
+    'calendar',
+    'calendar',
+  )) as {
+    readonly screen: {readonly items: readonly [{readonly today: number}]};
+  };
+  const [{today}] = screen.items;
+  const calendar = page.getByRole('button', {name: 'Calendar', exact: true});
+  const heads = page.locator('.phone-month-head');
+  const days = page.locator('.phone-month-day');
+  const marked = days.filter({has: page.locator('.phone-month-dot')});
+  const disc = page.locator('[aria-current="date"] .phone-month-number');
+
+  await page.goto(phoneOf(daemon, 'juno'));
+  await expect(calendar.locator('.tile')).toHaveCSS(
+    'background-color',
+    'rgb(215, 0, 21)',
+  );
+  await calendar.click();
+  await expect(page.getByRole('heading', {name: 'April 212'})).toBeVisible();
+  await expect(page.locator('.phone-month-year')).toHaveCSS(
+    'font-weight',
+    '400',
+  );
+  await expect(heads).toHaveText(['M', 'T', 'W', 'T', 'F', 'S', 'S']);
+  await expect(days).toHaveText(
+    Array.from({length: 30}, (_, at) => String(at + 1)),
+  );
+  await expect(disc).toHaveText(String(today));
+  await expect(disc).toHaveCSS(
+    'background-color',
+    await colourOf(page, '--red'),
+  );
+  await expect(marked).toHaveText(['11', '15']);
+  await expect(page.locator('.ui-head')).toHaveText(['Today', 'Coming Up']);
+  await expect(page.locator('.phone-text')).toHaveText('No Events');
+  await expect(page.locator('.ui-row')).toHaveText([
+    'Hill roundSat, Apr 11',
+    'Mr. Osk inspectsWed, Apr 15',
+  ]);
+
+  const [columns, drawn, numbers, dots, rows] = await Promise.all([
+    boxesOf(heads),
+    boxesOf(days),
+    boxesOf(marked.locator('.phone-month-number')),
+    boxesOf(page.locator('.phone-month-dot')),
+    boxesOf(page.locator('.ui-row')),
+  ]);
+  const first = drawn[0];
+
+  expect({
+    // The 1st is under W, and each day after it the next of the week, a
+    // Monday starting the next week.
+    inWeeks: drawn.every((day, at) => {
+      const cell = 2 + at;
+      const column = columns[cell % 7];
+
+      return (
+        first !== undefined &&
+        column !== undefined &&
+        Math.abs(day.x - column.x) <= near &&
+        Math.abs(day.y - (first.y + Math.floor(cell / 7) * first.height)) <=
+          near
+      );
+    }),
+    dotsUnderTheirDays: dots.every((dot, at) => {
+      const number = numbers[at];
+
+      return (
+        number !== undefined &&
+        under(number, dot) &&
+        Math.abs(dot.x + dot.width / 2 - (number.x + number.width / 2)) <= near
+      );
+    }),
+    // A row of one line stands at a row's least height, 46.
+    rowsOneLine: rows.every(row => row.height <= 46 + near),
+  }).toEqual({inWeeks: true, dotsUnderTheirDays: true, rowsOneLine: true});
 });
 
 test("page.phone-button: her chat's Her Phone button opens her phone's address in a window and is pressed while that window shows her phone, a browser's popup with no pin; closing the window, or clicking the button again, leaves it plain; with her phone open, another character's takes the same window; a browser that blocks the window is told what to allow; once her settings switch her phone off, her chat has no button", async ({
@@ -809,6 +951,7 @@ test("page.phone-messages: in her phone's window, Messages, first on her home sc
   await expect(page.locator('.phone-app')).toHaveText([
     'Messages',
     'Clock',
+    'Calendar',
     'App Store',
   ]);
   await page.getByRole('button', {name: 'Messages', exact: true}).click();

@@ -8,9 +8,11 @@ rust-version.workspace = true
 p02-core.workspace = true
 p02-shared.workspace = true
 p02-world.workspace = true
+rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -340,6 +340,24 @@ pub enum ScreenItem {
     /// One turn of a conversation, as a chat draws it: words that are not
     /// blank, and whom they are from.
     Bubble { from: BubbleFrom, text: String },
+    /// A month as a calendar draws it: its days laid into weeks from Monday,
+    /// today marked and a dot under each day that holds something. At the
+    /// head of its screen its name, with its year after it when it has
+    /// one, is the view's title.
+    Month {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        year: Option<String>,
+        /// The weekday its first day falls on, 1 (Monday) to 7 (Sunday).
+        begins: u32,
+        /// How many days it has, 28 to 31.
+        days: u32,
+        /// Today's day, when today is in it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        today: Option<u32>,
+        /// The days that hold something, each once and in order.
+        marked: Vec<u32>,
+    },
 }
 
 /// Whom a bubble's words are from: her, or the one she talks with there.

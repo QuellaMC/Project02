@@ -3,9 +3,7 @@ use std::fmt;
 
 use p02_core::{CharacterProfile, LanguageTag, SleepTimes, SpeakerName, time_of_day};
 use p02_shared::Identifier;
-use p02_world::{
-    NeedsDefinition, NeedsDefinitionError, WORLD_PLUGIN, WorldDefinition, WorldDefinitionError,
-};
+use p02_world::{NeedsDefinition, NeedsDefinitionError, WORLD_PLUGIN, lowercase_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -17,9 +15,9 @@ pub(crate) const MAX_DESCRIPTOR_BYTES: usize = 64 * 1024;
 /// A character as her package defines her: who she is, one line about her
 /// when it gives one, the language she speaks when it names one, the
 /// persona the model is given, the version of that content, the plugins
-/// she expects, her translation notes, the world she comes from when it
-/// brings one, her needs when it says she has any, and when she sleeps
-/// when it says.
+/// she expects, her translation notes, the world she lives in when it
+/// names one, her needs when it says she has any, when she sleeps when it
+/// says, and the file of her portrait when it holds one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterDefinition {
     pub profile: CharacterProfile,
@@ -32,20 +30,28 @@ pub struct CharacterDefinition {
     pub language: Option<LanguageTag>,
     pub persona: Persona,
     pub version: CharacterVersion,
+    /// Whether she starts switched off: her own switch is then off until
+    /// the person switches her on.
+    pub starts_off: bool,
     pub plugins: PluginExpectations,
     pub translation: TranslationNotes,
-    /// The world she comes from: the home makes its living world from it
-    /// the first time it is read, and keeps it from then on.
-    pub world: Option<WorldDefinition>,
-    /// What her package says of her needs: only a package that brings a
+    /// The id of the world she lives in: a world package of that id is what
+    /// the home makes its living world from, the first time it is read.
+    pub world: Option<Identifier>,
+    /// What her package says of her needs: only a package that names a
     /// world says she has any.
     pub needs: Option<NeedsDefinition>,
     /// When she winds down and when she gets up: her phone's Clock takes
     /// them as its own once, and from then on they are hers.
     pub sleep: Option<SleepTimes>,
+    /// The file of her folder that holds her portrait, the first of its
+    /// names the folder holds: only its name is known here, and the
+    /// picture is read when it is asked for.
+    pub portrait: Option<&'static str>,
 }
 
-/// A character's persona: one section or more, in order, none blank.
+/// A character's persona: one section or more, in order, none blank, those
+/// her descriptor gives and then those of her description's files.
 /// Persona only: the runtime's own instructions are not a package's to
 /// change.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -178,6 +184,8 @@ pub enum ParseDescriptorError {
     InvalidSection(usize),
     #[error("character package meta.version must be a version such as \"1.0.0\"")]
     InvalidVersion,
+    #[error("character package meta.startsOff must be true or false")]
+    InvalidStartsOff,
     #[error("character package plugins.{0} must be an array of plugin ids")]
     InvalidPluginList(&'static str),
     #[error("character package plugins.config must be an object keyed by plugin id")]
@@ -186,8 +194,8 @@ pub enum ParseDescriptorError {
     InvalidConfigKey(String),
     #[error("character package plugins.config[\"{0}\"] must be an object")]
     ConfigEntryNotAnObject(Identifier),
-    #[error("character package {0}")]
-    World(WorldDefinitionError),
+    #[error("character package world must be the id of a world, an identifier in lowercase")]
+    InvalidWorld,
     #[error("character package needs must come with a world")]
     NeedsWithoutWorld,
     #[error("character package {0}")]
@@ -197,6 +205,8 @@ pub enum ParseDescriptorError {
          such as \"07:00\""
     )]
     InvalidSleepTime(&'static str),
+    #[error("character package must give her description, in persona.system or in description/")]
+    NoDescription,
 }
 
 impl ParseDescriptorError {
@@ -220,11 +230,16 @@ impl ParseDescriptorError {
             Self::InvalidLanguage => {
                 "Her language is not a language tag such as \"ja\" or \"pt-BR\"."
             }
-            Self::NotAnObject("persona") | Self::NoPersona | Self::InvalidSection(_) => {
-                "This file does not say who the character is."
-            }
+            Self::NotAnObject("persona")
+            | Self::NoPersona
+            | Self::InvalidSection(_)
+            | Self::NoDescription => "This file does not say who the character is.",
             Self::NotAnObject("meta") | Self::InvalidVersion => {
                 "This file does not give its version as three numbers, such as 1.0.0."
+            }
+            Self::InvalidStartsOff => {
+                "This file says whether the character starts switched off in a way the app cannot \
+                 read."
             }
             Self::NotAnObject("translation") => {
                 "This file gives the character's translation notes in a way the app cannot read."
@@ -239,7 +254,9 @@ impl ParseDescriptorError {
             | Self::ConfigEntryNotAnObject(_) => {
                 "This file lists the character's features in a way the app cannot read."
             }
-            Self::World(refusal) => refusal.plainly(),
+            Self::InvalidWorld => {
+                "This file gives the character's world in a way the app cannot read."
+            }
             Self::NeedsWithoutWorld => {
                 "This file says the character has needs, but gives her no world to have them in."
             }
@@ -249,13 +266,11 @@ impl ParseDescriptorError {
 }
 
 impl CharacterDefinition {
-    /// Reads a `project02.character.json`: UTF-8 JSON of at most 64 KiB.
-    /// What it holds that a descriptor does not know is not read.
-    ///
-    /// # Errors
-    ///
-    /// [`ParseDescriptorError`] naming the first rule `bytes` breaks.
-    pub fn from_descriptor(bytes: &[u8]) -> Result<Self, ParseDescriptorError> {
+    /// What her descriptor `bytes`, UTF-8 JSON of at most 64 KiB, says of
+    /// her, which her package's other files go on from: her persona has the
+    /// sections it gives, none when it has no persona, and she has no
+    /// portrait. What it holds that a descriptor does not know is not read.
+    pub(crate) fn read_descriptor(bytes: &[u8]) -> Result<Self, ParseDescriptorError> {
         if bytes.len() > MAX_DESCRIPTOR_BYTES {
             return Err(ParseDescriptorError::TooLarge);
         }
@@ -272,6 +287,7 @@ impl CharacterDefinition {
         let language = language(descriptor)?;
         let persona = persona(descriptor)?;
         let version = version(descriptor)?;
+        let starts_off = starts_off(descriptor)?;
         let plugins = plugins(descriptor)?;
         let translation = translation(descriptor)?;
         let world = world(descriptor)?;
@@ -282,19 +298,35 @@ impl CharacterDefinition {
             profile,
             about,
             language,
-            persona,
+            persona: Persona(persona),
             version,
+            starts_off,
             plugins,
             translation,
             world,
             needs,
             sleep,
+            portrait: None,
         })
+    }
+
+    /// Her description going on with `sections` after her persona's own.
+    pub(crate) fn with_description(
+        mut self,
+        sections: Vec<String>,
+    ) -> Result<Self, ParseDescriptorError> {
+        self.persona.0.extend(sections);
+
+        if self.persona.0.is_empty() {
+            return Err(ParseDescriptorError::NoDescription);
+        }
+
+        Ok(self)
     }
 
     /// The plugins her package switches on, each once: those it requires,
     /// then those it recommends, which do alike, and the world's exactly
-    /// when it brings a world, since she lives in it through that plugin.
+    /// when it names a world, since she lives in it through that plugin.
     #[must_use]
     #[expect(
         clippy::missing_panics_doc,
@@ -365,7 +397,13 @@ fn language(descriptor: &Map<String, Value>) -> Result<Option<LanguageTag>, Pars
         .transpose()
 }
 
-fn persona(descriptor: &Map<String, Value>) -> Result<Persona, ParseDescriptorError> {
+/// The sections of her persona, none when her descriptor has none: her
+/// description's files may say who she is.
+fn persona(descriptor: &Map<String, Value>) -> Result<Vec<String>, ParseDescriptorError> {
+    if descriptor.get("persona").is_none() {
+        return Ok(Vec::new());
+    }
+
     let persona = object(descriptor.get("persona"), "persona")?;
     let sections = match persona.get("system") {
         Some(Value::Array(sections)) if !sections.is_empty() => sections,
@@ -382,14 +420,23 @@ fn persona(descriptor: &Map<String, Value>) -> Result<Persona, ParseDescriptorEr
                 .map(str::to_owned)
                 .ok_or(ParseDescriptorError::InvalidSection(index))
         })
-        .collect::<Result<_, _>>()
-        .map(Persona)
+        .collect()
 }
 
 fn version(descriptor: &Map<String, Value>) -> Result<CharacterVersion, ParseDescriptorError> {
     text(object(descriptor.get("meta"), "meta")?, "version")
         .and_then(|version| CharacterVersion::new(version).ok())
         .ok_or(ParseDescriptorError::InvalidVersion)
+}
+
+/// Whether she starts switched off, which she does not when her package
+/// does not say.
+fn starts_off(descriptor: &Map<String, Value>) -> Result<bool, ParseDescriptorError> {
+    match object(descriptor.get("meta"), "meta")?.get("startsOff") {
+        None => Ok(false),
+        Some(Value::Bool(starts_off)) => Ok(*starts_off),
+        Some(_) => Err(ParseDescriptorError::InvalidStartsOff),
+    }
 }
 
 fn plugins(descriptor: &Map<String, Value>) -> Result<PluginExpectations, ParseDescriptorError> {
@@ -471,20 +518,25 @@ fn translation(descriptor: &Map<String, Value>) -> Result<TranslationNotes, Pars
     })
 }
 
-/// The world she comes from, when her package brings one, read by the
-/// world's own rules.
-fn world(descriptor: &Map<String, Value>) -> Result<Option<WorldDefinition>, ParseDescriptorError> {
+/// The id of the world she lives in, when her package names one: the id
+/// itself, or the `id` of the world a package once held whole in her
+/// descriptor, which is all of it read now.
+fn world(descriptor: &Map<String, Value>) -> Result<Option<Identifier>, ParseDescriptorError> {
     descriptor
         .get("world")
-        .map(|world| WorldDefinition::from_value(world).map_err(ParseDescriptorError::World))
+        .map(|world| {
+            lowercase_id(Some(world))
+                .or_else(|| lowercase_id(world.get("id")))
+                .ok_or(ParseDescriptorError::InvalidWorld)
+        })
         .transpose()
 }
 
 /// Her needs, when her package says she has any, read by their own rules:
-/// a package that brings no `world` says nothing of them.
+/// a package that names no `world` says nothing of them.
 fn needs(
     descriptor: &Map<String, Value>,
-    world: Option<&WorldDefinition>,
+    world: Option<&Identifier>,
 ) -> Result<Option<NeedsDefinition>, ParseDescriptorError> {
     let Some(needs) = descriptor.get("needs") else {
         return Ok(None);
@@ -500,7 +552,7 @@ fn needs(
 }
 
 /// When she sleeps, when her package says: both times, each as a package
-/// writes a time of day, whether or not it brings a world.
+/// writes a time of day, whether or not it names a world.
 fn sleep(descriptor: &Map<String, Value>) -> Result<Option<SleepTimes>, ParseDescriptorError> {
     if descriptor.get("sleep").is_none() {
         return Ok(None);
@@ -590,6 +642,7 @@ mod tests {
             ("/identity/language", json!("pt-BR")),
             ("/persona/system", json!(["First.", "Second."])),
             ("/meta/version", json!("999999999.0.01")),
+            ("/meta/startsOff", json!(true)),
             (
                 "/plugins/required",
                 json!(["character-state", "mem0", "character-state", "world"]),
@@ -602,13 +655,10 @@ mod tests {
                 "/translation",
                 json!({"words": [{"hers": "ダーリン"}], "tone": 42, "voice": "low"}),
             ),
-            (
-                "/world",
-                json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]}),
-            ),
+            ("/world", json!("the-port")),
             ("/needs", json!({"ratios": {"hunger": 1.5}})),
         ]);
-        let definition = CharacterDefinition::from_descriptor(&bytes).unwrap();
+        let definition = CharacterDefinition::read_descriptor(&bytes).unwrap();
         let config = definition.plugins.config();
         let ids = |plugins: Vec<Identifier>| {
             plugins
@@ -629,12 +679,13 @@ mod tests {
         );
         assert_eq!(definition.persona.sections(), ["First.", "Second."]);
         assert_eq!(definition.version.as_str(), "999999999.0.01");
+        assert!(definition.starts_off);
         assert_eq!(
             ids(definition.expected_plugins()),
             ["character-state", "mem0", "reply-style", "world"]
         );
         assert_eq!(
-            definition.world.as_ref().map(|world| world.id().as_str()),
+            definition.world.as_ref().map(Identifier::as_str),
             Some("the-port")
         );
         assert_eq!(
@@ -660,12 +711,12 @@ mod tests {
             (Some(&json!([{"hers": "ダーリン"}])), Some(&json!(42)))
         );
         assert_eq!(
-            CharacterDefinition::from_descriptor(&without("plugins"))
+            CharacterDefinition::read_descriptor(&without("plugins"))
                 .unwrap()
                 .plugins,
             PluginExpectations::default()
         );
-        let plain = CharacterDefinition::from_descriptor(&with(&[(
+        let plain = CharacterDefinition::read_descriptor(&with(&[(
             "/plugins/recommended",
             json!(["world", "reply-style", "character-state"]),
         )]))
@@ -673,6 +724,7 @@ mod tests {
 
         assert_eq!(plain.about, None);
         assert_eq!(plain.language, None);
+        assert!(!plain.starts_off);
         assert_eq!(plain.translation, TranslationNotes::default());
         assert_eq!(plain.world, None);
         assert_eq!(plain.needs, None);
@@ -735,6 +787,7 @@ mod tests {
             ),
             (with(&[("/meta", json!("1.0.0"))]), "meta must be an object"),
             (with(&[("/meta/version", json!("v1"))]), "meta.version"),
+            (with(&[("/meta/startsOff", json!("yes"))]), "meta.startsOff"),
             (
                 with(&[("/plugins", json!(["reply-style"]))]),
                 "plugins must be an object",
@@ -760,13 +813,13 @@ mod tests {
                 "translation must be an object",
             ),
             (
-                with(&[("/world", json!({"id": "the-port", "places": []}))]),
-                "character package world.name must be one line",
+                with(&[("/world", json!("The-Port"))]),
+                "character package world must be the id of a world",
             ),
         ];
 
         for (bytes, fragment) in cases {
-            let refusal = CharacterDefinition::from_descriptor(&bytes).unwrap_err();
+            let refusal = CharacterDefinition::read_descriptor(&bytes).unwrap_err();
 
             assert!(
                 refusal.to_string().contains(fragment),
@@ -775,7 +828,7 @@ mod tests {
         }
 
         assert_eq!(
-            CharacterDefinition::from_descriptor(&with(&[("/world", json!("The Port"))]))
+            CharacterDefinition::read_descriptor(&with(&[("/world", json!("The Port"))]))
                 .unwrap_err()
                 .plainly(),
             "This file gives the character's world in a way the app cannot read."
@@ -798,7 +851,7 @@ mod tests {
         let needs = |pointer: &str, replacement: Value| {
             let mut value = descriptor();
 
-            value["world"] = json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]});
+            value["world"] = json!("the-port");
             value["needs"] = json!({"ratios": {"hunger": 1.5}, "own": [sweet_tooth]});
             *value.pointer_mut(pointer).unwrap() = replacement;
             value.to_string().into_bytes()
@@ -871,7 +924,7 @@ mod tests {
         ];
 
         for (bytes, fragment) in cases {
-            let refusal = CharacterDefinition::from_descriptor(&bytes).unwrap_err();
+            let refusal = CharacterDefinition::read_descriptor(&bytes).unwrap_err();
 
             assert!(
                 refusal.to_string().contains(fragment),
@@ -880,7 +933,7 @@ mod tests {
         }
 
         assert_eq!(
-            CharacterDefinition::from_descriptor(&with(&[("/needs", json!({}))]))
+            CharacterDefinition::read_descriptor(&with(&[("/needs", json!({}))]))
                 .unwrap_err()
                 .plainly(),
             "This file says the character has needs, but gives her no world to have them in."
@@ -890,7 +943,7 @@ mod tests {
     #[test]
     fn her_sleep_times_are_read_with_or_without_a_world_and_refused_naming_the_member() {
         let times = |bytes: &[u8]| {
-            CharacterDefinition::from_descriptor(bytes)
+            CharacterDefinition::read_descriptor(bytes)
                 .unwrap()
                 .sleep
                 .map(|sleep| (sleep.wind_down.to_string(), sleep.wake_up.to_string()))
@@ -898,7 +951,7 @@ mod tests {
         let sleep = |given: Value| with(&[("/sleep", given)]);
         let mut in_a_world = descriptor();
 
-        in_a_world["world"] = json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]});
+        in_a_world["world"] = json!("the-port");
         in_a_world["sleep"] = json!({"windDown": "00:05", "wakeUp": "09:45"});
 
         assert_eq!(
@@ -939,7 +992,7 @@ mod tests {
             ),
             (json!({"windDown": "23:30", "wakeUp": 700}), "sleep.wakeUp"),
         ] {
-            let refusal = CharacterDefinition::from_descriptor(&sleep(given)).unwrap_err();
+            let refusal = CharacterDefinition::read_descriptor(&sleep(given)).unwrap_err();
 
             assert!(
                 refusal.to_string().contains(fragment),

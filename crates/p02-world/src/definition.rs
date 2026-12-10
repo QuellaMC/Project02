@@ -1,29 +1,32 @@
-//! What a character's package says of the world she comes from: the value
-//! of her descriptor's `world`.
+//! What a world's package says of it: the world its living world is made
+//! from.
 
-use p02_core::SpeakerName;
+use p02_core::{Begins, SpeakerName};
 use p02_shared::Identifier;
 use serde_json::{Map, Value};
 
 use crate::kind::Kind;
+use crate::living::Place;
 
-/// The most places a world a package brings has, and the most things each
-/// of its places holds.
+/// The most places a world's package gives, and the most things each of its
+/// places holds.
 const MOST_PLACES: usize = 32;
 const MOST_THINGS: usize = 32;
 
-/// The world a character's package says she comes from: its id, which
-/// names its folder in the home, its name, and its places in order, the
-/// first where a character who comes to live there is at first.
+/// A world as its package says it is: its id, which names its folders in
+/// the home, its name, the date its first day is when it says one, and its
+/// places in order, the first where a character who comes to live there is
+/// at first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorldDefinition {
     id: Identifier,
     pub(crate) name: SpeakerName,
+    pub(crate) begins: Option<Begins>,
     pub(crate) places: Vec<PlaceDefinition>,
 }
 
-/// A place of a world a package brings: its id, its name, the icon and the
-/// tint it is drawn with when the package names them, and the things in it.
+/// A place of a world's package: its id, its name, the icon and the tint it
+/// is drawn with when the package names them, and the things in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PlaceDefinition {
     pub(crate) id: Identifier,
@@ -33,9 +36,9 @@ pub(crate) struct PlaceDefinition {
     pub(crate) things: Vec<ThingDefinition>,
 }
 
-/// A thing in a place of a world a package brings: its name, the icon and
-/// the tint it is drawn with when the package names them, and its kind when
-/// the package names one.
+/// A thing in a place of a world's package: its name, the icon and the tint
+/// it is drawn with when the package names them, and its kind when the
+/// package names one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ThingDefinition {
     pub(crate) name: SpeakerName,
@@ -44,50 +47,55 @@ pub(crate) struct ThingDefinition {
     pub(crate) kind: Option<Kind>,
 }
 
-/// The first rule a package's world breaks, in the order they are checked,
-/// naming its place in the world.
+/// The first rule a world's package breaks, in the order they are checked,
+/// naming the member at fault.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum WorldDefinitionError {
-    #[error("world must be an object")]
+    #[error("descriptor must be an object")]
     NotAnObject,
     #[error(
-        "world.id must be an identifier in lowercase: a letter, then letters, numbers, dots, \
+        "id must be an identifier in lowercase: a letter, then letters, numbers, dots, \
          underscores or hyphens, 128 at most"
     )]
     InvalidId,
-    #[error("world.name must be one line of 1 to 128 characters with no blank space at either end")]
+    #[error("name must be one line of 1 to 128 characters with no blank space at either end")]
     InvalidName,
-    #[error("world.places must be an array of 1 to {MOST_PLACES} places")]
+    #[error(
+        "begins must be an object of a month from 1 to 12, a day that month has, and, when the \
+         world counts years, a year from 100 to 9000"
+    )]
+    InvalidBegins,
+    #[error("places must be an array of 1 to {MOST_PLACES} places")]
     InvalidPlaces,
-    #[error("world.places[{0}] must be an object")]
+    #[error("places[{0}] must be an object")]
     PlaceNotAnObject(usize),
-    #[error("world.places[{0}].id must be an identifier in lowercase")]
+    #[error("places[{0}].id must be an identifier in lowercase")]
     InvalidPlaceId(usize),
-    #[error("world.places[{place}].id \"{id}\" is an earlier place's id too")]
+    #[error("places[{place}].id \"{id}\" is an earlier place's id too")]
     PlaceIdTaken { place: usize, id: Identifier },
     #[error(
-        "world.places[{0}].name must be one line of 1 to 128 characters with no blank space at \
-         either end"
+        "places[{0}].name must be one line of 1 to 128 characters with no blank space at either \
+         end"
     )]
     InvalidPlaceName(usize),
-    #[error("world.places[{place}].{key} must be a name that is not blank")]
+    #[error("places[{place}].{key} must be a name that is not blank")]
     InvalidPlaceLook { place: usize, key: &'static str },
-    #[error("world.places[{0}].things must be an array of {MOST_THINGS} things at most")]
+    #[error("places[{0}].things must be an array of {MOST_THINGS} things at most")]
     InvalidThings(usize),
-    #[error("world.places[{place}].things[{thing}] must be an object")]
+    #[error("places[{place}].things[{thing}] must be an object")]
     ThingNotAnObject { place: usize, thing: usize },
     #[error(
-        "world.places[{place}].things[{thing}].name must be one line of 1 to 128 characters with \
-         no blank space at either end"
+        "places[{place}].things[{thing}].name must be one line of 1 to 128 characters with no \
+         blank space at either end"
     )]
     InvalidThingName { place: usize, thing: usize },
-    #[error("world.places[{place}].things[{thing}].{key} must be a name that is not blank")]
+    #[error("places[{place}].things[{thing}].{key} must be a name that is not blank")]
     InvalidThingLook {
         place: usize,
         thing: usize,
         key: &'static str,
     },
-    #[error("world.places[{place}].things[{thing}].kind must be the name of a kind of thing")]
+    #[error("places[{place}].things[{thing}].kind must be the name of a kind of thing")]
     InvalidThingKind { place: usize, thing: usize },
 }
 
@@ -104,6 +112,10 @@ impl WorldDefinitionError {
                 "This file does not give the character's world an id the app can use."
             }
             Self::InvalidName => "This file does not give the character's world a one-line name.",
+            Self::InvalidBegins => {
+                "This file gives the character's world a first day that is no date the app can \
+                 use: a month, a day that month has, and a year from 100 to 9000 if it has one."
+            }
             Self::InvalidPlaces => {
                 "The character's world in this file does not have from 1 to 32 places."
             }
@@ -143,8 +155,9 @@ impl WorldDefinitionError {
 }
 
 impl WorldDefinition {
-    /// Reads `value`, a descriptor's `world`. What it holds that a world
-    /// does not know is not read.
+    /// Reads `value`, a world package's descriptor: its id, its name, the
+    /// date it begins when it says one, and its places. What it holds that a
+    /// world does not know is not read.
     ///
     /// # Errors
     ///
@@ -153,6 +166,10 @@ impl WorldDefinition {
         let world = value.as_object().ok_or(WorldDefinitionError::NotAnObject)?;
         let id = lowercase_id(world.get("id")).ok_or(WorldDefinitionError::InvalidId)?;
         let name = one_line(world.get("name")).ok_or(WorldDefinitionError::InvalidName)?;
+        let begins = world
+            .get("begins")
+            .map(|begins| first_day(begins).ok_or(WorldDefinitionError::InvalidBegins))
+            .transpose()?;
         let entries = world
             .get("places")
             .and_then(Value::as_array)
@@ -166,13 +183,30 @@ impl WorldDefinition {
             places.push(place);
         }
 
-        Ok(Self { id, name, places })
+        Ok(Self {
+            id,
+            name,
+            begins,
+            places,
+        })
     }
 
-    /// Its id, which names its folder in the home.
+    /// Its id, which names its folders in the home.
     #[must_use]
     pub fn id(&self) -> &Identifier {
         &self.id
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &SpeakerName {
+        &self.name
+    }
+
+    /// Its places in order, as the living world made from it first has
+    /// them: each drawn with the icon and the tint it names, or the plain
+    /// ones.
+    pub fn places(&self) -> impl Iterator<Item = Place> + '_ {
+        self.places.iter().map(Place::of)
     }
 }
 
@@ -253,11 +287,29 @@ impl ThingDefinition {
 }
 
 /// An identifier with no capital letter, since it names a folder or a file.
-fn lowercase_id(value: Option<&Value>) -> Option<Identifier> {
+#[must_use]
+pub fn lowercase_id(value: Option<&Value>) -> Option<Identifier> {
     value
         .and_then(Value::as_str)
         .filter(|text| !text.bytes().any(|byte| byte.is_ascii_uppercase()))
         .and_then(|text| Identifier::new(text).ok())
+}
+
+/// The date `begins` says a world's first day is: its `month`, its `day`
+/// and, when the world counts years, its `year`; none for anything else.
+fn first_day(begins: &Value) -> Option<Begins> {
+    let begins = begins.as_object()?;
+    let number = |key: &str| begins.get(key).and_then(Value::as_i64);
+    let year = match begins.get("year") {
+        None => None,
+        Some(year) => Some(i16::try_from(year.as_i64()?).ok()?),
+    };
+
+    Begins::new(
+        i8::try_from(number("month")?).ok()?,
+        i8::try_from(number("day")?).ok()?,
+        year,
+    )
 }
 
 fn one_line(value: Option<&Value>) -> Option<SpeakerName> {
@@ -295,6 +347,7 @@ mod tests {
         json!({
             "id": "the-port",
             "name": "The Port",
+            "begins": {"month": 3, "day": 21, "year": 212},
             "places": [
                 {"id": "flat", "name": "The Flat", "icon": "bed", "tint": "indigo", "things": [
                     {"name": "Teapot", "icon": "cup", "tint": "brown", "kind": "drink"},
@@ -326,6 +379,7 @@ mod tests {
 
         assert_eq!(read.id().as_str(), "the-port");
         assert_eq!(read.name.as_str(), "The Port");
+        assert_eq!(read.begins, Begins::new(3, 21, Some(212)));
         assert_eq!(
             (
                 flat.id.as_str(),
@@ -358,6 +412,21 @@ mod tests {
             ),
             ("studio", None, 0)
         );
+
+        for (begins, read) in [
+            (json!({"month": 4, "day": 2}), Begins::new(4, 2, None)),
+            (
+                json!({"month": 2, "day": 29, "year": 2025}),
+                Begins::new(2, 29, Some(2025)),
+            ),
+        ] {
+            assert_eq!(
+                WorldDefinition::from_value(&with("/begins", begins))
+                    .unwrap()
+                    .begins,
+                read
+            );
+        }
     }
 
     #[test]
@@ -365,59 +434,65 @@ mod tests {
         let place = |index: usize| json!({"id": format!("place{index}"), "name": "A Place"});
         let thing = json!({"name": "A Thing"});
         let cases = [
-            (json!(["the-port"]), "world must be an object"),
+            (json!(["the-port"]), "descriptor must be an object"),
             (
                 with("/id", json!("The-Port")),
-                "world.id must be an identifier in lowercase",
+                "id must be an identifier in lowercase",
             ),
-            (with("/id", json!("9port")), "world.id"),
-            (with("/name", json!("The\nPort")), "world.name"),
+            (with("/id", json!("9port")), "id must be"),
+            (with("/name", json!("The\nPort")), "name must be"),
+            (with("/begins", json!("spring")), "begins must be an object"),
+            (with("/begins/month", json!(13)), "begins must be"),
+            (
+                with("/begins", json!({"month": 2, "day": 30})),
+                "begins must be",
+            ),
+            (with("/begins/day", json!(21.5)), "begins must be"),
+            (with("/begins/year", json!(99)), "begins must be"),
+            (with("/begins/year", json!(9001)), "begins must be"),
             (
                 with("/places", json!([])),
-                "world.places must be an array of 1 to 32",
+                "places must be an array of 1 to 32",
             ),
             (
                 with("/places", Value::Array((0..33).map(place).collect())),
-                "world.places must be an array of 1 to 32",
+                "places must be an array of 1 to 32",
             ),
             (
                 with("/places/1", json!("studio")),
-                "world.places[1] must be an object",
+                "places[1] must be an object",
             ),
-            (with("/places/1/id", json!("Studio")), "world.places[1].id"),
+            (with("/places/1/id", json!("Studio")), "places[1].id"),
             (
                 with("/places/1", json!({"id": "flat", "name": ""})),
-                "world.places[1].id \"flat\" is an earlier place's id too",
+                "places[1].id \"flat\" is an earlier place's id too",
             ),
-            (with("/places/1/name", json!("  ")), "world.places[1].name"),
+            (with("/places/1/name", json!("  ")), "places[1].name"),
             (
                 with("/places/0/icon", json!(" ")),
-                "world.places[0].icon must be a name that is not blank",
+                "places[0].icon must be a name that is not blank",
             ),
-            (with("/places/0/tint", json!(7)), "world.places[0].tint"),
+            (with("/places/0/tint", json!(7)), "places[0].tint"),
             (
                 with("/places/0/things", Value::Array(vec![thing; 33])),
-                "world.places[0].things must be an array of 32 things at most",
+                "places[0].things must be an array of 32 things at most",
             ),
-            (
-                with("/places/0/things", json!({})),
-                "world.places[0].things",
-            ),
+            (with("/places/0/things", json!({})), "places[0].things"),
             (
                 with("/places/0/things/1", json!("Bike")),
-                "world.places[0].things[1] must be an object",
+                "places[0].things[1] must be an object",
             ),
             (
                 with("/places/0/things/1/name", json!("")),
-                "world.places[0].things[1].name",
+                "places[0].things[1].name",
             ),
             (
                 with("/places/0/things/0/tint", json!("")),
-                "world.places[0].things[0].tint must be a name that is not blank",
+                "places[0].things[0].tint must be a name that is not blank",
             ),
             (
                 with("/places/0/things/0/kind", json!("vase")),
-                "world.places[0].things[0].kind must be the name of a kind of thing",
+                "places[0].things[0].kind must be the name of a kind of thing",
             ),
         ];
 

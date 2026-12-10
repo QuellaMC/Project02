@@ -10,6 +10,7 @@
 
 use std::fmt;
 
+use jiff::civil::DateTime;
 use p02_contracts::{LeasedFiles, StoreError};
 use p02_core::{AppNames, MESSAGES, MessageId, Timestamp, VisibleMessageRole};
 use p02_shared::Identifier;
@@ -90,15 +91,16 @@ impl Read {
 
     /// What stands under `hers`, her newest message where her screen shows
     /// it, at `now`: `Read` and when, once this read is of it or of a later
-    /// message, the time alone on the day it was read where the person is,
-    /// and the day otherwise, as her screen writes them.
+    /// message, the time alone on the day it was read and the day
+    /// otherwise, where the person is in her calendar, as her screen writes
+    /// them.
     fn under(&self, hers: &HistoryMessage, now: &Now) -> Option<String> {
         if self.message < hers.message_id {
             return None;
         }
 
-        let at = self.at.in_zone(now.zone().clone());
-        let today = now.at().in_zone(now.zone().clone()).date();
+        let at = wall(&self.at, now);
+        let today = wall(now.at(), now).date();
 
         Some(format!(
             "Read {}",
@@ -159,10 +161,10 @@ pub(crate) fn apps(chats: &dyn Chats) -> Vec<App> {
 /// What `app`'s view shows her at `now`: the newest messages that went
 /// through it, hers and the person's as bubbles, a long one as much of it
 /// as a bubble shows, and a note of the day and the time, where the person
-/// is, above the first and above one sent on another day or more than 15
-/// minutes after the one before it; under her newest one, a note of
-/// whether the person read it, as Messages keeps it in `files`, and in
-/// another app that it was delivered; while there are none, one line
+/// is in her calendar, above the first and above one sent on another day or
+/// more than 15 minutes after the one before it; under her newest one, a
+/// note of whether the person read it, as Messages keeps it in `files`, and
+/// in another app that it was delivered; while there are none, one line
 /// saying so.
 pub(crate) fn screen(
     files: &dyn LeasedFiles,
@@ -199,9 +201,9 @@ pub(crate) fn screen(
     let mut before: Option<&HistoryMessage> = None;
 
     for (place, message) in said.iter().enumerate() {
-        let at = message.sent_at.in_zone(now.zone().clone());
+        let at = wall(&message.sent_at, now);
         let passed = before.is_none_or(|before| {
-            let then = before.sent_at.in_zone(now.zone().clone());
+            let then = wall(&before.sent_at, now);
 
             then.date() != at.date()
                 || message.sent_at.unix_millis() - before.sent_at.unix_millis() > PAUSE_MILLIS
@@ -234,6 +236,12 @@ pub(crate) fn screen(
     }
 
     Ok(Screen { items, page: None })
+}
+
+/// `at` on the wall of her phone at `now`: where the person is, in her
+/// calendar.
+fn wall(at: &Timestamp, now: &Now) -> DateTime {
+    now.clock().told(at).wall
 }
 
 /// The id of Messages, which every phone comes with.

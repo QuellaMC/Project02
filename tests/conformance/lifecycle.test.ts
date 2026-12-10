@@ -326,9 +326,11 @@ it('lifecycle.roster-boot: at boot every enabled character starts, and a disable
   expect(characters).toMatchObject([
     {id: 'mira', enabled: false, state: 'not_started'},
     {id: 'nova', enabled: true, state: 'ready'},
+    {id: 'wren', enabled: false, state: 'not_started'},
     {id: 'zeta', enabled: true, state: 'ready'},
   ]);
   expect(characters.map(character => character['language'])).toEqual([
+    undefined,
     undefined,
     undefined,
     'ja',
@@ -362,7 +364,10 @@ it('lifecycle.no-model: with no AI service chosen she needs a model, saying what
 
   await wire.start('mira');
   expect(await wire.health()).toMatchObject({
-    characters: [{id: 'mira', state: 'needs_model', diagnostic: needed}],
+    characters: [
+      {id: 'mira', state: 'needs_model', diagnostic: needed},
+      {id: 'wren'},
+    ],
   });
   expect(await wire.configView({scope: 'global'})).toMatchObject({
     model: {ready: false, message: needed},

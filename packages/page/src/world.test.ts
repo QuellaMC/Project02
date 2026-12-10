@@ -13,13 +13,17 @@ import type {Clock} from './thread-layout.ts';
 import {
   drafted,
   drawnWords,
+  forChoices,
+  forWords,
   hereNow,
   initialWorldState,
+  journalChoices,
   journalOf,
   languageSaid,
   leaveAnswered,
   leaveOpened,
   looked,
+  narrowed,
   nowOf,
   placesOf,
   readsAgain,
@@ -149,6 +153,15 @@ const port: HerWorld = {
   kinds: [
     {id: 'gift', name: 'Gift', icon: 'gift', tint: 'pink', runsOut: false},
     {id: 'food', name: 'Food', icon: 'fork', tint: 'orange', runsOut: true},
+  ],
+};
+
+/** The Port with Juno living there too, in the bakery since 9:00 today. */
+const shared: HerWorld = {
+  ...port,
+  characters: [
+    miraThere,
+    {id: 'juno', displayName: 'Juno', place: 'bakery', since: at('26T09:00')},
   ],
 };
 
@@ -353,6 +366,42 @@ describe("her world's window", () => {
     ]);
   });
 
+  it('narrows the journal, while more than one lives there, to the lines of one of them or of the person, the choice pressed shown as chosen, and keeps every line while one lives there or once the one chosen no longer does', () => {
+    const said = (days: ReturnType<typeof journalOf>) =>
+      days.flatMap(({lines}) =>
+        lines.map(line => `${line.who.name} ${line.what}`),
+      );
+    const toJuno = narrowed(read(), {kind: 'character', id: 'juno'});
+    const everyLine = said(journalOf(shared, london));
+
+    expect(journalChoices(port, undefined)).toEqual([]);
+    expect(journalChoices(shared, toJuno.whose)).toEqual([
+      {name: 'All', value: undefined, on: false},
+      {name: 'Mira', value: {kind: 'character', id: 'mira'}, on: false},
+      {name: 'Juno', value: {kind: 'character', id: 'juno'}, on: true},
+      {name: 'You', value: {kind: 'person'}, on: false},
+    ]);
+    expect(said(journalOf(shared, london, undefined, toJuno.whose))).toEqual([
+      'Juno Went to',
+    ]);
+    expect(
+      said(journalOf(shared, london, undefined, {kind: 'person'})),
+    ).toEqual(['You Left', 'You Removed']);
+    expect(
+      journalChoices(shared, {kind: 'character', id: 'nova'}).at(0)?.on,
+    ).toBe(true);
+    expect(
+      said(
+        journalOf(shared, london, undefined, {kind: 'character', id: 'nova'}),
+      ),
+    ).toEqual(everyLine);
+    expect(said(journalOf(port, london, undefined, {kind: 'person'}))).toEqual(
+      said(journalOf(port, london)),
+    );
+    expect(narrowed(toJuno, {kind: 'character', id: 'juno'})).toBe(toJuno);
+    expect(narrowed(toJuno, undefined).whose).toBeUndefined();
+  });
+
   it('shows on Places each place in the order of her world, who is there, its first two things and how many more, and New while something the person left there is not seen', () => {
     expect(
       placesOf(port, london).map(card => ({
@@ -381,7 +430,7 @@ describe("her world's window", () => {
     ]);
   });
 
-  it("gives a thing's card where it is and whom it is from and when, or the world it came with, for a thing the person left whether she has seen it, and for a thing that runs out how many times it is still enough for; and none once it is gone", () => {
+  it("gives a thing's card where it is and whom it is from and when, or the world it came with, for a thing the person left whether she has seen it and, on its card and its row, whom it is for, and for a thing that runs out how many times it is still enough for; and none once it is gone", () => {
     const factsOf = (id: string, within = port) =>
       thingCard(within, 'mira', id, london)?.facts.map(
         ({label, value}) => `${label}: ${value.text}`,
@@ -426,6 +475,22 @@ describe("her world's window", () => {
       'Came with: The Port',
     ]);
     expect(thingCard(port, 'mira', 'gone', london)).toBeUndefined();
+
+    const forJuno = thing('cake', person, {came: at('26T10:00'), for: 'juno'});
+
+    expect(
+      factsOf('cake', {
+        ...shared,
+        places: [place('flat', 'The Flat', [forJuno])],
+      }),
+    ).toEqual([
+      'Where: The Flat',
+      'Left by: You, 10:00 AM',
+      'For: Juno',
+      'Seen by Mira: Not yet',
+    ]);
+    expect(forWords(shared, forJuno)).toBe('For Juno');
+    expect(forWords(shared, thing('tea', person))).toBeUndefined();
   });
 
   it('shows her world as each read gives it, says why in its place when a read does not until one does, lets go of the card of a thing no longer there, and reads again when her world changes or a turn of hers begins or ends', () => {
@@ -540,7 +605,7 @@ describe("her world's window", () => {
     });
   });
 
-  it('opens the sheet for leaving something with nothing typed and the first kind, in the place looked at or else where she is; leaves only what has a name, and a note only when one is written; leaves what runs out enough for once until the person says how many times, and for none once a kind that does not run out is chosen; stays open while what it sent is on its way; says what the daemon refused and keeps what was typed until it changes; and closes once it is left', () => {
+  it('opens the sheet for leaving something with nothing typed and the first kind, in the place looked at or else where she is; leaves only what has a name, and a note only when one is written; leaves what runs out enough for once until the person says how many times, and for none once a kind that does not run out is chosen; while more than one lives there, leaves it for anyone or for one of them; stays open while what it sent is on its way; says what the daemon refused and keeps what was typed until it changes; and closes once it is left', () => {
     const fromNow = leaveOpened(read());
     const fromFlat = leaveOpened(
       looked(read(), {kind: 'place', placeId: 'flat'}),
@@ -581,6 +646,20 @@ describe("her world's window", () => {
       toLeave(drafted(drafted(eight, {kind: 'gift'}), {kind: 'food'}).sheet),
     ).toMatchObject({enough: 1});
     expect([1, 2, 12].map(timesWords)).toEqual(['Once', '2 Times', '12 Times']);
+
+    const forJuno = drafted(named, {for: 'juno'});
+    const draft = {name: 'Honey', kind: 'gift', place: 'studio', note: ''};
+
+    expect(forChoices(port, draft)).toEqual([]);
+    expect(forChoices(shared, {...draft, for: 'juno'})).toEqual([
+      {name: 'Anyone', value: undefined, on: false},
+      {name: 'Mira', value: 'mira', on: false},
+      {name: 'Juno', value: 'juno', on: true},
+    ]);
+    expect(toLeave(forJuno.sheet)).toMatchObject({for: 'juno'});
+    expect(toLeave(drafted(forJuno, {for: undefined}).sheet)).toEqual(
+      toLeave(named.sheet),
+    );
 
     const sending = sent(named);
     const refused = leaveAnswered(sending, {

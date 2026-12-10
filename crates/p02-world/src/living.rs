@@ -1,18 +1,23 @@
 //! A world as it lives in the home, among the files its caller hands in
 //! under their lease: `world.json`, its name, its places and each character
-//! living there, where she is and since when, what she is doing, whether
-//! she sleeps and how her needs stand; `places/<place id>.json`, the things
-//! in a place; and `journal.jsonl`, what happened there, a line each. It is
-//! made from the world a package brings the first time it is read, and from
-//! then on stands by itself. Documents are replaced whole, the journal is
-//! only appended to, and every read is forgiving: what cannot be used is
-//! passed over and said, and the rest of the world works.
+//! who lives or lived there, where she is and since when, what she is
+//! doing, whether she sleeps and how her needs stand;
+//! `places/<place id>.json`, the things in a place; and `journal.jsonl`,
+//! what happened there, a line each. It is made from the world's package
+//! the first time it is read, and from then on stands by itself, read with
+//! no package at hand. Documents are replaced whole, the journal is only
+//! appended to, and every read is forgiving: what cannot be used is passed
+//! over and said, and the rest of the world works.
 //!
 //! It is read for one character, who lives there from then on, and what is
-//! done in it is done by her or by the person. Whatever reads or changes it
-//! first brings everyone living there up to the instant it is handed: what
-//! happened to each by itself since is worked out from the files alone and
-//! written, the journal's lines in the order of their instants.
+//! done in it is done by her or by the person. Whoever reads it says who
+//! lives there now, which the world never keeps a list of: a character it
+//! keeps who lives there no longer is left as she is, and when she lives
+//! there again she is where she was, none of the time between counted for
+//! her. Whatever reads or changes it first brings everyone living there up
+//! to the instant it is handed: what happened to each by itself since is
+//! worked out from the files alone and written, the journal's lines in the
+//! order of their instants.
 //!
 //! Its words are hers. Beside a name the person did not write, the world
 //! keeps their words for it once they are made, and which language the
@@ -56,7 +61,16 @@ const MOST_TIMES: u32 = 12;
 const NEWEST_LINES: usize = 200;
 
 const UNREAD_WORLD: &str =
-    "the world's own file does not read, and the world was made again from her package's";
+    "the world's own file does not read, and the world was made again from its package";
+
+/// Why a world is not read: its own file is missing or does not read, and
+/// no package of it is at hand to make it from.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the world's own file is missing or does not read, and no package of it is here to make it \
+     from"
+)]
+struct Unmade;
 
 /// A place in a world: its id, its name, the icon and the tint it is drawn
 /// with, and the person's words for its name, once they are made.
@@ -73,8 +87,9 @@ pub struct Place {
 /// A thing in a place: its own id, which the world gave it, its name, the
 /// icon and the tint it is drawn with, its kind, how many times it is
 /// enough for when it is food or drink the person left or she made, whom
-/// it is from and when it came; a thing the person left also has their
-/// note, when they wrote one, what they wrote of each that was put into her
+/// it is from and when it came; a thing the person left also has whom it
+/// is for, when they left it for one of those living there, their note,
+/// when they wrote one, what they wrote of each that was put into her
 /// language, and the characters who have seen it; any other has the
 /// person's words for its name, once they are made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +103,8 @@ pub struct Thing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     enough: Option<Enough>,
     from: Hand,
+    #[serde(default, rename = "for", skip_serializing_if = "Option::is_none")]
+    for_whom: Option<Identifier>,
     came: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<String>,
@@ -118,14 +135,16 @@ pub struct Written {
 }
 
 /// A thing the person leaves her, as her world will keep it: its name, its
-/// kind, how many times it is enough for when it runs out, and their note,
-/// when they wrote one, in her language once they are put into it, with
-/// what the person wrote beside each that was.
+/// kind, how many times it is enough for when it runs out, whom it is for,
+/// by her id, when they say, and their note, when they wrote one, in her
+/// language once they are put into it, with what the person wrote beside
+/// each that was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Leaving {
     name: SpeakerName,
     kind: Kind,
     enough: Option<Enough>,
+    for_whom: Option<String>,
     note: Option<String>,
     written: Written,
 }
@@ -203,11 +222,12 @@ pub struct Named {
 /// A world as its files keep it, read for one character who lives there,
 /// and what of them did not read, a sentence each: its name, and the
 /// person's words for it, once they are made; its places; each character
-/// living there; the person's words for what is done there, by her words;
-/// the language the person's words kept with it are in, as their setting
-/// said it when they were made, none for Automatic; whom it is read for,
-/// with what her package says of her needs when it says she has any; and
-/// whether anything happened there by itself since it was last written.
+/// who lives or lived there; the person's words for what is done there, by
+/// her words; the language the person's words kept with it are in, as
+/// their setting said it when they were made, none for Automatic; whom it
+/// is read for, with what her package says of her needs when it says she
+/// has any; and whether anything happened there by itself since it was
+/// last written.
 #[derive(Debug)]
 pub struct LivingWorld {
     name: String,
@@ -239,20 +259,22 @@ struct Document<'a> {
 
 /// Where she is, as she is told of it: her place, what is in it in the
 /// order it came, each thing as it stood before she was told, so that what
-/// was new to her says so, and the world's other places, in its order.
+/// was new to her says so, the world's other places, in its order, and
+/// each other character living there, by her id, with the place she is in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Here {
     pub place: Place,
     pub things: Vec<Thing>,
     pub others: Vec<Place>,
+    pub characters: Vec<(Identifier, Place)>,
 }
 
 /// Everything a person sees of a world: its name, its places in their
 /// order, each with what is in it in the order it came, each character
-/// living there, where she is, what she is doing and whether she sleeps,
-/// and the newest lines of its journal, newest first; with the person's
-/// words kept for the names they did not write, and for what is done
-/// there, while those are in the language they read.
+/// living there now, where she is, what she is doing and whether she
+/// sleeps, and the newest lines of its journal, newest first; with the
+/// person's words kept for the names they did not write, and for what is
+/// done there, while those are in the language they read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub name: String,
@@ -319,6 +341,8 @@ pub enum TimesError {
 pub enum LeaveError {
     #[error("there is no place \"{place}\" in {world}")]
     NoPlace { place: String, world: String },
+    #[error("there is no character \"{character}\" living in {world}")]
+    NotLivingThere { character: String, world: String },
     #[error("a name is one line of 1 to 128 characters")]
     Name,
     #[error("there is no kind of thing \"{kind}\"")]
@@ -382,7 +406,7 @@ impl Place {
         self.translation.as_deref()
     }
 
-    fn of(definition: &PlaceDefinition) -> Self {
+    pub(crate) fn of(definition: &PlaceDefinition) -> Self {
         Self {
             id: definition.id.clone(),
             name: definition.name.as_str().to_owned(),
@@ -443,6 +467,13 @@ impl Thing {
         &self.from
     }
 
+    /// Whom it is for, when the person left it for one of those living
+    /// there.
+    #[must_use]
+    pub fn for_whom(&self) -> Option<&Identifier> {
+        self.for_whom.as_ref()
+    }
+
     /// When it came.
     #[must_use]
     pub fn came(&self) -> &Timestamp {
@@ -494,6 +525,7 @@ impl Thing {
             kind,
             enough: None,
             from,
+            for_whom: None,
             came: came.clone(),
             note: None,
             seen: Vec::new(),
@@ -542,15 +574,21 @@ impl Written {
 impl Leaving {
     /// What the person leaves as they wrote it: a name, one line of 1 to
     /// 128 characters; one of the kinds, by its name, enough for once when
-    /// it runs out; and their note when they wrote one, kept with its line
+    /// it runs out; their note when they wrote one, kept with its line
     /// endings `\n` and its ends trimmed, not blank and 280 characters at
-    /// most.
+    /// most; and whom it is for when they say, by her id, which the world
+    /// judges when it is left.
     ///
     /// # Errors
     ///
     /// [`LeaveError::Name`], [`LeaveError::NoKind`] or [`LeaveError::Note`],
     /// for the first of these rules broken.
-    pub fn new(name: &str, kind: &str, note: Option<&str>) -> Result<Self, LeaveError> {
+    pub fn new(
+        name: &str,
+        kind: &str,
+        note: Option<&str>,
+        for_whom: Option<&str>,
+    ) -> Result<Self, LeaveError> {
         let name = trimmed_name(name).ok_or(LeaveError::Name)?;
         let kind = Kind::named(kind).ok_or_else(|| LeaveError::NoKind {
             kind: kind.to_owned(),
@@ -561,6 +599,7 @@ impl Leaving {
             name,
             kind,
             enough: Enough::once(kind),
+            for_whom: for_whom.map(str::to_owned),
             note,
             written: Written::default(),
         })
@@ -618,6 +657,7 @@ impl Leaving {
             name,
             kind: self.kind,
             enough: self.enough,
+            for_whom: self.for_whom,
             note,
         })
     }
@@ -658,57 +698,86 @@ impl View {
 }
 
 impl LivingWorld {
-    /// The world `definition` makes, as `files` keep it, read at `now` for
-    /// `her`, whose package says `her_needs` of her needs, none when it
-    /// says she has none: made from the definition the first time it is
-    /// read, and from then on as they keep it, whatever the definition
-    /// says. A world whose own file does not read is made again, and each
-    /// of its places keeps the things it keeps. She lives at its first
-    /// place from `now` on while she lives there not yet; everyone living
-    /// there is brought up to `now`; and her needs are made to agree with
-    /// her package. Every other character's needs stay as they are kept,
-    /// since her package is not at hand.
+    /// The world as `files` keep it, read at `now` for `her`, whose package
+    /// says `her_needs` of her needs, none when it says she has none: made
+    /// from `package`, the world's package, the first time it is read, and
+    /// from then on as they keep it, with or without a package at hand. A
+    /// world whose own file does not read is made again from its package,
+    /// and each of its places keeps the things it keeps. `residents` and
+    /// she live there now: each of them it keeps not yet lives at its
+    /// first place from `now` on; each it keeps who lived there no longer
+    /// lives there again, where she was; everyone living there is brought
+    /// up to `now`; and everyone else it keeps lives there no longer from
+    /// `now` on. Her needs are made to agree with her package; every other
+    /// character's needs stay as they are kept, or unmade, since her
+    /// package is not at hand.
     ///
     /// # Errors
     ///
-    /// The store's, when it fails.
+    /// The store's, when it fails, or when the world is to be made and no
+    /// package is at hand.
     pub fn read(
         files: &mut dyn LeasedFiles,
-        definition: &WorldDefinition,
+        package: Option<&WorldDefinition>,
         her: &Identifier,
         her_needs: Option<&NeedsDefinition>,
+        residents: &[Identifier],
         now: &Timestamp,
     ) -> Result<Self, StoreError> {
         let document = files.read_json(WORLD)?;
         let kept = document
             .as_ref()
             .and_then(|document| Self::kept(document, her, her_needs));
-        let (mut world, mut changed) = if let Some(world) = kept {
-            (world, false)
-        } else {
-            let mut made = Self::made(files, definition, her, her_needs, now)?;
+        let (mut world, mut changed) = match (kept, package) {
+            (Some(world), _) => (world, false),
+            (None, Some(package)) => {
+                let mut made = Self::made(files, package, her, her_needs, now)?;
 
-            if document.is_some() {
-                made.passed_over.push(UNREAD_WORLD.to_owned());
+                if document.is_some() {
+                    made.passed_over.push(UNREAD_WORLD.to_owned());
+                }
+
+                (made, true)
             }
-
-            (made, true)
+            (None, None) => return Err(StoreError::Store(Box::new(Unmade))),
         };
 
-        if !world.characters.contains_key(her) {
-            let first = world.places[0].id.clone();
+        let (lines, moved) = world.live(residents, now);
 
-            world
-                .characters
-                .insert(her.clone(), Resident::new(first, now));
-            changed = true;
-        }
-
-        let lines = world.lived(now);
-
+        changed |= moved;
         changed |= world.her_mut().agree(her_needs, now);
         world.record(files, changed || !lines.is_empty(), &lines)?;
         Ok(world)
+    }
+
+    /// `her` lives in the world `files` keep no longer, from `now` on, as a
+    /// read that does not find her among those living there has it:
+    /// everyone living there is brought up to `now` first, her among them,
+    /// and her record then stands as it is. Whether she lived there until
+    /// then; nothing is written when she did not, or the world's own file
+    /// does not read.
+    ///
+    /// # Errors
+    ///
+    /// The store's, when it fails.
+    pub fn left(
+        files: &mut dyn LeasedFiles,
+        her: &Identifier,
+        now: &Timestamp,
+    ) -> Result<bool, StoreError> {
+        let kept = files
+            .read_json(WORLD)?
+            .and_then(|document| Self::kept(&document, her, None));
+        let Some(mut world) =
+            kept.filter(|world| world.characters.get(her).is_some_and(Resident::lives_there))
+        else {
+            return Ok(false);
+        };
+        let lines = world.lived(now);
+
+        world.her_mut().moved_out(now);
+        world.record(files, true, &lines)?;
+        Ok(true)
     }
 
     /// What of its files did not read and was passed over, a sentence each.
@@ -1032,8 +1101,9 @@ impl LivingWorld {
     /// # Errors
     ///
     /// [`LeaveError::NoPlace`] for a place the world does not hold,
-    /// [`LeaveError::NoRoom`] for one that holds the most it can, or the
-    /// store's.
+    /// [`LeaveError::NotLivingThere`] when it is for someone who does not
+    /// live there, [`LeaveError::NoRoom`] for a place that holds the most
+    /// it can, or the store's.
     pub fn leave(
         &mut self,
         files: &mut dyn LeasedFiles,
@@ -1054,21 +1124,35 @@ impl LivingWorld {
                 world: self.name.clone(),
             });
         };
+        let Leaving {
+            name,
+            kind,
+            enough,
+            for_whom,
+            note,
+            written,
+        } = leaving;
+        let for_whom = for_whom
+            .map(|character| {
+                self.characters
+                    .iter()
+                    .find(|(id, resident)| id.as_str() == character && resident.lives_there())
+                    .map(|(id, _)| id.clone())
+                    .ok_or_else(|| LeaveError::NotLivingThere {
+                        character,
+                        world: self.name.clone(),
+                    })
+            })
+            .transpose()?;
         let mut things = self.things_in(files, &place)?;
 
         if things.len() >= MOST_THINGS {
             return Err(LeaveError::NoRoom { place: place.name });
         }
 
-        let Leaving {
-            name,
-            kind,
-            enough,
-            note,
-            written,
-        } = leaving;
         let thing = Thing {
             enough,
+            for_whom,
             note,
             written,
             ..Thing::new(name.as_str(), kind, Hand::Person, now)
@@ -1168,7 +1252,12 @@ impl LivingWorld {
             name: self.name.clone(),
             translation: self.translation.clone().filter(|_| theirs_kept),
             places,
-            characters: self.characters.clone(),
+            characters: self
+                .characters
+                .iter()
+                .filter(|(_, resident)| resident.lives_there())
+                .map(|(character, resident)| (character.clone(), resident.clone()))
+                .collect(),
             journal,
             doing_translations: if theirs_kept {
                 self.doing_translations.clone()
@@ -1241,9 +1330,9 @@ impl LivingWorld {
     }
 
     /// The world `document` keeps, read forgivingly for `her`, whose
-    /// package says `her_needs` of her needs: a place, or a character
-    /// living there, that does not read is passed over and said, and so is
-    /// a part of her body that does not. None when the document does not
+    /// package says `her_needs` of her needs: a place, or a character it
+    /// keeps, that does not read is passed over and said, and so is a part
+    /// of her body that does not. None when the document does not
     /// read, or no place of it does.
     fn kept(
         document: &Value,
@@ -1318,18 +1407,18 @@ impl LivingWorld {
         })
     }
 
-    /// The world `definition` makes at `now`, for `her`, whose package says
+    /// The world `package` makes at `now`, for `her`, whose package says
     /// `her_needs` of her needs: its places in order, each with its things
     /// as things from the world itself, but a place whose things are kept
     /// already, which keeps them. Its own file is not written yet.
     fn made(
         files: &mut dyn LeasedFiles,
-        definition: &WorldDefinition,
+        package: &WorldDefinition,
         her: &Identifier,
         her_needs: Option<&NeedsDefinition>,
         now: &Timestamp,
     ) -> Result<Self, StoreError> {
-        for place in &definition.places {
+        for place in &package.places {
             let file = things_file(&place.id);
 
             if files.read_json(&file)?.is_none() {
@@ -1352,9 +1441,9 @@ impl LivingWorld {
         }
 
         Ok(Self {
-            name: definition.name.as_str().to_owned(),
+            name: package.name.as_str().to_owned(),
             translation: None,
-            places: definition.places.iter().map(Place::of).collect(),
+            places: package.places().collect(),
             characters: BTreeMap::new(),
             doing_translations: BTreeMap::new(),
             translated_into: None,
@@ -1363,6 +1452,45 @@ impl LivingWorld {
             her_needs: her_needs.cloned(),
             happened_by_itself: false,
         })
+    }
+
+    /// Who lives there made to agree with `residents` and her, at `now`:
+    /// each of them not kept yet arrives at the first place, each kept as
+    /// living there no longer lives there again, then everyone living there
+    /// is brought up to `now`, and then everyone else lives there no
+    /// longer. What happened by itself, a line each in the order of their
+    /// instants, and whether anyone arrived, came back or left.
+    fn live(&mut self, residents: &[Identifier], now: &Timestamp) -> (Vec<Entry>, bool) {
+        let her = self.her.clone();
+        let lives_here =
+            |character: &Identifier| *character == her || residents.contains(character);
+        let mut moved = false;
+
+        for arriving in residents.iter().chain([&her]) {
+            if !self.characters.contains_key(arriving) {
+                let first = self.places[0].id.clone();
+
+                self.characters
+                    .insert(arriving.clone(), Resident::new(first, now));
+                moved = true;
+            }
+        }
+
+        for (character, resident) in &mut self.characters {
+            if lives_here(character) {
+                moved |= resident.returned(now);
+            }
+        }
+
+        let lines = self.lived(now);
+
+        for (character, resident) in &mut self.characters {
+            if !lives_here(character) {
+                moved |= resident.moved_out(now);
+            }
+        }
+
+        (lines, moved)
     }
 
     /// Everyone living there brought up to `now`: what happened to each by
@@ -1383,8 +1511,12 @@ impl LivingWorld {
     /// world then says that something did.
     fn lived(&mut self, now: &Timestamp) -> Vec<Entry> {
         let mut happened: Vec<(Timestamp, Identifier, Deed)> = Vec::new();
+        let living = self
+            .characters
+            .iter_mut()
+            .filter(|(_, resident)| resident.lives_there());
 
-        for (character, resident) in &mut self.characters {
+        for (character, resident) in living {
             happened.extend(
                 resident
                     .lived_until(now)
@@ -1510,11 +1642,18 @@ impl LivingWorld {
             .filter(|other| other.id != place.id)
             .cloned()
             .collect();
+        let characters = self
+            .characters
+            .iter()
+            .filter(|(character, resident)| **character != her && resident.lives_there())
+            .map(|(character, _)| (character.clone(), self.place_of(character).clone()))
+            .collect();
 
         Ok(Here {
             place,
             things,
             others,
+            characters,
         })
     }
 
@@ -1797,10 +1936,15 @@ mod tests {
         Identifier::new("juno").unwrap()
     }
 
+    /// Mira and Juno, who both live in the port.
+    fn both() -> [Identifier; 2] {
+        [mira(), juno()]
+    }
+
     /// The port as its files keep it, read for Mira at `now`, whose package
     /// says she has no needs.
     fn hers(files: &mut Files, now: &Timestamp) -> LivingWorld {
-        LivingWorld::read(files, &port(), &mira(), None, now).unwrap()
+        LivingWorld::read(files, Some(&port()), &mira(), None, &both(), now).unwrap()
     }
 
     /// What a package says of her needs, as it writes it.
@@ -1839,7 +1983,7 @@ mod tests {
 
     /// What the person leaves, as they wrote it.
     fn leaving(name: &str, kind: &str, note: Option<&str>) -> Leaving {
-        Leaving::new(name, kind, note).unwrap()
+        Leaving::new(name, kind, note, None).unwrap()
     }
 
     fn tag(tag: &str) -> LanguageTag {
@@ -1873,7 +2017,7 @@ mod tests {
     }
 
     #[test]
-    fn a_world_is_made_once_from_its_definition_and_then_stands_by_itself() {
+    fn a_world_is_made_once_from_its_package_and_then_stands_by_itself_with_no_package_at_hand() {
         let mut files = Files::default();
         let mut world = hers(&mut files, &morning());
         let here = world.here(&mut files, &morning()).unwrap();
@@ -1886,7 +2030,10 @@ mod tests {
                     {"id": "flat", "name": "The Flat", "icon": "bed", "tint": "indigo"},
                     {"id": "studio", "name": "The Studio", "icon": "grid", "tint": "gray"},
                 ],
-                "characters": {"mira": {"place": "flat", "since": "2026-11-26T09:00:00.000Z"}},
+                "characters": {
+                    "juno": {"place": "flat", "since": "2026-11-26T09:00:00.000Z"},
+                    "mira": {"place": "flat", "since": "2026-11-26T09:00:00.000Z"},
+                },
             })
         );
         assert_eq!(names(&here), ["Teapot", "Bike"]);
@@ -1919,18 +2066,13 @@ mod tests {
         );
         assert_ne!(here.things[0].id, here.things[1].id);
 
-        let later = WorldDefinition::from_value(&json!({
-            "id": "the-port",
-            "name": "The New Port",
-            "places": [{"id": "harbour", "name": "The Harbour"}],
-        }))
-        .unwrap();
         let kept = files.documents.clone();
         let mut again = LivingWorld::read(
             &mut files,
-            &later,
+            None,
             &mira(),
             None,
+            &both(),
             &at("2026-11-27T09:00:00.000Z"),
         )
         .unwrap();
@@ -2214,7 +2356,7 @@ mod tests {
                 Err(WorldError::Doing)
             ));
             assert!(matches!(
-                Leaving::new(name, "gift", None),
+                Leaving::new(name, "gift", None, None),
                 Err(LeaveError::Name)
             ));
         }
@@ -2295,10 +2437,10 @@ mod tests {
             world.passed_over(),
             [
                 "a second place \"studio\" in the world was passed over",
-                "where \"mira\" is in the world does not read, and was passed over",
                 "what \"juno\" is doing in the world does not read, and was passed over",
                 "whether \"juno\" sleeps in the world does not read, and was passed over",
                 "the need \"hunger\" of \"juno\" in the world does not read, and was passed over",
+                "where \"mira\" is in the world does not read, and was passed over",
                 "a thing in The Flat does not read, and was passed over: invalid type: integer `3`, \
                  expected a string",
             ]
@@ -2338,8 +2480,14 @@ mod tests {
     #[test]
     fn a_thing_the_person_leaves_is_new_to_each_character_until_she_is_told_of_it_where_it_is() {
         let mut files = Files::default();
+        let juno = juno();
+        let read_for_juno = |files: &mut Files| {
+            LivingWorld::read(files, Some(&port()), &juno, None, &both(), &morning()).unwrap()
+        };
+
+        read_for_juno(&mut files);
+
         let mut world = hers(&mut files, &morning());
-        let juno = Identifier::new("juno").unwrap();
         let crane = world
             .make(&mut files, "Paper crane", Kind::OTHER, None, &morning())
             .unwrap()
@@ -2348,7 +2496,7 @@ mod tests {
             .leave(
                 &mut files,
                 "flat",
-                leaving("Honey", "food", Some("For your toast.")),
+                Leaving::new("Honey", "food", Some("For your toast."), Some("juno")).unwrap(),
                 &morning(),
             )
             .unwrap();
@@ -2362,19 +2510,23 @@ mod tests {
             )
             .unwrap();
 
-        // What she is told of says what was new to her then.
+        // What she is told of says what was new to her then, and whom it is
+        // for.
         let new = |here: Here, her: &Identifier| -> Vec<String> {
             here.things
                 .iter()
                 .filter(|thing| thing.is_new_to(her))
-                .map(|thing| thing.name().to_owned())
+                .map(|thing| match thing.for_whom() {
+                    Some(whom) => format!("{} for {whom}", thing.name()),
+                    None => thing.name().to_owned(),
+                })
                 .collect()
         };
         let none: [&str; 0] = [];
 
         assert_eq!(
             new(world.here(&mut files, &morning()).unwrap(), &mira()),
-            ["Honey"]
+            ["Honey for juno"]
         );
         assert_eq!(
             new(world.here(&mut files, &morning()).unwrap(), &mira()),
@@ -2382,13 +2534,12 @@ mod tests {
         );
         assert_eq!(
             new(
-                LivingWorld::read(&mut files, &port(), &juno, None, &morning())
-                    .unwrap()
+                read_for_juno(&mut files)
                     .here(&mut files, &morning())
                     .unwrap(),
                 &juno
             ),
-            ["Honey"]
+            ["Honey for juno"]
         );
 
         let mut world = hers(&mut files, &morning());
@@ -2412,6 +2563,7 @@ mod tests {
                 "kind": "food",
                 "enough": {"left": 1, "of": 1},
                 "from": "person",
+                "for": "juno",
                 "came": "2026-11-26T09:00:00.000Z",
                 "note": "For your toast.",
                 "seen": ["mira", "juno"],
@@ -2429,7 +2581,7 @@ mod tests {
         let mut world = hers(&mut files, &morning());
         let (longest, longer) = ("n".repeat(280), "n".repeat(281));
         let mut left = |kind: &str, note: Option<&str>| {
-            Leaving::new("A gift", kind, note)
+            Leaving::new("A gift", kind, note, None)
                 .and_then(|leaving| world.leave(&mut files, "flat", leaving, &morning()))
         };
 
@@ -2898,7 +3050,8 @@ mod tests {
 
         let kept = (files.documents.clone(), files.logs.clone());
         let now = at("2026-12-07T09:00:00.000Z");
-        let mut world = hers(&mut files, &now);
+        let mut world =
+            LivingWorld::read(&mut files, Some(&port()), &mira(), None, &[], &now).unwrap();
         let view = world.view(&mut files, None, &now).unwrap();
         let her = &view.characters[&mira()];
 
@@ -2925,7 +3078,15 @@ mod tests {
         let mut files = Files::default();
         let ordinary = needs(&json!({}));
         let read = |files: &mut Files, her: &Identifier, now: &str| {
-            LivingWorld::read(files, &port(), her, Some(&ordinary), &at(now)).unwrap()
+            LivingWorld::read(
+                files,
+                Some(&port()),
+                her,
+                Some(&ordinary),
+                &both(),
+                &at(now),
+            )
+            .unwrap()
         };
 
         read(&mut files, &juno(), "2026-12-07T00:00:00.000Z");
@@ -2978,6 +3139,92 @@ mod tests {
             ]
         );
         assert!(!world.is_asleep());
+    }
+
+    #[test]
+    fn one_who_lives_there_no_longer_is_left_as_she_was_and_comes_back_with_none_of_the_time_between()
+     {
+        let mut files = Files::default();
+        let ordinary = needs(&json!({}));
+        let read = |files: &mut Files, her: &Identifier, residents: &[Identifier], now: &str| {
+            LivingWorld::read(
+                files,
+                Some(&port()),
+                her,
+                Some(&ordinary),
+                residents,
+                &at(now),
+            )
+            .unwrap()
+        };
+        let (six, eight, two_days_on) = (
+            "2026-12-07T06:00:00.000Z",
+            "2026-12-07T08:00:00.000Z",
+            "2026-12-09T08:00:00.000Z",
+        );
+        let mut new = read(&mut files, &juno(), &both(), six);
+
+        assert_eq!(new.her().place.as_str(), "flat");
+        new.go(&mut files, "studio", &at(six)).unwrap();
+        new.make(&mut files, "Kite", Kind::OTHER, None, &at(six))
+            .unwrap();
+
+        let mut before = read(&mut files, &juno(), &both(), eight);
+        let as_she_left = strengths(&mut before, &mut files, &at(eight));
+        let mut world = read(&mut files, &mira(), &[mira()], eight);
+        let left = files.documents[WORLD]["characters"]["juno"].clone();
+        let view = world.view(&mut files, None, &at(eight)).unwrap();
+
+        assert_eq!(left["away"], json!(eight));
+        assert_eq!(view.characters.keys().collect::<Vec<_>>(), [&mira()]);
+        assert_eq!(
+            view.places[1].1.iter().map(Thing::name).collect::<Vec<_>>(),
+            ["Proofs", "Kite"]
+        );
+        assert_eq!(world.here(&mut files, &at(eight)).unwrap().characters, []);
+        assert_eq!(
+            world
+                .leave(
+                    &mut files,
+                    "flat",
+                    Leaving::new("Scarf", "clothing", None, Some("juno")).unwrap(),
+                    &at(eight),
+                )
+                .unwrap_err()
+                .to_string(),
+            "there is no character \"juno\" living in The Port"
+        );
+
+        read(&mut files, &mira(), &[mira()], two_days_on);
+        assert_eq!(files.documents[WORLD]["characters"]["juno"], left);
+
+        let mut back = read(&mut files, &juno(), &both(), two_days_on);
+
+        assert_eq!(
+            (back.her().place.as_str(), &back.her().since),
+            ("studio", &at("2026-12-09T06:00:00.000Z"))
+        );
+        assert_eq!(
+            strengths(&mut back, &mut files, &at(two_days_on)),
+            as_she_left
+        );
+        assert_eq!(
+            files.logs[JOURNAL]
+                .iter()
+                .filter(|line| line["who"]["character"] == "juno")
+                .map(|line| line["what"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["went", "made"]
+        );
+        assert_eq!(
+            back.here(&mut files, &at(two_days_on))
+                .unwrap()
+                .characters
+                .iter()
+                .map(|(character, place)| (character.as_str(), place.id().as_str()))
+                .collect::<Vec<_>>(),
+            [("mira", "flat")]
+        );
     }
 
     #[test]
@@ -3067,9 +3314,10 @@ mod tests {
         let package = needs(&json!({"own": [sweet_tooth(10)]}));
         let mut world = LivingWorld::read(
             &mut files,
-            &port(),
+            Some(&port()),
             &mira(),
             Some(&package),
+            &both(),
             &at("2026-12-07T08:00:00.000Z"),
         )
         .unwrap();
@@ -3183,7 +3431,7 @@ mod tests {
             }))
         };
         let read = |files: &mut Files, her: &Identifier, package: Option<&NeedsDefinition>, now| {
-            LivingWorld::read(files, &port(), her, package, &at(now)).unwrap()
+            LivingWorld::read(files, Some(&port()), her, package, &both(), &at(now)).unwrap()
         };
         // Her needs as her world keeps them.
         let kept =
@@ -3279,9 +3527,10 @@ mod tests {
         let ordinary = needs(&json!({}));
         let mut world = LivingWorld::read(
             &mut files,
-            &port(),
+            Some(&port()),
             &mira(),
             Some(&ordinary),
+            &both(),
             &at("2026-12-07T08:00:00.000Z"),
         )
         .unwrap();
@@ -3341,7 +3590,8 @@ mod tests {
             );
         }
 
-        let mut without = LivingWorld::read(&mut files, &port(), &juno(), None, &five).unwrap();
+        let mut without =
+            LivingWorld::read(&mut files, Some(&port()), &juno(), None, &both(), &five).unwrap();
 
         assert_eq!(without.needs(&mut files, &five).unwrap(), None);
         assert_eq!(

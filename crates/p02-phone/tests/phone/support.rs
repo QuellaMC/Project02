@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use p02_contracts::{LeasedFiles, StoreError};
-use p02_core::{AppNames, Timestamp};
+use p02_core::{AppNames, Calendar, Timestamp, WallClock};
 use p02_phone::{Acted, Acting, App, Chats, Now, Phone, PhoneError};
 use p02_wire::HistoryMessage;
 use serde_json::{Map, Value, json};
@@ -116,11 +116,12 @@ pub(crate) fn at(moment: &str) -> Now {
     in_zone(moment, "America/New_York")
 }
 
-/// `moment` where the person is in `zone`.
+/// `moment` where the person is in `zone`, of a character in no world of
+/// her own.
 pub(crate) fn in_zone(moment: &str, zone: &str) -> Now {
     Now::new(
         Timestamp::new(moment).unwrap(),
-        TimeZone::get(zone).unwrap(),
+        WallClock::new(TimeZone::get(zone).unwrap(), Calendar::THEIRS),
     )
 }
 

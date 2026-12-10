@@ -179,6 +179,7 @@ function settingsOf(
     phones: new Map(),
     catalogs: new Map(),
     needs: new Map(),
+    worlds: new Map(),
   };
 }
 

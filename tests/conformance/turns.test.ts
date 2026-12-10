@@ -399,7 +399,7 @@ it("turns.rejected-turn-outcome: after a turn the model's output fails, the char
     reason: 'malformed_output',
   });
   await expect(wire.health()).resolves.toMatchObject({
-    characters: [{id: 'mira', state: 'ready'}],
+    characters: [{id: 'mira', state: 'ready'}, {id: 'wren'}],
   });
   expect(await say('Hello again?', 'next')).toMatchObject({
     status: 'completed',

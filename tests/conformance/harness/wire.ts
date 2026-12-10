@@ -30,7 +30,7 @@ export type Line = {
  * always comes with a 200.
  */
 export function wireOf(daemon: Address) {
-  // A body is sent as JSON, and a file's text as the file holds it.
+  // A body is sent as JSON, and a file as the file holds it.
   const call = (
     method: 'GET' | 'POST' | 'DELETE',
     path: string,
@@ -48,7 +48,12 @@ export function wireOf(daemon: Address) {
           },
           ...(body === undefined
             ? {}
-            : {body: typeof body === 'string' ? body : JSON.stringify(body)}),
+            : {
+                body:
+                  typeof body === 'string' || body instanceof Uint8Array
+                    ? body
+                    : JSON.stringify(body),
+              }),
         });
         const text = await response.text();
 
@@ -75,15 +80,21 @@ export function wireOf(daemon: Address) {
         `/api/characters/${segment(characterId)}/start`,
         'StartOutcome',
       ),
-    previewCharacter: (file: string) =>
+    previewCharacter: (file: string | Uint8Array) =>
       call('POST', '/api/character-preview', 'CharacterPreviewOutcome', file),
-    addCharacter: (file: string) =>
+    addCharacter: (file: string | Uint8Array) =>
       call('POST', '/api/characters', 'AddCharacterOutcome', file),
     removeCharacter: (characterId: string) =>
       call(
         'DELETE',
         `/api/characters/${segment(characterId)}`,
         'RemoveCharacterOutcome',
+      ),
+    portrait: (characterId: string) =>
+      call(
+        'GET',
+        `/api/characters/${segment(characterId)}/portrait`,
+        'PortraitOutcome',
       ),
     phone: (characterId: string) =>
       call(
@@ -161,6 +172,7 @@ export function wireOf(daemon: Address) {
         readonly place: string;
         readonly note?: string;
         readonly enough?: number;
+        readonly for?: string;
       },
     ) =>
       call(
@@ -416,6 +428,19 @@ export async function changeConfig(
     expectedFingerprint: view.fingerprint,
     operation,
   });
+}
+
+/** A host field as the target's view shows it, if the view has it. */
+export async function hostField(
+  wire: Wire,
+  target: Parameters<Wire['configView']>[0],
+  name: string,
+): Promise<unknown> {
+  const view = (await wire.configView(target)) as {
+    readonly project02: readonly {readonly name: string}[];
+  };
+
+  return view.project02.find(field => field.name === name);
 }
 
 /** One change as a page sends it; a change not applied is a failure that names the outcome. */

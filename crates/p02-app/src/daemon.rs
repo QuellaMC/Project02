@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::join_all;
-use p02_characters::{CharacterDefinition, discover, is_bundled};
+use p02_characters::{CharacterDefinition, discover, discover_worlds, is_bundled, portrait};
 use p02_config::{
     CharacterSettings, Connector, Sections, apply_change, config_view, connector_config_view,
     connectors,
@@ -29,18 +29,19 @@ use p02_wire::{
     Answer, BotState, ChangeOutcome, CharacterSummary, ConfigChange, ConfigHealth, ConfigTarget,
     ConfigView, ConfirmationAnswer, ConnectorBot, ConnectorBotsOutcome, ConnectorBotsRefusal,
     ConnectorConfigView, ConnectorPresence, Event, Health, HistoryOutcome, MaintenanceFailure,
-    OpenOutcome, OpenRefusal, PackagesHealth, PendingConfirmation, ProtocolVersion, StartOutcome,
-    StartRefusal, SubmitOutcome, TurnRefusal,
+    OpenOutcome, OpenRefusal, PackagesHealth, PendingConfirmation, PortraitOutcome,
+    PortraitRefusal, ProtocolVersion, StartOutcome, StartRefusal, SubmitOutcome, TurnRefusal,
 };
 use tokio::sync::mpsc;
 
 use crate::character::{CharacterHandle, model};
 use crate::chatgpt::Chatgpt;
 use crate::history::{self, HistoryPage};
-use crate::outcome::{duplicate, package_report, storage_failure};
+use crate::outcome::{duplicate, package_report, storage_failure, wire_portrait};
 use crate::pairing::Pairings;
 use crate::phone::accounts;
 use crate::reconcile::{Reconciler, Roster, settings_now};
+use crate::world::{lodged, moved_out};
 
 type Factory =
     dyn Fn(&FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> + Send + Sync;
@@ -437,10 +438,11 @@ impl Daemon {
     }
 
     /// The daemon's whole state, read now: the roster as the disk says it
-    /// is, each character's state as her actor published it, the
-    /// connectors on the stream, each with its bots, the accounts of a key
-    /// her phone knows, each with whether the home's settings hold it, and
-    /// the home's sign-in to a ChatGPT plan.
+    /// is, the world packages discovery could not publish beside the
+    /// character packages, each character's state as her actor published
+    /// it, the connectors on the stream, each with its bots, the accounts
+    /// of a key her phone knows, each with whether the home's settings hold
+    /// it, and the home's sign-in to a ChatGPT plan.
     pub async fn health(&self) -> Health {
         let daemon = self.clone();
 
@@ -463,6 +465,7 @@ impl Daemon {
                     .discovery
                     .diagnostics
                     .iter()
+                    .chain(&discover_worlds(self.inner.world.home.root()).diagnostics)
                     .map(package_report)
                     .collect(),
             },
@@ -668,6 +671,28 @@ impl Daemon {
         }
     }
 
+    /// Her portrait, read now from her package, or that she has none.
+    pub async fn portrait(&self, character: &str) -> PortraitOutcome {
+        let world = Arc::clone(&self.inner.world);
+        let wanted = character.to_owned();
+
+        blocking(move || {
+            let home = world.home.root();
+
+            match discover(home).find(&wanted) {
+                Ok(definition) => portrait(home, definition)
+                    .map_or(PortraitOutcome::None, |picture| {
+                        PortraitOutcome::Ok(wire_portrait(picture))
+                    }),
+                Err(error) => PortraitOutcome::Refused {
+                    reason: PortraitRefusal::UnknownCharacter,
+                    message: error_sentence(&error),
+                },
+            }
+        })
+        .await
+    }
+
     /// Makes the characters running at the call match the settings, and
     /// answers once they do: the pass runs on a task of its own whether or
     /// not the answer is awaited. A request while a pass runs joins it and
@@ -736,12 +761,14 @@ impl Daemon {
 
     /// The one way the settings change, a client's change and a
     /// character's own plugin's alike: made as p02-config makes every
-    /// change, under the documents' locks; once it lands, health as it now
-    /// stands goes out to every surface before the answer does, and a
-    /// reconcile pass acts on it behind the answer, on a task of its own,
-    /// by its rule. It waits on the disk.
+    /// change, under the documents' locks; once it lands, whoever it took
+    /// out of the world she lived in lives there no longer from then on,
+    /// health as it now stands goes out to every surface before the answer
+    /// does, and a reconcile pass acts on it behind the answer, on a task of
+    /// its own, by its rule. It waits on the disk.
     pub(crate) fn change_settings(&self, change: &ConfigChange) -> ChangeOutcome {
         let world = &self.inner.world;
+        let lodged = lodged(world);
         let outcome = apply_change(
             &world.home,
             &world.sections,
@@ -751,6 +778,7 @@ impl Daemon {
         );
 
         if matches!(outcome, ChangeOutcome::Applied { .. }) {
+            moved_out(world, &lodged);
             self.announce_health();
             tokio::spawn(self.reconcile());
         }
@@ -976,6 +1004,9 @@ impl Daemon {
         CharacterSummary {
             id: definition.profile.id.clone(),
             display_name: definition.profile.display_name.clone(),
+            portrait: definition
+                .portrait
+                .map(|_| definition.version.as_str().to_owned()),
             language: host.and_then(|host| host.language.clone()),
             enabled: host.is_none_or(|host| host.enabled),
             built_in: is_bundled(&definition.profile.id),

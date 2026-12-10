@@ -282,7 +282,7 @@ it('phone.clock-alarm: she opens the Clock and is shown its views, its actions a
     messages: [{}, {text: 'Set for seven.'}],
   });
   expect(systemLines(model.requests[0])).toContain(
-    '- Your phone. The two of you write to each other on it. On it: Messages ("messages") — Your messages; Clock ("clock") — Alarms, timers, and the time anywhere; App Store ("store") — More apps, each reviewed by Project02. To use an app, open it first with phone.open and look at its screen; then do what you want in it with phone.use.',
+    '- Your phone. The two of you write to each other on it. On it: Messages ("messages") — Your messages; Clock ("clock") — Alarms, timers, and the time anywhere; Calendar ("calendar") — The month, and what is on each day; App Store ("store") — More apps, each reviewed by Project02. To use an app, open it first with phone.open and look at its screen; then do what you want in it with phone.use.',
   );
 
   const [opened, used] = toolResults(model.requests[2]);
@@ -568,7 +568,7 @@ it("phone.refusals: what her phone refuses she reads as its sentence with what t
     refused(
       'phone.open',
       'app_not_found',
-      'There is no app "weather" on the phone. Your apps: Messages ("messages"), Clock ("clock"), App Store ("store").',
+      'There is no app "weather" on the phone. Your apps: Messages ("messages"), Clock ("clock"), Calendar ("calendar"), App Store ("store").',
     ),
     refused(
       'phone.open',
@@ -763,6 +763,7 @@ it('phone.may-not-wake: while Sam says the Clock may not wake her, its ring long
     apps: [
       {id: 'messages'},
       {id: 'clock', wakes: true, mayWake: false},
+      {id: 'calendar'},
       {id: 'notes', wakes: false},
       {id: 'store'},
     ],
@@ -772,7 +773,7 @@ it('phone.may-not-wake: while Sam says the Clock may not wake her, its ring long
   model.answer(reply('Morning, Sam.'));
   await say('Morning.', 'morning');
   expect(systemLines(model.requests[0])).toContain(
-    '- Your phone. You and Sam write to each other on it. On it: Messages ("messages") — Your messages; Clock ("clock", which Sam said may not wake you) — Alarms, timers, and the time anywhere; Notes ("notes") — What she writes down; App Store ("store") — More apps, each reviewed by Project02. To use an app, open it first with phone.open and look at its screen; then do what you want in it with phone.use.',
+    '- Your phone. You and Sam write to each other on it. On it: Messages ("messages") — Your messages; Clock ("clock", which Sam said may not wake you) — Alarms, timers, and the time anywhere; Calendar ("calendar") — The month, and what is on each day; Notes ("notes") — What she writes down; App Store ("store") — More apps, each reviewed by Project02. To use an app, open it first with phone.open and look at its screen; then do what you want in it with phone.use.',
   );
 
   model.answer(reply('Up you get, Sam.'));
@@ -783,7 +784,7 @@ it('phone.may-not-wake: while Sam says the Clock may not wake her, its ring long
   expect(openingOf(model.requests.at(-1))).toEqual(ringing(lateAlarm));
 });
 
-it("phone.on-the-wire: a client reads her phone: before she touches it, her apps, Messages first, the one she and the person write to each other in, then the Clock with its icon, tint, views and what it may do, and nothing in front, done or ringing; once she opens the Clock and sets an alarm, the stream has named her phone as the plugin of each call and said her phone changed after each, and her phone has the Alarms view in front with the alarm on its screen and what she did in the action's words; a view she is not on, read on request, shows its screen and leaves her phone as it was; a character, an app and a view that are not there are each refused in a sentence", async () => {
+it("phone.on-the-wire: a client reads her phone: before she touches it, her apps, Messages first, the one she and the person write to each other in, then the Clock and the Calendar, each with its icon, tint, views and what it may do, and nothing in front, done or ringing; once she opens the Clock and sets an alarm, the stream has named her phone as the plugin of each call and said her phone changed after each, and her phone has the Alarms view in front with the alarm on its screen and what she did in the action's words; a view she is not on, read on request, shows its screen and leaves her phone as it was; a character, an app and a view that are not there are each refused in a sentence", async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(
     createHome({'config.json': configJson({project02: model.settings})}),
@@ -811,6 +812,21 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
     ],
     opensOn: 'alarms',
   };
+  const calendar = {
+    id: 'calendar',
+    name: 'Calendar',
+    summary: 'The month, and what is on each day',
+    version: '1.0.0',
+    source: 'built_in',
+    messaging: false,
+    icon: 'calendar',
+    tint: 'red',
+    wakes: true,
+    mayWake: true,
+    itMay: ['Keep its own data', 'Wake her when something is due'],
+    views: [{id: 'calendar', title: 'Calendar', icon: 'calendar'}],
+    opensOn: 'calendar',
+  };
   const store = {
     id: 'store',
     name: 'App Store',
@@ -829,7 +845,7 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
 
   expect(await wire.phone('mira')).toEqual({
     status: 'ok',
-    apps: [messagesApp, clock, store],
+    apps: [messagesApp, clock, calendar, store],
     ringing: [],
   });
 
@@ -865,7 +881,7 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
   ).toHaveLength(2);
   expect(phone).toEqual({
     status: 'ok',
-    apps: [messagesApp, clock, store],
+    apps: [messagesApp, clock, calendar, store],
     front: {
       appId: 'clock',
       viewId: 'alarms',
@@ -906,7 +922,7 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
   expect(await wire.phone('nova')).toEqual({
     status: 'refused',
     reason: 'unknown_character',
-    message: 'Character "nova" was not found; the characters are mira.',
+    message: 'Character "nova" was not found; the characters are mira, wren.',
   });
   expect(await wire.phoneScreen('mira', 'weather', 'today')).toEqual({
     status: 'refused',
@@ -1166,6 +1182,7 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
   expect(await apps()).toEqual([
     ['messages', true],
     ['clock', false],
+    ['calendar', false],
     ['store', false],
   ]);
 
@@ -1183,6 +1200,7 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
     ['messages', true],
     ['telegram', true],
     ['clock', false],
+    ['calendar', false],
     ['store', false],
   ]);
 
@@ -1192,6 +1210,7 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
   expect(await apps()).toEqual([
     ['messages', true],
     ['clock', false],
+    ['calendar', false],
     ['store', false],
   ]);
 });

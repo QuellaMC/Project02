@@ -1,7 +1,10 @@
-//! `phone.time`, read from the moment and the zone each call is given: in
-//! New York, whose clocks go forward on 8 March 2026 and back on 1
-//! November.
+//! `phone.time`, read from the moment, the zone and her calendar each call
+//! is given: in New York, whose clocks go forward on 8 March 2026 and back
+//! on 1 November.
 
+use jiff::civil::date;
+use jiff::tz::TimeZone;
+use p02_core::{Begins, Calendar, Timestamp, WallClock};
 use p02_phone::{Now, Phone};
 use serde_json::{Value, json};
 
@@ -51,8 +54,8 @@ fn local_reads_a_moment_where_the_person_is_or_in_a_named_zone() {
     assert_eq!(
         asked("local", &json!({}), &now()),
         Ok(json!({
-            "year": 2026, "month": 3, "day": 7, "hour": 12, "minute": 0, "second": 0,
-            "weekday": 6, "zone": "America/New_York", "offsetMinutes": -300,
+            "year": 2026, "countsYears": true, "month": 3, "day": 7, "hour": 12, "minute": 0,
+            "second": 0, "weekday": 6, "zone": "America/New_York", "offsetMinutes": -300,
         }))
     );
     assert_eq!(
@@ -62,8 +65,8 @@ fn local_reads_a_moment_where_the_person_is_or_in_a_named_zone() {
             &now()
         ),
         Ok(json!({
-            "year": 2026, "month": 6, "day": 22, "hour": 5, "minute": 15, "second": 15,
-            "weekday": 1, "zone": "Asia/Kathmandu", "offsetMinutes": 345,
+            "year": 2026, "countsYears": true, "month": 6, "day": 22, "hour": 5, "minute": 15,
+            "second": 15, "weekday": 1, "zone": "Asia/Kathmandu", "offsetMinutes": 345,
         }))
     );
     assert_eq!(
@@ -196,4 +199,60 @@ fn next_finds_the_next_time_a_clock_reads_across_a_day_the_clocks_change() {
             "{refused}"
         );
     }
+}
+
+/// In a world of her own her phone reads her world's date at the person's
+/// weekday and time: `local` tells it, and whether her world counts years,
+/// `at` takes it back, and a time set for a weekday comes on the person's.
+#[test]
+fn in_a_world_of_her_own_her_phone_reads_its_date_at_the_persons_weekday_and_time() {
+    let in_world = |begins: Option<Begins>| {
+        let calendar = Calendar::begun(begins.unwrap(), date(2026, 3, 7));
+
+        Now::new(
+            Timestamp::new("2026-03-07T17:00:00.000Z").unwrap(),
+            WallClock::new(TimeZone::get("America/New_York").unwrap(), calendar),
+        )
+    };
+    let now = in_world(Begins::new(3, 21, Some(212)));
+
+    assert_eq!(
+        asked("local", &json!({}), &now),
+        Ok(json!({
+            "year": 212, "countsYears": true, "month": 3, "day": 21, "hour": 12, "minute": 0,
+            "second": 0, "weekday": 6, "zone": "America/New_York", "offsetMinutes": -300,
+        }))
+    );
+
+    for (wanted, moment) in [
+        ([212, 3, 21, 12, 0], "2026-03-07T17:00:00.000Z"),
+        ([212, 11, 20, 23, 40], "2026-11-07T04:40:00.000Z"),
+    ] {
+        assert_eq!(
+            asked("at", &day_and_time(wanted), &now),
+            Ok(json!(millis(moment))),
+            "{wanted:?}"
+        );
+
+        let reading = asked("local", &json!({"at": millis(moment)}), &now).unwrap();
+
+        assert_eq!(
+            ["year", "month", "day", "hour", "minute"].map(|field| reading[field].clone()),
+            wanted.map(|number| json!(number)),
+            "{wanted:?}"
+        );
+    }
+
+    assert_eq!(
+        asked(
+            "next",
+            &json!({"hour": 7, "minute": 0, "weekdays": [1]}),
+            &now
+        ),
+        Ok(json!(millis("2026-03-09T11:00:00.000Z")))
+    );
+    assert_eq!(
+        asked("local", &json!({}), &in_world(Begins::new(4, 2, None))).unwrap()["countsYears"],
+        json!(false)
+    );
 }

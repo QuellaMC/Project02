@@ -472,7 +472,10 @@ it("services.listed: a view lists every service in a page's order with its name,
     ],
   });
   expect(await wire.health()).toMatchObject({
-    characters: [{id: 'mira', state: 'needs_model', diagnostic: needed}],
+    characters: [
+      {id: 'mira', state: 'needs_model', diagnostic: needed},
+      {id: 'wren'},
+    ],
   });
 
   await key({

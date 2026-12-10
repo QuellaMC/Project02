@@ -37,6 +37,7 @@ import {
   type PairingSubject,
   type PendingConfirmation,
   type PhoneOutcome,
+  type PortraitOutcome,
   type ReadBody,
   type ReadOutcome,
   type RemoveCharacterOutcome,
@@ -118,21 +119,26 @@ export type GatewayClient = {
   ): Promise<StartOutcome>;
   /**
    * Who a character file holds and what adding her would do; nothing is
-   * written. `file` is the file's text, sent as it is.
+   * written. `file` is the file's bytes, sent as they are.
    */
   previewCharacter(
-    file: string,
+    file: Uint8Array<ArrayBuffer>,
     options?: GatewayCallOptions,
   ): Promise<CharacterPreviewOutcome>;
   /** Adds the character a file holds, or updates her; `file` as for a preview. */
   addCharacter(
-    file: string,
+    file: Uint8Array<ArrayBuffer>,
     options?: GatewayCallOptions,
   ): Promise<AddCharacterOutcome>;
   removeCharacter(
     characterId: string,
     options?: GatewayCallOptions,
   ): Promise<RemoveCharacterOutcome>;
+  /** Her portrait as her package holds it, or that she has none; health's `portrait` says when to read it again. */
+  portrait(
+    characterId: string,
+    options?: GatewayCallOptions,
+  ): Promise<PortraitOutcome>;
   /** Her phone as it stands, whether she runs or not; `phone_changed` says when to read it again. */
   phone(
     characterId: string,
@@ -200,7 +206,7 @@ export type GatewayClient = {
     characterId: string,
     options?: GatewayCallOptions,
   ): Promise<WorldOutcome>;
-  /** Leaves her a thing in a place of her world, with the person's note when they write one; nothing tells her, and she finds it when she is next there. */
+  /** Leaves her a thing in a place of her world, with the person's note when they write one, and for one of those living there when they say whom; nothing tells her, and whoever is next there finds it, told whom it is for. */
   leaveThing(
     characterId: string,
     thing: LeaveThingBody,
@@ -329,8 +335,8 @@ export class GatewayClientError extends Error {
 }
 
 const defaultRetryMs = 1_000;
-/** A character file is one JSON document. */
-const characterFileType = 'application/json';
+/** A character file is her folder zipped or her descriptor alone, which the daemon tells apart. */
+const characterFileType = 'application/octet-stream';
 /** An app's one file is a JavaScript module. */
 const appFileType = 'text/javascript';
 /** Every kind of event the contract declares: one it adds fails to compile here until it is named. */
@@ -378,18 +384,23 @@ export function createGatewayClient(
     previewCharacter: (file, callOptions) =>
       route.postFile<CharacterPreviewOutcome>(
         '/api/character-preview',
-        {text: file, type: characterFileType},
+        {body: file, type: characterFileType},
         callOptions,
       ),
     addCharacter: (file, callOptions) =>
       route.postFile<AddCharacterOutcome>(
         '/api/characters',
-        {text: file, type: characterFileType},
+        {body: file, type: characterFileType},
         callOptions,
       ),
     removeCharacter: (characterId, callOptions) =>
       route.delete<RemoveCharacterOutcome>(
         `/api/characters/${segment(characterId)}`,
+        callOptions,
+      ),
+    portrait: (characterId, callOptions) =>
+      route.get<PortraitOutcome>(
+        `/api/characters/${segment(characterId)}/portrait`,
         callOptions,
       ),
     phone: (characterId, callOptions) =>
@@ -416,13 +427,13 @@ export function createGatewayClient(
     previewApp: (characterId, file, callOptions) =>
       route.postFile<AppPreviewOutcome>(
         `/api/characters/${segment(characterId)}/phone/app-preview`,
-        {text: file, type: appFileType},
+        {body: file, type: appFileType},
         callOptions,
       ),
     addApp: (characterId, file, callOptions) =>
       route.postFile<AppInstallOutcome>(
         `/api/characters/${segment(characterId)}/phone/apps`,
-        {text: file, type: appFileType},
+        {body: file, type: appFileType},
         callOptions,
       ),
     removeApp: (characterId, appId, callOptions) =>
@@ -657,8 +668,11 @@ async function followEvents(
   }
 }
 
-/** A request's body: its text, and the media type it travels under. */
-type Sent = {readonly text: string; readonly type: string};
+/** A request's body: its text or its bytes, and the media type it travels under. */
+type Sent = {
+  readonly body: string | Uint8Array<ArrayBuffer>;
+  readonly type: string;
+};
 
 /**
  * A verb's request, and its answer read: a 200 is the route's outcome as
@@ -678,7 +692,7 @@ function createRoutes(
     body: object | undefined,
     options?: GatewayCallOptions,
   ): Promise<Outcome>;
-  /** A file's text, sent as the file holds it, under its media type. */
+  /** A file, sent as the file holds it, under its media type. */
   postFile<Outcome>(
     path: string,
     file: Sent,
@@ -696,7 +710,7 @@ function createRoutes(
       method,
       headers:
         body === undefined ? headers : {...headers, 'content-type': body.type},
-      ...(body === undefined ? {} : {body: body.text}),
+      ...(body === undefined ? {} : {body: body.body}),
       ...(options?.signal === undefined ? {} : {signal: options.signal}),
     });
 
@@ -719,7 +733,7 @@ function createRoutes(
         path,
         body === undefined
           ? undefined
-          : {text: JSON.stringify(body), type: 'application/json'},
+          : {body: JSON.stringify(body), type: 'application/json'},
         options,
       )) as Outcome,
     postFile: async <Outcome>(

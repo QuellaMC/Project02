@@ -12,7 +12,8 @@ import {AddressRefused} from './app.tsx';
 import {lineOf} from './phone.ts';
 import {PhoneDevice} from './phone-device.tsx';
 import type {PhoneSession} from './phone-session.ts';
-import {Face, Icon} from './settings-controls.tsx';
+import {picturesIn} from './portraits.ts';
+import {Face, Icon, Pictures} from './settings-controls.tsx';
 import {WindowBar} from './window-bar.tsx';
 
 export function PhoneWindow({session}: {readonly session: PhoneSession}) {
@@ -34,46 +35,48 @@ export function PhoneWindow({session}: {readonly session: PhoneSession}) {
   }, [name]);
 
   return (
-    <div className="phone-window">
-      <WindowBar
-        lead={
-          name === undefined ? undefined : (
-            <Face id={state.characterId} name={name} size="bar" />
-          )
-        }
-        title={name === undefined ? undefined : `${name}'s Phone`}
-        beside={
-          said === undefined ? (
-            <span className="ui-badge ui-badge-quiet phone-watching">
-              <Icon name="eye" size={13} />
-              <span>Watching</span>
-            </span>
-          ) : undefined
-        }
-        frame={frame}
-        verbs={session}
-        closeLabel="Close her phone"
-      />
-      {said === undefined ? (
-        <PhoneDevice state={state} now={now} session={session} />
-      ) : (
-        <div className="ui-panel phone-said">
-          <p role="status">{said}</p>
-        </div>
-      )}
-      {line === undefined ? null : (
-        <p className="phone-line">
-          <span
-            className={`phone-line-dot${line.lit ? ' phone-line-dot-lit' : ''}`}
-            aria-hidden="true"
-          />
-          <span className="phone-line-what">{line.what}</span>
-          {line.when === undefined ? null : (
-            <span className="phone-line-when">{line.when}</span>
-          )}
-        </p>
-      )}
-    </div>
+    <Pictures value={picturesIn(state)}>
+      <div className="phone-window">
+        <WindowBar
+          lead={
+            name === undefined ? undefined : (
+              <Face id={state.characterId} name={name} size="bar" />
+            )
+          }
+          title={name === undefined ? undefined : `${name}'s Phone`}
+          beside={
+            said === undefined ? (
+              <span className="ui-badge ui-badge-quiet phone-watching">
+                <Icon name="eye" size={13} />
+                <span>Watching</span>
+              </span>
+            ) : undefined
+          }
+          frame={frame}
+          verbs={session}
+          closeLabel="Close her phone"
+        />
+        {said === undefined ? (
+          <PhoneDevice state={state} now={now} session={session} />
+        ) : (
+          <div className="ui-panel phone-said">
+            <p role="status">{said}</p>
+          </div>
+        )}
+        {line === undefined ? null : (
+          <p className="phone-line">
+            <span
+              className={`phone-line-dot${line.lit ? ' phone-line-dot-lit' : ''}`}
+              aria-hidden="true"
+            />
+            <span className="phone-line-what">{line.what}</span>
+            {line.when === undefined ? null : (
+              <span className="phone-line-when">{line.when}</span>
+            )}
+          </p>
+        )}
+      </div>
+    </Pictures>
   );
 }
 
