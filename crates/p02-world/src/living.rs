@@ -703,13 +703,13 @@ impl LivingWorld {
     /// from `package`, the world's package, the first time it is read, and
     /// from then on as they keep it, with or without a package at hand. A
     /// world whose own file does not read is made again from its package,
-    /// and each of its places keeps the things it keeps. She lives at its
-    /// first place from `now` on while it keeps her not yet. `residents`
-    /// and she live there now: each of them it keeps who lived there no
-    /// longer lives there again, where she was; everyone living there is
-    /// brought up to `now`; and everyone else it keeps lives there no
-    /// longer from `now` on. Her needs are made to agree with her package;
-    /// every other character's needs stay as they are kept, since her
+    /// and each of its places keeps the things it keeps. `residents` and
+    /// she live there now: each of them it keeps not yet lives at its
+    /// first place from `now` on; each it keeps who lived there no longer
+    /// lives there again, where she was; everyone living there is brought
+    /// up to `now`; and everyone else it keeps lives there no longer from
+    /// `now` on. Her needs are made to agree with her package; every other
+    /// character's needs stay as they are kept, or unmade, since her
     /// package is not at hand.
     ///
     /// # Errors
@@ -741,15 +741,6 @@ impl LivingWorld {
             }
             (None, None) => return Err(StoreError::Store(Box::new(Unmade))),
         };
-
-        if !world.characters.contains_key(her) {
-            let first = world.places[0].id.clone();
-
-            world
-                .characters
-                .insert(her.clone(), Resident::new(first, now));
-            changed = true;
-        }
 
         let (lines, moved) = world.live(residents, now);
 
@@ -1464,15 +1455,26 @@ impl LivingWorld {
     }
 
     /// Who lives there made to agree with `residents` and her, at `now`:
-    /// each of them kept as living there no longer lives there again, then
-    /// everyone living there is brought up to `now`, and then everyone else
-    /// lives there no longer. What happened by itself, a line each in the
-    /// order of their instants, and whether anyone came back or left.
+    /// each of them not kept yet arrives at the first place, each kept as
+    /// living there no longer lives there again, then everyone living there
+    /// is brought up to `now`, and then everyone else lives there no
+    /// longer. What happened by itself, a line each in the order of their
+    /// instants, and whether anyone arrived, came back or left.
     fn live(&mut self, residents: &[Identifier], now: &Timestamp) -> (Vec<Entry>, bool) {
         let her = self.her.clone();
         let lives_here =
             |character: &Identifier| *character == her || residents.contains(character);
         let mut moved = false;
+
+        for arriving in residents.iter().chain([&her]) {
+            if !self.characters.contains_key(arriving) {
+                let first = self.places[0].id.clone();
+
+                self.characters
+                    .insert(arriving.clone(), Resident::new(first, now));
+                moved = true;
+            }
+        }
 
         for (character, resident) in &mut self.characters {
             if lives_here(character) {
@@ -2028,7 +2030,10 @@ mod tests {
                     {"id": "flat", "name": "The Flat", "icon": "bed", "tint": "indigo"},
                     {"id": "studio", "name": "The Studio", "icon": "grid", "tint": "gray"},
                 ],
-                "characters": {"mira": {"place": "flat", "since": "2026-11-26T09:00:00.000Z"}},
+                "characters": {
+                    "juno": {"place": "flat", "since": "2026-11-26T09:00:00.000Z"},
+                    "mira": {"place": "flat", "since": "2026-11-26T09:00:00.000Z"},
+                },
             })
         );
         assert_eq!(names(&here), ["Teapot", "Bike"]);
@@ -2432,10 +2437,10 @@ mod tests {
             world.passed_over(),
             [
                 "a second place \"studio\" in the world was passed over",
-                "where \"mira\" is in the world does not read, and was passed over",
                 "what \"juno\" is doing in the world does not read, and was passed over",
                 "whether \"juno\" sleeps in the world does not read, and was passed over",
                 "the need \"hunger\" of \"juno\" in the world does not read, and was passed over",
+                "where \"mira\" is in the world does not read, and was passed over",
                 "a thing in The Flat does not read, and was passed over: invalid type: integer `3`, \
                  expected a string",
             ]
@@ -3045,7 +3050,8 @@ mod tests {
 
         let kept = (files.documents.clone(), files.logs.clone());
         let now = at("2026-12-07T09:00:00.000Z");
-        let mut world = hers(&mut files, &now);
+        let mut world =
+            LivingWorld::read(&mut files, Some(&port()), &mira(), None, &[], &now).unwrap();
         let view = world.view(&mut files, None, &now).unwrap();
         let her = &view.characters[&mira()];
 

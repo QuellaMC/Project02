@@ -1128,11 +1128,6 @@ it('world.together: two characters whose packages name one world both live there
   const fromTheKitchen =
     'From here you can go to The Garden ("garden"), or somewhere else.';
 
-  await wire.world('juno');
-  expect(await whoIsWhere(wire, 'nell')).toEqual([
-    'juno in kitchen',
-    'nell in kitchen',
-  ]);
   expect(
     await wire.leaveThing('juno', {
       name: 'Honey',
@@ -1141,6 +1136,10 @@ it('world.together: two characters whose packages name one world both live there
       for: 'nell',
     }),
   ).toMatchObject({status: 'ok', thing: {name: {text: 'Honey'}, for: 'nell'}});
+  expect(await whoIsWhere(wire, 'nell')).toEqual([
+    'juno in kitchen',
+    'nell in kitchen',
+  ]);
 
   model.answer(
     calling(['world_go', {place: 'garden'}]),
@@ -1169,7 +1168,6 @@ it("world.moved: Lives In offers the worlds that are here by name, her package's
   const sayNell = await converse(wire, 'nell');
   const nell = {scope: 'character', characterId: 'nell'} as const;
 
-  await wire.world('juno');
   model.answer(
     calling(['world_go', {place: 'garden'}]),
     reply('Out in the garden.'),

@@ -523,7 +523,6 @@ test('page.world-shared: with two living in one world, her page says whom she li
   const card = page.getByRole('dialog', {name: 'A jar of honey'});
   const whose = page.getByRole('group', {name: 'Whose'});
 
-  await wire.world('juno');
   model.answer(calling(['world_go', {place: 'studio'}]), reply('Off to work.'));
   await say('Where are you off to?', 'where');
 
