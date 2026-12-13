@@ -1,11 +1,22 @@
 /**
  * Her world in the settings window: where she would live, as the preview
- * of her file says it, and where she lives, as her page shows it from her
- * world as last read. Every name is the daemon's. Nothing here touches the
- * DOM or reads a clock.
+ * of her file says it; where she lives, as her page shows it from her
+ * world as last read, with its plugins, each on a page of its own; a
+ * plugin's file the person chose for it; and how each read and each
+ * answer to the person's act lands in the window. Every name is the
+ * daemon's. Nothing here touches the DOM or reads a clock.
  */
-import type {WorldOutcome, WorldPreview} from '@project02/wire/contract';
-import type {SettingsPage, WebState} from './store.ts';
+import type {
+  PluginAddOutcome,
+  PluginPreviewOutcome,
+  PluginRemoveOutcome,
+  WorldOutcome,
+  WorldPlugin,
+  WorldPreview,
+  WorldView,
+} from '@project02/wire/contract';
+import {settingsOpened, windowPage} from './settings.ts';
+import {noticed, type SettingsPage, type WebState} from './store.ts';
 import type {Clock, Form} from './thread-layout.ts';
 import {drawnWords, momentsOf} from './world.ts';
 
@@ -19,19 +30,36 @@ export type WorldOffered = {
     readonly tiles: WorldPreview['places'];
     readonly count: string;
   };
+  /** Its plugins, a tile each, how many there are, and what they may do, a line each; none for a world with no plugin. */
+  readonly plugins?: {
+    readonly tiles: WorldPreview['plugins'];
+    readonly count: string;
+    readonly may: WorldPreview['pluginsMay'];
+  };
   /** Why she would live in no world, in the daemon's sentence, for one that is neither. */
   readonly note?: string;
 };
 
-/** What her page's World group says of her world as last read: where she is and since when, while she is there, and who else lives there. */
+/** What her page's World group says of her world as last read: where she is and since when, while she is there, who else lives there, and its plugins. */
 export type WorldShown = {
   readonly now?: readonly Form[];
   readonly others: readonly {readonly id: string; readonly name: string}[];
+  /** Its package's plugins, then those the person added, once her world was read: none before, and none while she lives in none. */
+  readonly plugins?: readonly WorldPlugin[];
+};
+
+/** A plugin's page as it is drawn: the plugin; the name of the world it is in, as the person reads it; and the line under its card, with that world, its version and where it came from. */
+export type PluginShown = {
+  readonly plugin: WorldPlugin;
+  readonly world: string;
+  readonly line: string;
 };
 
 export function worldOffered({
   name,
   places,
+  plugins,
+  pluginsMay,
   standing,
 }: WorldPreview): WorldOffered {
   return {
@@ -46,23 +74,44 @@ export function worldOffered({
         }),
     ...(places.length === 0
       ? {}
+      : {places: {tiles: places, count: counted(places, 'Place')}}),
+    ...(plugins.length === 0
+      ? {}
       : {
-          places: {
-            tiles: places,
-            count: `${String(places.length)} ${places.length === 1 ? 'Place' : 'Places'}`,
+          plugins: {
+            tiles: plugins,
+            count: counted(plugins, 'Plugin'),
+            may: pluginsMay,
           },
         }),
   };
 }
 
-/** The character whose world a page shows: her page. */
+/** How many of `items` there are, as a row's value says it: `1 Place`, `3 Places`. */
+function counted(items: readonly unknown[], one: string): string {
+  return `${String(items.length)} ${one}${items.length === 1 ? '' : 's'}`;
+}
+
+/** The character whose world a page shows: her page, the page of a plugin of her world, and a plugin's file for it. */
 export function worldCharacterOf(
   page: SettingsPage | undefined,
 ): string | undefined {
-  return page?.kind === 'character' ? page.characterId : undefined;
+  switch (page?.kind) {
+    case 'character':
+    case 'world-plugin':
+    case 'plugin-file':
+      return page.characterId;
+    default:
+      return undefined;
+  }
 }
 
-/** Her world as a read found it, or why it did not. */
+/**
+ * Her world as a read found it, or why it did not. A plugin's page whose
+ * plugin her world no longer lists, removed here or anywhere, gives way to
+ * her page, which says why; so does a plugin's page or file while her
+ * world could not be read.
+ */
 export function herWorldRead(
   state: WebState,
   characterId: string,
@@ -70,15 +119,26 @@ export function herWorldRead(
 ): WebState {
   const {settings} = state;
 
-  return settings === undefined
-    ? state
-    : {
-        ...state,
-        settings: {
-          ...settings,
-          worlds: new Map(settings.worlds).set(characterId, outcome),
-        },
-      };
+  if (settings === undefined) {
+    return state;
+  }
+
+  const read = {
+    ...state,
+    settings: {
+      ...settings,
+      worlds: new Map(settings.worlds).set(characterId, outcome),
+    },
+  };
+  const page = windowPage(state);
+  const gone =
+    (page?.kind === 'world-plugin' || page?.kind === 'plugin-file') &&
+    page.characterId === characterId &&
+    (outcome.status !== 'ok' ||
+      (page.kind === 'world-plugin' &&
+        !outcome.plugins.some(plugin => plugin.id === page.pluginId)));
+
+  return gone ? settingsOpened(read, {kind: 'character', characterId}) : read;
 }
 
 /** What her page shows of `world`, at the viewer's `clock`, her words marked with `language`: nothing while it was not read. */
@@ -107,5 +167,124 @@ export function worldShown(
     others: world.characters
       .filter(held => held.id !== characterId)
       .map(held => ({id: held.id, name: held.displayName})),
+    plugins: world.plugins,
   };
+}
+
+/** The name of her world as the person reads it. */
+export function worldNameOf(world: WorldView): string {
+  return drawnWords(world.name).text;
+}
+
+/** The page of the plugin `pluginId` of her world, as last read: none while it does not list the plugin. */
+export function pluginShownOf(
+  world: WorldOutcome | undefined,
+  pluginId: string,
+): PluginShown | undefined {
+  if (world?.status !== 'ok') {
+    return undefined;
+  }
+
+  const plugin = world.plugins.find(listed => listed.id === pluginId);
+  const name = worldNameOf(world);
+
+  return plugin === undefined
+    ? undefined
+    : {
+        plugin,
+        world: name,
+        line: `In ${name}. Version ${plugin.version}, ${plugin.added ? 'from a file' : 'comes with the world'}.`,
+      };
+}
+
+type PluginFile = Extract<SettingsPage, {kind: 'plugin-file'}>;
+
+/**
+ * A plugin's file the person chose for her world, and what the daemon
+ * said of it: the window shows the offer, keeping the file's text to send
+ * again only when it holds a plugin.
+ */
+export function pluginFilePreviewed(
+  state: WebState,
+  characterId: string,
+  file: {readonly name: string; readonly text?: string},
+  preview: PluginPreviewOutcome,
+): WebState {
+  return windowPage(state) === undefined
+    ? state
+    : settingsOpened(state, {
+        kind: 'plugin-file',
+        characterId,
+        fileName: file.name,
+        ...(preview.status === 'ok' && file.text !== undefined
+          ? {text: file.text}
+          : {}),
+        preview,
+      });
+}
+
+/**
+ * How adding the plugin of the offer `asked` ended, heard by that offer
+ * while its file is still the one shown: added, the window opens the
+ * plugin's page and the file goes with the offer; otherwise the offer
+ * stays and says why, in the daemon's words. An offer the person has left
+ * is not answered in its place: what kept the plugin out is a notice.
+ */
+export function pluginFileAdded(
+  state: WebState,
+  asked: PluginFile,
+  outcome: PluginAddOutcome,
+): WebState {
+  const page = windowPage(state);
+  const shown =
+    page?.kind === 'plugin-file' &&
+    page.characterId === asked.characterId &&
+    page.fileName === asked.fileName &&
+    page.text === asked.text
+      ? page
+      : undefined;
+
+  if (outcome.status === 'ok') {
+    return shown === undefined
+      ? state
+      : settingsOpened(state, {
+          kind: 'world-plugin',
+          characterId: asked.characterId,
+          pluginId: outcome.id,
+        });
+  }
+
+  return shown === undefined
+    ? noticed(state, outcome.message)
+    : settingsOpened(state, {...shown, problem: outcome.message});
+}
+
+/**
+ * How removing the plugin `pluginId` of her world ended: removed, its page
+ * gives way to hers; otherwise its page, still asking, says why in the
+ * daemon's words, and once the person has left it, a notice does.
+ */
+export function pluginRemoveEnded(
+  state: WebState,
+  characterId: string,
+  pluginId: string,
+  outcome: PluginRemoveOutcome,
+): WebState {
+  const page = windowPage(state);
+  const its =
+    page?.kind === 'world-plugin' &&
+    page.characterId === characterId &&
+    page.pluginId === pluginId
+      ? page
+      : undefined;
+
+  if (outcome.status === 'ok') {
+    return its === undefined
+      ? state
+      : settingsOpened(state, {kind: 'character', characterId});
+  }
+
+  return its?.removing === undefined
+    ? noticed(state, outcome.message)
+    : settingsOpened(state, {...its, removing: {problem: outcome.message}});
 }

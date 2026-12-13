@@ -1,5 +1,7 @@
 //! What a world's package says of it: the world its living world is made
-//! from.
+//! from, and the plugins it comes with.
+
+use std::sync::Arc;
 
 use p02_core::{Begins, SpeakerName};
 use p02_shared::Identifier;
@@ -7,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::kind::Kind;
 use crate::living::Place;
+use crate::plugin::Plugin;
 
 /// The most places a world's package gives, and the most things each of its
 /// places holds.
@@ -14,15 +17,16 @@ const MOST_PLACES: usize = 32;
 const MOST_THINGS: usize = 32;
 
 /// A world as its package says it is: its id, which names its folders in
-/// the home, its name, the date its first day is when it says one, and its
+/// the home, its name, the date its first day is when it says one, its
 /// places in order, the first where a character who comes to live there is
-/// at first.
+/// at first, and its plugins, made, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorldDefinition {
     id: Identifier,
     pub(crate) name: SpeakerName,
     pub(crate) begins: Option<Begins>,
     pub(crate) places: Vec<PlaceDefinition>,
+    plugins: Vec<Arc<Plugin>>,
 }
 
 /// A place of a world's package: its id, its name, the icon and the tint it
@@ -157,7 +161,8 @@ impl WorldDefinitionError {
 impl WorldDefinition {
     /// Reads `value`, a world package's descriptor: its id, its name, the
     /// date it begins when it says one, and its places. What it holds that a
-    /// world does not know is not read.
+    /// world does not know is not read, and it says nothing of the world's
+    /// plugins, the files beside it.
     ///
     /// # Errors
     ///
@@ -188,7 +193,15 @@ impl WorldDefinition {
             name,
             begins,
             places,
+            plugins: Vec::new(),
         })
+    }
+
+    /// The world with `plugins`, the files beside its descriptor, made, in
+    /// their order.
+    #[must_use]
+    pub fn with_plugins(self, plugins: Vec<Arc<Plugin>>) -> Self {
+        Self { plugins, ..self }
     }
 
     /// Its id, which names its folders in the home.
@@ -207,6 +220,12 @@ impl WorldDefinition {
     /// ones.
     pub fn places(&self) -> impl Iterator<Item = Place> + '_ {
         self.places.iter().map(Place::of)
+    }
+
+    /// Its plugins, made, in order.
+    #[must_use]
+    pub fn plugins(&self) -> &[Arc<Plugin>] {
+        &self.plugins
     }
 }
 

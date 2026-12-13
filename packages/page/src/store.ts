@@ -26,6 +26,7 @@ import type {
   PairingSettleOutcome,
   PendingConfirmation,
   PhoneOutcome,
+  PluginPreviewOutcome,
   RoleModelProvider,
   RunningTurn,
   RuntimeConfigSectionNamespace,
@@ -220,6 +221,32 @@ export type SettingsPage =
       readonly text?: string;
       readonly preview: AppPreviewOutcome;
       /** What the daemon said when adding the app did not land. */
+      readonly problem?: string;
+    }
+  /**
+   * A plugin of her world, from her page; while `removing`, asking whether
+   * to remove it, with what the daemon said when removing it did not land.
+   */
+  | {
+      readonly kind: 'world-plugin';
+      readonly characterId: string;
+      readonly pluginId: string;
+      readonly removing?: {readonly problem?: string};
+    }
+  /**
+   * A plugin's file the person chose for her world, from her page, and what
+   * the daemon said of it: what the plugin is and may do, or why it adds
+   * none. Nothing of the file outlives the page.
+   */
+  | {
+      readonly kind: 'plugin-file';
+      readonly characterId: string;
+      /** The file's name on the person's computer. */
+      readonly fileName: string;
+      /** The file's text as it was read, sent again to add the plugin; none when it holds no plugin. */
+      readonly text?: string;
+      readonly preview: PluginPreviewOutcome;
+      /** What the daemon said when adding the plugin did not land. */
       readonly problem?: string;
     };
 
@@ -1364,6 +1391,8 @@ function characterOfPage(page: SettingsPage): string | undefined {
     case 'app':
     case 'get-apps':
     case 'app-file':
+    case 'world-plugin':
+    case 'plugin-file':
       return page.characterId;
     case 'bot':
       return page.target.scope === 'character'

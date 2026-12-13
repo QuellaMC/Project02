@@ -5,6 +5,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  pluginJs,
   worldJson,
 } from '../conformance/harness/home.ts';
 import {
@@ -73,6 +74,42 @@ function minatoHome(model: ModelServer): string {
     worlds: {minato: {'project02.world.json': worldJson(minato)}},
     'character-data': {
       kana: {'config.json': configJson({project02: {heartbeat: 'off'}})},
+    },
+  });
+}
+
+/** A home where Ada lives in The Hollow, a lake, whose fishing leaves a trout there the first time her world is read; her heartbeat off. */
+function hollowHome(model: ModelServer): string {
+  return createHome({
+    'config.json': configJson({project02: model.settings}),
+    characters: {
+      ada: {
+        'project02.character.json': characterJson('ada', 'Ada', {
+          world: 'the-hollow',
+        }),
+      },
+    },
+    worlds: {
+      'the-hollow': {
+        'project02.world.json': worldJson({
+          id: 'the-hollow',
+          name: 'The Hollow',
+          places: [{id: 'lake', name: 'The Lake', icon: 'leaf', tint: 'blue'}],
+        }),
+        plugins: {
+          'fishing.js': pluginJs(
+            'fishing',
+            'Fishing',
+            'export function began() {\n' +
+              "  world.things.put({place: 'lake', name: 'Trout', kind: 'food', icon: 'fish', tint: 'orange'});\n" +
+              '}',
+            {things: true},
+          ),
+        },
+      },
+    },
+    'character-data': {
+      ada: {'config.json': configJson({project02: {heartbeat: 'off'}})},
     },
   });
 }
@@ -581,4 +618,19 @@ test('page.world-shared: with two living in one world, her page says whom she li
   await expect(linesUnder(page, 'Today')).toHaveText([
     'You: Left A jar of honey',
   ]);
+});
+
+test("page.world-plugin-thing: a thing a plugin of her world left says so on its card, by the plugin's name and when, and the journal says the plugin left it", async ({
+  page,
+}) => {
+  const model = await startModelServer();
+  const daemon = await startDaemon(hollowHome(model));
+
+  await page.goto(worldOf(daemon, 'ada'));
+  await expect(linesUnder(page, 'Lately')).toHaveText(['Fishing left Trout']);
+  await page.getByRole('button', {name: 'The Lake'}).click();
+  await page.getByRole('button', {name: 'Trout'}).click();
+  await expect(
+    page.getByRole('dialog', {name: 'Trout'}).locator('.world-fact'),
+  ).toHaveText(['WhereThe Lake', /^Left byFishing, \d/u, 'Enough For1 time']);
 });

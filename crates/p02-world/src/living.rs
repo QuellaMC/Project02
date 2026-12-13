@@ -2,22 +2,28 @@
 //! under their lease: `world.json`, its name, its places and each character
 //! who lives or lived there, where she is and since when, what she is
 //! doing, whether she sleeps and how her needs stand;
-//! `places/<place id>.json`, the things in a place; and `journal.jsonl`,
-//! what happened there, a line each. It is made from the world's package
-//! the first time it is read, and from then on stands by itself, read with
-//! no package at hand. Documents are replaced whole, the journal is only
-//! appended to, and every read is forgiving: what cannot be used is passed
-//! over and said, and the rest of the world works.
+//! `places/<place id>.json`, the things in a place; `journal.jsonl`, what
+//! happened there, a line each; `plugins/<plugin id>.json`, what each of
+//! its plugins that has begun there keeps; and `plugins.json`, what the
+//! person said of its plugins, with the file of each they added. It is made
+//! from the world's package the first time it is read, and from then on
+//! stands by itself, read with no package at hand, when its package's
+//! plugins do not run.
+//! Documents are replaced whole, the journal is only appended to, and every
+//! read is forgiving: what cannot be used is passed over and said, and the
+//! rest of the world works.
 //!
 //! It is read for one character who lives there, and what is done in it is
-//! done by her or by the person. Whoever reads it says who lives there now,
-//! she among them, which the world never keeps a list of: a character it
-//! keeps who lives there no longer is left as she is, and when she lives
-//! there again she is where she was, none of the time between counted for
-//! her. Whatever reads or changes it first brings everyone living there up
-//! to the instant it is handed: what happened to each by itself since is
-//! worked out from the files alone and written, the journal's lines in the
-//! order of their instants.
+//! done by her, by the person or by one of its plugins. Whoever reads it
+//! says who lives there now, she among them, which the world never keeps a
+//! list of: a character it keeps who lives there no longer is left as she
+//! is, and when she lives there again she is where she was, none of the
+//! time between counted for her. A read brings the world up to the instant
+//! it is handed: each plugin that has not begun there begins, and then what
+//! happened by itself since, to each living there and at each time of a
+//! plugin's that came due, is worked out in the order of its instants and
+//! written, the journal's lines in that order. Whatever changes it first
+//! brings everyone living there up to the instant it is handed.
 //!
 //! Its words are hers. Beside a name the person did not write, the world
 //! keeps their words for it once they are made, and which language the
@@ -30,18 +36,28 @@
 
 use std::collections::BTreeMap;
 use std::iter;
+use std::rc::Rc;
+use std::sync::Arc;
 
+use p02_box::Now;
 use p02_contracts::{LeasedFiles, StoreError};
-use p02_core::{LanguageTag, SpeakerName, Timestamp, VisibleText};
+use p02_core::{
+    Calendar, LanguageTag, SpeakerName, Timestamp, VisibleText, WallClock, where_they_are,
+};
 use p02_shared::Identifier;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::added::{Plugins, Said};
 use crate::body::{NeedsNow, Relief, Resident};
+use crate::calendar;
 use crate::definition::{PlaceDefinition, WorldDefinition};
+use crate::host::Host;
+use crate::kept::Kept;
 use crate::kind::{Kind, PLAIN_ICON, PLAIN_TINT};
 use crate::need::NeedsDefinition;
+use crate::plugin::{BEGAN, Plugin, RANG, TELLING, TELLS, USED};
 
 const WORLD: &str = "world.json";
 const JOURNAL: &str = "journal.jsonl";
@@ -50,6 +66,10 @@ const JOURNAL: &str = "journal.jsonl";
 /// keeps each document within the store's limits.
 const MOST_PLACES: usize = 64;
 const MOST_THINGS: usize = 64;
+
+/// The most rings of its plugins' a read runs: what is left waits for the
+/// next.
+const MOST_RUNG: usize = 64;
 
 /// The longest note the person leaves with a thing, in characters.
 const MOST_NOTE: usize = 280;
@@ -91,12 +111,13 @@ pub struct Place {
 
 /// A thing in a place: its own id, which the world gave it, its name, the
 /// icon and the tint it is drawn with, its kind, how many times it is
-/// enough for when it is food or drink the person left or she made, whom
-/// it is from and when it came; a thing the person left also has whom it
-/// is for, when they left it for one of those living there, their note,
-/// when they wrote one, what they wrote of each that was put into her
-/// language, and the characters who have seen it; any other has the
-/// person's words for its name, once they are made.
+/// enough for when it is food or drink that did not come with the world,
+/// whom it is from and when it came, and, for a thing the person left or a
+/// plugin put, the characters who have seen it; a thing the person left
+/// also has whom it is for, when they left it for one of those living
+/// there, their note, when they wrote one, and what they wrote of each that
+/// was put into her language; any other has the person's words for its
+/// name, once they are made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Thing {
     id: String,
@@ -154,15 +175,16 @@ pub struct Leaving {
     written: Written,
 }
 
-/// A hand that changes a world: the world itself, the person, or a
-/// character, by id. A thing is from one, and a line of the journal says
-/// whose deed it was.
+/// A hand that changes a world: the world itself, the person, a character,
+/// by id, or one of the world's plugins, by its id. A thing is from one,
+/// and a line of the journal says whose deed it was.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Hand {
     World,
     Person,
     Character(Identifier),
+    Plugin(Identifier),
 }
 
 /// What a line of the journal says happened.
@@ -231,8 +253,9 @@ pub struct Named {
 /// her words; the language the person's words kept with it are in, as
 /// their setting said it when they were made, none for Automatic; whom it
 /// is read for, with what her package says of her needs when it says she
-/// has any; and whether anything happened there by itself since it was
-/// last written.
+/// has any; whether anything happened there by itself since it was last
+/// written; its plugins, its package's while the package is at hand, then
+/// those the person added; and its calendar, which they read the time in.
 #[derive(Debug)]
 pub struct LivingWorld {
     name: String,
@@ -245,6 +268,43 @@ pub struct LivingWorld {
     her: Identifier,
     her_needs: Option<NeedsDefinition>,
     happened_by_itself: bool,
+    plugins: Plugins,
+    calendar: Calendar,
+}
+
+/// The world's things as a call of one of its plugins reaches them, the
+/// plugin of id `plugin`, at `at`, the instant of the call: every place of
+/// the world called `world`, with what is in it, and what the call put and
+/// took there, each with the index of its place.
+#[derive(Clone, Debug)]
+pub(crate) struct Things {
+    world: String,
+    plugin: Identifier,
+    at: Timestamp,
+    places: Vec<(Place, Vec<Thing>)>,
+    done: Vec<(Deed, usize, Thing)>,
+}
+
+/// A thing a plugin puts in her world, as its call hands it: the id of the
+/// place, its name, and, when it has them, the name of its kind, how many
+/// times it is enough for, and the names of its icon and its tint.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Putting {
+    place: String,
+    name: String,
+    kind: Option<String>,
+    enough: Option<u32>,
+    pub(crate) icon: Option<String>,
+    pub(crate) tint: Option<String>,
+}
+
+/// What a call of a plugin's that succeeded came to: its answer, what the
+/// plugin keeps after it, and the journal's lines of what it put and took.
+struct Acted<T> {
+    answer: T,
+    kept: Kept,
+    lines: Vec<Entry>,
 }
 
 /// `world.json` as it is written.
@@ -277,9 +337,10 @@ pub struct Here {
 /// Everything a person sees of a world: its name, its places in their
 /// order, each with what is in it in the order it came, each character
 /// living there now, where she is, what she is doing and whether she
-/// sleeps, and the newest lines of its journal, newest first; with the
-/// person's words kept for the names they did not write, and for what is
-/// done there, while those are in the language they read.
+/// sleeps, the newest lines of its journal, newest first, and its plugins
+/// in their order; with the person's words kept for the names they did not
+/// write, and for what is done there, while those are in the language they
+/// read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub name: String,
@@ -291,6 +352,17 @@ pub struct View {
     /// The person's words for what a character is doing, and for what a
     /// line of the journal says she started, by her words.
     pub doing_translations: BTreeMap<String, String>,
+    pub plugins: Vec<PluginView>,
+}
+
+/// A plugin of a world as a person sees it, the world read for her: the
+/// plugin; whether the person added it, which only those can remove; and
+/// whether it may wake her, yes unless they said it may not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginView {
+    pub plugin: Arc<Plugin>,
+    pub added: bool,
+    pub may_wake: bool,
 }
 
 /// A thing she made, and the place it is in.
@@ -301,12 +373,14 @@ pub struct Made {
 }
 
 /// A thing she used, as it is after: one time fewer left of what runs out,
-/// none when she used the last of it and it is gone; and the place it was
-/// in.
+/// none when she used the last of it and it is gone; the place it was in;
+/// and, for a thing a plugin put, what the plugin answered, when it
+/// answered a line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Used {
     pub place: Place,
     pub thing: Thing,
+    pub then: Option<String>,
 }
 
 /// What does not happen in her world, said to her, or the world's files
@@ -492,7 +566,7 @@ impl Thing {
     }
 
     /// The characters who have been told of it where it is, for a thing the
-    /// person left.
+    /// person left or a plugin put.
     #[must_use]
     pub fn seen(&self) -> &[Identifier] {
         &self.seen
@@ -511,12 +585,12 @@ impl Thing {
         self.translation.as_deref()
     }
 
-    /// Whether it is new to `character`: the person left it, and she has
-    /// not been told of it where it is. What the world itself brought and
-    /// what she made never are.
+    /// Whether it is new to `character`: the person left it or a plugin put
+    /// it, and she has not been told of it where it is. What the world
+    /// itself brought and what she made never are.
     #[must_use]
     pub fn is_new_to(&self, character: &Identifier) -> bool {
-        self.from == Hand::Person && !self.seen.contains(character)
+        matches!(self.from, Hand::Person | Hand::Plugin(_)) && !self.seen.contains(character)
     }
 
     /// A thing called `name` of `kind`, drawn as its kind is, from `from`,
@@ -671,9 +745,9 @@ impl Leaving {
 impl View {
     /// The words the person did not write that no words of theirs are kept
     /// for, each once: the names of the world, of its places and of its
-    /// things from the world itself or a character's hand, in the view's
-    /// order; then what each character living there is doing, and what the
-    /// journal's lines say she started, newest first.
+    /// things from any hand but the person's, in the view's order; then
+    /// what each character living there is doing, and what the journal's
+    /// lines say she started, newest first.
     #[must_use]
     pub fn untranslated(&self) -> Vec<&str> {
         let in_places = self.places.iter().flat_map(|(place, things)| {
@@ -702,6 +776,115 @@ impl View {
     }
 }
 
+impl Things {
+    /// Puts `putting` at the place it names, from the plugin, at the call's
+    /// instant: drawn with the icon and the tint it names, else as its kind
+    /// is, and enough for once when it runs out and no number of times is
+    /// given, as a thing the person leaves is.
+    ///
+    /// # Errors
+    ///
+    /// Why it is not put, in a sentence: a place the world does not hold, a
+    /// name that is not one line of 1 to 128 characters, a kind there is
+    /// not, a number of times it is not enough for, or a place that holds
+    /// the most it can.
+    pub(crate) fn put(&mut self, putting: Putting) -> Result<(), String> {
+        let Putting {
+            place,
+            name,
+            kind,
+            enough,
+            icon,
+            tint,
+        } = putting;
+        let index = self.place(&place)?;
+        let name = trimmed_name(&name).ok_or_else(|| LeaveError::Name.to_string())?;
+        let kind = match kind {
+            None => Kind::OTHER,
+            Some(kind) => {
+                Kind::named(&kind).ok_or_else(|| LeaveError::NoKind { kind }.to_string())?
+            }
+        };
+        let enough = Enough::of(kind, enough).map_err(|error| error.to_string())?;
+        let (place, things) = &mut self.places[index];
+
+        if things.len() >= MOST_THINGS {
+            return Err(LeaveError::NoRoom {
+                place: place.name.clone(),
+            }
+            .to_string());
+        }
+
+        let thing = Thing {
+            icon: icon.unwrap_or_else(|| kind.icon().to_owned()),
+            tint: tint.unwrap_or_else(|| kind.tint().to_owned()),
+            enough,
+            ..Thing::new(
+                name.as_str(),
+                kind,
+                Hand::Plugin(self.plugin.clone()),
+                &self.at,
+            )
+        };
+
+        things.push(thing.clone());
+        self.done.push((Deed::Left, index, thing));
+        Ok(())
+    }
+
+    /// Takes away the first of the plugin's own things called `name` in any
+    /// case at the place of id `place`: whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// That the world holds no place of that id, in a sentence.
+    pub(crate) fn take(&mut self, place: &str, name: &str) -> Result<bool, String> {
+        let index = self.place(place)?;
+        let its = Hand::Plugin(self.plugin.clone());
+        let things = &mut self.places[index].1;
+        let Some(found) = things
+            .iter()
+            .position(|thing| thing.from == its && same(&thing.name, name.trim()))
+        else {
+            return Ok(false);
+        };
+        let taken = things.remove(found);
+
+        self.done.push((Deed::Removed, index, taken));
+        Ok(true)
+    }
+
+    /// The plugin's own things in every place, in the world's order and the
+    /// order they came, each as [`shown`] gives it.
+    pub(crate) fn list(&self) -> Vec<Value> {
+        let its = Hand::Plugin(self.plugin.clone());
+
+        self.places
+            .iter()
+            .flat_map(|(place, things)| {
+                things
+                    .iter()
+                    .filter(|thing| thing.from == its)
+                    .map(move |thing| shown(place, thing))
+            })
+            .collect()
+    }
+
+    /// Where the place of id `place` is among the world's places.
+    fn place(&self, place: &str) -> Result<usize, String> {
+        self.places
+            .iter()
+            .position(|(held, _)| held.id.as_str() == place)
+            .ok_or_else(|| {
+                LeaveError::NoPlace {
+                    place: place.to_owned(),
+                    world: self.world.clone(),
+                }
+                .to_string()
+            })
+    }
+}
+
 impl LivingWorld {
     /// The world as `files` keep it, read at `now` for `her`, whose package
     /// says `her_needs` of her needs, none when it says she has none: made
@@ -711,11 +894,17 @@ impl LivingWorld {
     /// and each of its places keeps the things it keeps. `residents` live
     /// there now, she among them: each of them it keeps not yet lives at
     /// its first place from `now` on; each it keeps who lived there no
-    /// longer lives there again, where she was; everyone living there is
-    /// brought up to `now`; and everyone else it keeps lives there no
-    /// longer from `now` on. Her needs are made to agree with her package;
-    /// every other character's needs stay as they are kept, or unmade,
-    /// since her package is not at hand.
+    /// longer lives there again, where she was; the world is brought up to
+    /// `now`, each of its plugins that has not begun there beginning, and
+    /// each ring of theirs that came due ringing at its own time, in order
+    /// with what happened by itself to everyone living there; and everyone
+    /// else it keeps lives there no longer from `now` on. Her needs are
+    /// made to agree with her package; every other character's needs stay
+    /// as they are kept, or unmade, since her package is not at hand. Its
+    /// plugins are its package's while it is at hand, then those the person
+    /// added, in the order they added them, and read the time in its
+    /// calendar; one the person added whose file is gone or makes no plugin
+    /// is passed over and said.
     ///
     /// # Errors
     ///
@@ -751,7 +940,13 @@ impl LivingWorld {
             (None, None) => return Err(StoreError::Store(Box::new(Unmade))),
         };
 
-        let (lines, moved) = world.live(residents, now);
+        let (plugins, passed_over) = Plugins::read(files, package)?;
+
+        world.plugins = plugins;
+        world.passed_over.extend(passed_over);
+        world.calendar = calendar(files, package, now.in_zone(where_they_are()).date())?;
+
+        let (lines, moved) = world.live(files, residents, now)?;
 
         changed |= moved;
         changed |= world.her_mut().agree(her_needs, now);
@@ -795,6 +990,13 @@ impl LivingWorld {
         &self.passed_over
     }
 
+    /// Its plugins, its package's while the package is at hand, then those
+    /// the person added, in the order they added them.
+    #[must_use]
+    pub fn plugins(&self) -> &[Arc<Plugin>] {
+        &self.plugins.all
+    }
+
     /// Whether anything happened by itself to anyone living there, found
     /// as the world was brought up to an instant: when it was read, or
     /// since.
@@ -834,6 +1036,40 @@ impl LivingWorld {
         let place = self.her_place().clone();
 
         self.told(files, place)
+    }
+
+    /// What each of its plugins that tells her anything tells her at `now`,
+    /// where she is, in their order: the plugin's id and its lines. A
+    /// plugin whose call fails tells nothing, and its failure is said among
+    /// what was passed over.
+    ///
+    /// # Errors
+    ///
+    /// The store's, when it fails.
+    pub fn tells(
+        &mut self,
+        files: &dyn LeasedFiles,
+        now: &Timestamp,
+    ) -> Result<Vec<(Identifier, Vec<String>)>, StoreError> {
+        let argument = json!({"her": {"id": self.her, "place": self.her().place}});
+        let mut told = Vec::new();
+
+        for plugin in self.plugins.all.clone() {
+            if !plugin.exports(TELLS) {
+                continue;
+            }
+
+            let kept = Kept::read(files, plugin.id())?.unwrap_or_default();
+            let host = self.host(files, &plugin, kept, now, Some(TELLING))?;
+
+            match plugin.tells(&host, &argument) {
+                Ok(lines) if lines.is_empty() => {}
+                Ok(lines) => told.push((plugin.id().clone(), lines)),
+                Err(failure) => self.passed_over.push(failure),
+            }
+        }
+
+        Ok(told)
     }
 
     /// She goes to `place` at `now`: a place of the world's, named by its id
@@ -924,7 +1160,9 @@ impl LivingWorld {
 
     /// She uses the thing called `thing` in any case, where she is, at
     /// `now`, which eases what it eases: one time of what runs out is taken,
-    /// and the last takes the thing away.
+    /// and the last takes the thing away. Her use stands, and then the
+    /// plugin that put the thing, when the world has it, hears of it by its
+    /// `used`: what it answers is the use's `then`.
     ///
     /// # Errors
     ///
@@ -972,7 +1210,10 @@ impl LivingWorld {
         let used = self.line(now, self.hand(), deed, &place, Some(&thing));
 
         self.record(files, woke.is_some() || eased, &lines(woke, used))?;
-        Ok(Used { place, thing })
+
+        let then = self.heard(files, &place, &thing, now)?;
+
+        Ok(Used { place, thing, then })
     }
 
     /// She says she starts doing `what` at `now`, in her words: it stands
@@ -1257,6 +1498,8 @@ impl LivingWorld {
             }
         }
 
+        let said = Said::read(files)?;
+
         Ok(View {
             name: self.name.clone(),
             translation: self.translation.clone().filter(|_| theirs_kept),
@@ -1273,6 +1516,16 @@ impl LivingWorld {
             } else {
                 BTreeMap::new()
             },
+            plugins: self
+                .plugins
+                .all
+                .iter()
+                .map(|plugin| PluginView {
+                    plugin: Arc::clone(plugin),
+                    added: self.plugins.added.contains(plugin.id()),
+                    may_wake: !said.quiets(&self.her, plugin.id()),
+                })
+                .collect(),
         })
     }
 
@@ -1413,6 +1666,8 @@ impl LivingWorld {
             her: her.clone(),
             her_needs: her_needs.cloned(),
             happened_by_itself: false,
+            plugins: Plugins::default(),
+            calendar: Calendar::THEIRS,
         })
     }
 
@@ -1460,16 +1715,25 @@ impl LivingWorld {
             her: her.clone(),
             her_needs: her_needs.cloned(),
             happened_by_itself: false,
+            plugins: Plugins::default(),
+            calendar: Calendar::THEIRS,
         })
     }
 
     /// Who lives there made to agree with `residents`, at `now`: each of
     /// them not kept yet arrives at the first place, each kept as living
-    /// there no longer lives there again, then everyone living there is
-    /// brought up to `now`, and then everyone else lives there no longer.
-    /// What happened by itself, a line each in the order of their instants,
-    /// and whether anyone arrived, came back or left.
-    fn live(&mut self, residents: &[Identifier], now: &Timestamp) -> (Vec<Entry>, bool) {
+    /// there no longer lives there again, then the world is brought up to
+    /// `now`, its plugins run as [`LivingWorld::run`] runs them and
+    /// everyone living there brought up to `now` after, and then everyone
+    /// else lives there no longer. What happened by itself, a line each in
+    /// the order of their instants, and whether anyone arrived, came back
+    /// or left. The lines of one instant stand in the order they happened.
+    fn live(
+        &mut self,
+        files: &mut dyn LeasedFiles,
+        residents: &[Identifier],
+        now: &Timestamp,
+    ) -> Result<(Vec<Entry>, bool), StoreError> {
         let mut moved = false;
 
         for arriving in residents {
@@ -1488,7 +1752,10 @@ impl LivingWorld {
             }
         }
 
-        let lines = self.lived(now);
+        let mut lines = self.run(files, now)?;
+
+        lines.extend(self.lived(now));
+        lines.sort_by(|line, other| line.when.cmp(&other.when));
 
         for (character, resident) in &mut self.characters {
             if !residents.contains(character) {
@@ -1496,7 +1763,242 @@ impl LivingWorld {
             }
         }
 
-        (lines, moved)
+        Ok((lines, moved))
+    }
+
+    /// Its plugins run until `now`: each that has not begun there begins,
+    /// at `now`; then each ring of theirs that is due rings at its own
+    /// time, soonest first, everyone living there brought up to that time
+    /// first, and is let go whether its call succeeds or fails; at most 64
+    /// of them, what is left waiting for the next read. A `began` that
+    /// fails is called again at the next read. What happened, a line each.
+    fn run(
+        &mut self,
+        files: &mut dyn LeasedFiles,
+        now: &Timestamp,
+    ) -> Result<Vec<Entry>, StoreError> {
+        let plugins = self.plugins.all.clone();
+        let mut lines = Vec::new();
+        let mut kept = Vec::with_capacity(plugins.len());
+
+        for plugin in &plugins {
+            let held = match Kept::read(files, plugin.id())? {
+                Some(held) => held,
+                None if plugin.exports(BEGAN) => {
+                    let call = |host: &Rc<Host>| plugin.call(BEGAN, host, &Value::Null).map(drop);
+
+                    match self.act(files, plugin, BEGAN, Kept::default(), now, call)? {
+                        Some(acted) => {
+                            acted.kept.write(files, plugin.id())?;
+                            lines.extend(acted.lines);
+                            self.happened_by_itself = true;
+                            acted.kept
+                        }
+                        None => Kept::default(),
+                    }
+                }
+                None => Kept::default(),
+            };
+
+            kept.push(held);
+        }
+
+        for _ in 0..MOST_RUNG {
+            let due = kept
+                .iter()
+                .enumerate()
+                .filter_map(|(index, held)| Some((index, held.due(now)?.clone())))
+                .min_by(|(_, ring), (_, other)| ring.at().cmp(other.at()));
+            let Some((index, ring)) = due else {
+                break;
+            };
+            let plugin = &plugins[index];
+
+            lines.extend(self.lived(ring.at()));
+
+            let argument = ring.shown();
+            let call = |host: &Rc<Host>| plugin.call(RANG, host, &argument).map(drop);
+            let acted = if plugin.exports(RANG) {
+                self.act(files, plugin, RANG, kept[index].clone(), ring.at(), call)?
+            } else {
+                None
+            };
+            let mut after = match acted {
+                Some(acted) => {
+                    lines.extend(acted.lines);
+                    self.happened_by_itself = true;
+                    acted.kept
+                }
+                None => kept[index].clone(),
+            };
+
+            after.let_go(&ring);
+            after.write(files, plugin.id())?;
+            kept[index] = after;
+        }
+
+        Ok(lines)
+    }
+
+    /// What the plugin that put `thing`, which she used at `place` at
+    /// `now`, answers her use, when the world has that plugin and it hears
+    /// of a use: its `used` is called with her, by her id and the id of her
+    /// place, and the thing as it is after her use, which is gone when none
+    /// of it is left. Its line, when it answers one; a call that fails is
+    /// said among what was passed over, and answers nothing.
+    fn heard(
+        &mut self,
+        files: &mut dyn LeasedFiles,
+        place: &Place,
+        thing: &Thing,
+        now: &Timestamp,
+    ) -> Result<Option<String>, StoreError> {
+        let Hand::Plugin(id) = &thing.from else {
+            return Ok(None);
+        };
+        let Some(plugin) = self
+            .plugins
+            .all
+            .iter()
+            .find(|plugin| plugin.id() == id && plugin.exports(USED))
+            .cloned()
+        else {
+            return Ok(None);
+        };
+        let kept = Kept::read(files, id)?.unwrap_or_default();
+        let argument = json!({
+            "her": {"id": self.her, "place": place.id},
+            "thing": shown(place, thing),
+        });
+        let call = |host: &Rc<Host>| plugin.used(host, &argument);
+        let Some(acted) = self.act(files, &plugin, USED, kept.clone(), now, call)? else {
+            return Ok(None);
+        };
+
+        if acted.kept != kept {
+            acted.kept.write(files, id)?;
+        }
+
+        self.record(files, false, &acted.lines)?;
+        Ok(acted.answer)
+    }
+
+    /// Calls `plugin` at `at`, by `call`, on a copy of what it keeps,
+    /// `kept`, and of the world's things when it puts things in her world:
+    /// when the call succeeds and what the plugin keeps after it fits, the
+    /// things it put and took are written where they are, and what it
+    /// stored, set and cancelled is given back with its answer and the
+    /// journal's lines of what it put and took, to be written. A call of
+    /// `function` that fails, or that would keep more than the world holds,
+    /// changes nothing, and is said among what was passed over.
+    fn act<T>(
+        &mut self,
+        files: &mut dyn LeasedFiles,
+        plugin: &Plugin,
+        function: &str,
+        kept: Kept,
+        at: &Timestamp,
+        call: impl FnOnce(&Rc<Host>) -> Result<T, String>,
+    ) -> Result<Option<Acted<T>>, StoreError> {
+        let host = self.host(files, plugin, kept, at, None)?;
+        let called = call(&host).and_then(|answer| {
+            let kept = host.kept();
+
+            match kept.fits() {
+                Ok(()) => Ok((answer, kept)),
+                Err(problem) => Err(plugin.failed(
+                    function,
+                    &format!("it would keep more than the world holds: {problem}"),
+                )),
+            }
+        });
+        let (answer, kept) = match called {
+            Ok(called) => called,
+            Err(failure) => {
+                self.passed_over.push(failure);
+                return Ok(None);
+            }
+        };
+        let Some(things) = host.things() else {
+            return Ok(Some(Acted {
+                answer,
+                kept,
+                lines: Vec::new(),
+            }));
+        };
+        let mut touched: Vec<usize> = things.done.iter().map(|(_, index, _)| *index).collect();
+
+        touched.sort_unstable();
+        touched.dedup();
+
+        for index in touched {
+            let (place, held) = &things.places[index];
+
+            files.write_json(&place.file(), &json!({"things": held}))?;
+        }
+
+        let hand = Hand::Plugin(plugin.id().clone());
+        let lines = things
+            .done
+            .iter()
+            .map(|(deed, index, thing)| {
+                self.line(
+                    at,
+                    hand.clone(),
+                    *deed,
+                    &things.places[*index].0,
+                    Some(thing),
+                )
+            })
+            .collect();
+
+        Ok(Some(Acted {
+            answer,
+            kept,
+            lines,
+        }))
+    }
+
+    /// The `world` a call of `plugin` at `at` reaches: `kept`, what it
+    /// keeps, the time, those living there, and the world's things when it
+    /// puts things in her world; `only_reads`, why the call changes none of
+    /// it, when it does not.
+    fn host(
+        &mut self,
+        files: &dyn LeasedFiles,
+        plugin: &Plugin,
+        kept: Kept,
+        at: &Timestamp,
+        only_reads: Option<&'static str>,
+    ) -> Result<Rc<Host>, StoreError> {
+        let things = if plugin.puts_things() {
+            let mut places = Vec::with_capacity(self.places.len());
+
+            for place in self.places.clone() {
+                let things = self.things_in(files, &place)?;
+
+                places.push((place, things));
+            }
+
+            Some(Things {
+                world: self.name.clone(),
+                plugin: plugin.id().clone(),
+                at: at.clone(),
+                places,
+                done: Vec::new(),
+            })
+        } else {
+            None
+        };
+        let living = self
+            .characters
+            .iter()
+            .filter(|(_, resident)| resident.lives_there())
+            .map(|(character, _)| character.clone())
+            .collect();
+        let now = Now::new(at.clone(), WallClock::new(where_they_are(), self.calendar));
+
+        Ok(Host::new(now, only_reads, kept, living, things))
     }
 
     /// Everyone living there brought up to `now`: what happened to each by
@@ -1836,6 +2338,19 @@ fn things_file(place: &Identifier) -> String {
     format!("places/{place}.json")
 }
 
+/// A thing at `place` as a call of a plugin's meets it: the id of its
+/// place, its name, its kind and, when it runs out, how many times are
+/// left of it.
+fn shown(place: &Place, thing: &Thing) -> Value {
+    let mut shown = json!({"place": place.id, "name": thing.name, "kind": thing.kind.name()});
+
+    if let Some(enough) = thing.enough {
+        shown["left"] = json!(enough.left);
+    }
+
+    shown
+}
+
 /// Whether `text` and `other` are one name in any case.
 fn same(text: &str, other: &str) -> bool {
     text.to_lowercase() == other.to_lowercase()
@@ -1873,11 +2388,12 @@ mod tests {
     use super::*;
 
     /// A world's files, in memory: each document a value, each log its
-    /// lines.
+    /// lines, and each text file its text.
     #[derive(Debug, Default)]
     struct Files {
         documents: BTreeMap<String, Value>,
         logs: BTreeMap<String, Vec<Value>>,
+        texts: BTreeMap<String, String>,
     }
 
     impl LeasedFiles for Files {
@@ -1893,8 +2409,8 @@ mod tests {
             Ok(self.logs.get(path).map_or(0, |lines| lines.len() as u64))
         }
 
-        fn read_text(&self, _: &str) -> Result<Option<String>, StoreError> {
-            unreachable!("a world keeps no text file")
+        fn read_text(&self, path: &str) -> Result<Option<String>, StoreError> {
+            Ok(self.texts.get(path).cloned())
         }
 
         fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
@@ -1911,7 +2427,7 @@ mod tests {
         }
 
         fn write_text(&mut self, _: &str, _: &str) -> Result<(), StoreError> {
-            unreachable!("a world keeps no text file")
+            unreachable!("only the person adds a plugin's file")
         }
 
         fn remove(&mut self, _: &str) -> Result<(), StoreError> {
@@ -2007,6 +2523,35 @@ mod tests {
     /// The names of what is where she is.
     fn names(here: &Here) -> Vec<&str> {
         here.things.iter().map(Thing::name).collect()
+    }
+
+    /// A plugin of the world's, of id `id`, called "The `id`", whose
+    /// manifest says `things` of whether it puts things in her world, made
+    /// from its `script`.
+    fn plugin(id: &str, things: bool, script: &str) -> Arc<Plugin> {
+        Plugin::made(&format!(
+            "export const manifest = {{format: 'project02.world-plugin.v1', id: '{id}', name: \
+             'The {id}', summary: 'A plugin.', version: '1.0.0', icon: 'cloud', tint: 'blue', \
+             things: {things}}};
+             {script}"
+        ))
+        .unwrap()
+    }
+
+    /// The journal's lines from the `from`th on, each as when it was, whose
+    /// deed, what happened and the name of the thing it was done to.
+    fn deeds(files: &Files, from: usize) -> Vec<(String, Value, String, Option<String>)> {
+        files.logs[JOURNAL][from..]
+            .iter()
+            .map(|line| {
+                (
+                    line["when"].as_str().unwrap().to_owned(),
+                    line["who"].clone(),
+                    line["what"].as_str().unwrap().to_owned(),
+                    line["thing"]["name"].as_str().map(str::to_owned),
+                )
+            })
+            .collect()
     }
 
     fn journal(files: &Files) -> Vec<(String, String, Option<String>)> {
@@ -3625,6 +4170,550 @@ mod tests {
                 .unwrap_err()
                 .to_string(),
             "she has no needs"
+        );
+    }
+
+    /// What each plugin of the world tells her where she is, by what its
+    /// `tells` answers, in their order: up to three lines, each one line
+    /// that is not blank, of 200 characters at most, or nothing. Any other
+    /// answer, or a call that fails, tells nothing and is said among what
+    /// was passed over; a world read with no package at hand has no plugin.
+    #[test]
+    fn its_plugins_tell_her_what_they_answer_and_a_failed_call_is_said_among_what_was_passed_over()
+    {
+        let telling = |answers: &str| {
+            plugin(
+                "rain",
+                false,
+                &format!("export function tells({{ her }}) {{ {answers} }}"),
+            )
+        };
+        let told = |package: &WorldDefinition| {
+            let mut files = Files::default();
+            let mut world = LivingWorld::read(
+                &mut files,
+                Some(package),
+                &mira(),
+                None,
+                &both(),
+                &morning(),
+            )
+            .unwrap();
+            let told: Vec<(String, Vec<String>)> = world
+                .tells(&files, &morning())
+                .unwrap()
+                .into_iter()
+                .map(|(plugin, lines)| (plugin.to_string(), lines))
+                .collect();
+
+            (told, world.passed_over().to_vec())
+        };
+        let untold = "The rain's tells failed: its answer is not up to three lines, each one line \
+                      that is not blank, of 200 characters at most";
+
+        for (answers, lines) in [
+            ("return ['It rains.'];", Ok(vec!["It rains."])),
+            (
+                "return [`${her.id} is in ${her.place}.`, 'The barge is late.', 'Gulls.'];",
+                Ok(vec!["mira is in flat.", "The barge is late.", "Gulls."]),
+            ),
+            ("", Ok(Vec::new())),
+            ("return null;", Ok(Vec::new())),
+            ("return [];", Ok(Vec::new())),
+            ("return ['One.', 'Two.', 'Three.', 'Four.'];", Err(untold)),
+            (&format!("return ['{}'];", "a".repeat(201)), Err(untold)),
+            ("return ['Two\\nlines.'];", Err(untold)),
+            ("return [' '];", Err(untold)),
+            ("return 'It rains.';", Err(untold)),
+            ("return [7];", Err(untold)),
+            (
+                "throw new Error('storm');",
+                Err("The rain's tells failed: it threw Error: storm"),
+            ),
+        ] {
+            let expected = match lines {
+                Ok(lines) if lines.is_empty() => (Vec::new(), Vec::new()),
+                Ok(lines) => (
+                    vec![(
+                        "rain".to_owned(),
+                        lines.into_iter().map(str::to_owned).collect(),
+                    )],
+                    Vec::new(),
+                ),
+                Err(failure) => (Vec::new(), vec![failure.to_owned()]),
+            };
+
+            assert_eq!(
+                told(&port().with_plugins(vec![telling(answers)])),
+                expected,
+                "{answers}"
+            );
+        }
+
+        let quiet = plugin("fishing", false, "export function used() {}");
+        let barge = plugin(
+            "barge",
+            false,
+            "export function tells() { return ['The barge is in.']; }",
+        );
+        let both_told = port().with_plugins(vec![telling("return ['It rains.'];"), quiet, barge]);
+
+        assert_eq!(
+            told(&both_told).0,
+            [
+                ("rain".to_owned(), vec!["It rains.".to_owned()]),
+                ("barge".to_owned(), vec!["The barge is in.".to_owned()]),
+            ]
+        );
+
+        let mut files = Files::default();
+
+        hers(&mut files, &morning());
+
+        let mut without =
+            LivingWorld::read(&mut files, None, &mira(), None, &both(), &morning()).unwrap();
+
+        assert_eq!(without.tells(&files, &morning()).unwrap(), Vec::new());
+    }
+
+    /// A world's plugins are its package's, then those the person added, in
+    /// the order they added them, each made from the file the world keeps
+    /// of it; one whose file no longer makes a plugin is passed over and
+    /// said, and the world reads on.
+    #[test]
+    fn its_plugins_are_its_packages_then_those_added_and_one_no_longer_a_plugin_is_passed_over() {
+        let file = |id: &str| {
+            format!(
+                "export const manifest = {{format: 'project02.world-plugin.v1', id: '{id}', name: \
+                 'The {id}', summary: 'A plugin.', version: '1.0.0', icon: 'cloud', tint: 'blue'}};"
+            )
+        };
+        let package = port().with_plugins(vec![plugin("rain", false, "")]);
+        let mut files = Files::default();
+
+        files.documents.insert(
+            "plugins.json".to_owned(),
+            json!({"added": ["tide", "gulls", "bell"]}),
+        );
+        files
+            .texts
+            .insert("plugins/tide.txt".to_owned(), file("tide"));
+        files.texts.insert(
+            "plugins/gulls.txt".to_owned(),
+            "export function tells() {}".to_owned(),
+        );
+        files
+            .texts
+            .insert("plugins/bell.txt".to_owned(), file("bell"));
+
+        let mut world = LivingWorld::read(
+            &mut files,
+            Some(&package),
+            &mira(),
+            None,
+            &both(),
+            &morning(),
+        )
+        .unwrap();
+        let plugins: Vec<(String, bool)> = world
+            .view(&mut files, None, &morning())
+            .unwrap()
+            .plugins
+            .into_iter()
+            .map(|seen| (seen.plugin.id().to_string(), seen.added))
+            .collect();
+
+        assert_eq!(
+            plugins,
+            [
+                ("rain".to_owned(), false),
+                ("tide".to_owned(), true),
+                ("bell".to_owned(), true),
+            ]
+        );
+        assert_eq!(
+            world.passed_over(),
+            [
+                "the plugin \"gulls\" added from a file was passed over: the plugin exports no \
+                 manifest"
+            ]
+        );
+    }
+
+    /// A plugin begins once in a world, the first time it is read with the
+    /// plugin at hand, at that read's instant; a `began` that fails keeps
+    /// nothing, is said among what was passed over, and is called again at
+    /// the next read.
+    #[test]
+    fn a_plugin_begins_once_and_a_began_that_failed_begins_at_the_next_read() {
+        let barge = plugin(
+            "barge",
+            true,
+            "export function began() {
+                if (world.time.now() < Date.parse('2026-11-26T10:00:00.000Z')) {
+                    throw new Error('the quay is closed');
+                }
+
+                world.things.put({place: 'flat', name: 'Crate'});
+            }",
+        );
+        let package = port().with_plugins(vec![barge]);
+        let mut files = Files::default();
+        let read = |files: &mut Files, now: &str| {
+            let world =
+                LivingWorld::read(files, Some(&package), &mira(), None, &both(), &at(now)).unwrap();
+            let flat: Vec<String> = files.documents["places/flat.json"]["things"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|thing| thing["name"].as_str().unwrap().to_owned())
+                .collect();
+
+            (
+                flat,
+                world.passed_over().to_vec(),
+                world.happened_by_itself(),
+            )
+        };
+
+        assert_eq!(
+            read(&mut files, "2026-11-26T09:00:00.000Z"),
+            (
+                vec!["Teapot".to_owned(), "Bike".to_owned()],
+                vec!["The barge's began failed: it threw Error: the quay is closed".to_owned()],
+                false
+            )
+        );
+        assert!(!files.documents.contains_key("plugins/barge.json"));
+        assert_eq!(
+            read(&mut files, "2026-11-26T10:30:00.000Z"),
+            (
+                vec!["Teapot".to_owned(), "Bike".to_owned(), "Crate".to_owned()],
+                Vec::new(),
+                true
+            )
+        );
+        assert_eq!(
+            read(&mut files, "2026-11-26T11:00:00.000Z"),
+            (
+                vec!["Teapot".to_owned(), "Bike".to_owned(), "Crate".to_owned()],
+                Vec::new(),
+                false
+            )
+        );
+        assert_eq!(
+            deeds(&files, 0),
+            [(
+                "2026-11-26T10:30:00.000Z".to_owned(),
+                json!({"plugin": "barge"}),
+                "left".to_owned(),
+                Some("Crate".to_owned())
+            )]
+        );
+    }
+
+    /// What came due by a read rings then, soonest first among all the
+    /// world's plugins, each at its own time, which the call reads and the
+    /// journal says, in order with what happened by itself to those living
+    /// there; each is let go, whether its call succeeds or fails.
+    #[test]
+    fn due_rings_run_soonest_first_at_their_own_times_and_are_let_go_whether_or_not_they_fail() {
+        let barge = plugin(
+            "barge",
+            true,
+            "export function began() {
+                world.rings.set({id: 'noon', at: Date.parse('2026-12-07T12:00:00.000Z')});
+                world.rings.set({id: 'evening', at: Date.parse('2026-12-07T20:00:00.000Z')});
+            }
+
+            export function rang(ring) {
+                const time = new Date(world.time.now()).toISOString().slice(11, 16);
+
+                world.things.put({place: 'flat', name: `${ring.id} at ${time}`});
+            }",
+        );
+        let weather = plugin(
+            "weather",
+            false,
+            "export function began() {
+                world.rings.set({id: 'storm', at: Date.parse('2026-12-07T19:00:00.000Z')});
+            }
+
+            export function rang() {
+                throw new Error('a storm');
+            }",
+        );
+        let package = port().with_plugins(vec![barge, weather]);
+        let ordinary = needs(&json!({}));
+        let mut files = Files::default();
+        let read = |files: &mut Files, now: &str| {
+            LivingWorld::read(
+                files,
+                Some(&package),
+                &juno(),
+                Some(&ordinary),
+                &both(),
+                &at(now),
+            )
+            .unwrap()
+        };
+
+        read(&mut files, "2026-12-07T00:00:00.000Z");
+
+        let begun = files.logs.get(JOURNAL).map_or(0, Vec::len);
+        let world = read(&mut files, "2026-12-07T21:00:00.000Z");
+        let ringing =
+            |plugin: &str| files.documents[&format!("plugins/{plugin}.json")]["rings"].clone();
+
+        assert_eq!(
+            deeds(&files, begun),
+            [
+                (
+                    "2026-12-07T12:00:00.000Z".to_owned(),
+                    json!({"plugin": "barge"}),
+                    "left".to_owned(),
+                    Some("noon at 12:00".to_owned())
+                ),
+                (
+                    "2026-12-07T18:52:04.529Z".to_owned(),
+                    json!({"character": "juno"}),
+                    "fell_asleep".to_owned(),
+                    None
+                ),
+                (
+                    "2026-12-07T20:00:00.000Z".to_owned(),
+                    json!({"plugin": "barge"}),
+                    "left".to_owned(),
+                    Some("evening at 20:00".to_owned())
+                ),
+            ]
+        );
+        assert_eq!(
+            world.passed_over(),
+            ["The weather's rang failed: it threw Error: a storm"]
+        );
+        assert!(world.happened_by_itself());
+        assert_eq!(
+            [ringing("barge"), ringing("weather")],
+            [json!([]), json!([])]
+        );
+    }
+
+    /// A call that fails, by throwing or by keeping more than the world
+    /// holds, keeps nothing of what it stored, set or put, and is said
+    /// among what was passed over.
+    #[test]
+    fn a_failing_call_keeps_nothing_of_what_it_stored_set_or_put() {
+        let doing = "world.storage.set('crates', 1);
+            world.rings.set({id: 'tide', at: Date.parse('2027-01-01T00:00:00.000Z')});
+            world.things.put({place: 'flat', name: 'Crate'});";
+        let sunk = plugin(
+            "barge",
+            true,
+            &format!("export function began() {{ {doing} throw new Error('it sank'); }}"),
+        );
+        let hoard = plugin(
+            "hoard",
+            true,
+            &format!(
+                "export function began() {{ {doing} world.storage.set('all', 'a'.repeat(17000)); }}"
+            ),
+        );
+        let mut files = Files::default();
+        let world = LivingWorld::read(
+            &mut files,
+            Some(&port().with_plugins(vec![sunk, hoard])),
+            &mira(),
+            None,
+            &both(),
+            &morning(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            world.passed_over(),
+            [
+                "The barge's began failed: it threw Error: it sank",
+                "The hoard's began failed: it would keep more than the world holds: \
+                 world.storage.all exceeds the JSON string byte limit",
+            ]
+        );
+        assert!(
+            !files
+                .documents
+                .keys()
+                .any(|path| path.starts_with("plugins/"))
+        );
+        assert_eq!(
+            files.documents["places/flat.json"]["things"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(!files.logs.contains_key(JOURNAL));
+        assert!(!world.happened_by_itself());
+    }
+
+    /// A plugin reaches the world's things only when its manifest says it
+    /// puts things there, and then sees and takes only its own: what it
+    /// puts is refused at a place the world does not hold, by a name that
+    /// breaks the rule, or at a place that holds the most it can.
+    #[test]
+    fn a_plugin_puts_things_its_manifest_says_it_does_and_sees_and_takes_its_own_alone() {
+        let stock = plugin(
+            "stock",
+            true,
+            "export function began() {
+                const tried = [];
+                const attempt = (call) => {
+                    try {
+                        tried.push(String(call()));
+                    } catch (refusal) {
+                        tried.push(refusal.message);
+                    }
+                };
+
+                attempt(() => world.things.put({place: 'quay', name: 'Crate'}));
+                attempt(() => world.things.put({place: 'flat', name: ' '}));
+                attempt(() => world.things.put({place: 'flat', name: 'Crate'}));
+                attempt(() => world.things.take({place: 'flat', name: 'Teapot'}));
+                attempt(() => world.things.take({place: 'flat', name: 'crate'}));
+
+                for (let crate = 1; crate <= 62; crate += 1) {
+                    world.things.put({place: 'flat', name: `Crate ${crate}`});
+                }
+
+                attempt(() => world.things.put({place: 'flat', name: 'One too many'}));
+                attempt(() => JSON.stringify(world.things.list().slice(0, 2)));
+                world.storage.set('tried', tried);
+            }",
+        );
+        let unsaid = plugin(
+            "gulls",
+            false,
+            "export function began() { world.things.list(); }",
+        );
+        let mut files = Files::default();
+        let world = LivingWorld::read(
+            &mut files,
+            Some(&port().with_plugins(vec![stock, unsaid])),
+            &mira(),
+            None,
+            &both(),
+            &morning(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            files.documents["plugins/stock.json"]["storage"]["tried"],
+            json!([
+                "world.things.put puts nothing: there is no place \"quay\" in The Port",
+                "world.things.put puts nothing: a name is one line of 1 to 128 characters",
+                "undefined",
+                "false",
+                "true",
+                "world.things.put puts nothing: The Flat has room for no more things: it holds 64",
+                "[{\"place\":\"flat\",\"name\":\"Crate 1\",\"kind\":\"other\"},\
+                 {\"place\":\"flat\",\"name\":\"Crate 2\",\"kind\":\"other\"}]",
+            ])
+        );
+        assert_eq!(
+            deeds(&files, 0)[..2],
+            [
+                (
+                    "2026-11-26T09:00:00.000Z".to_owned(),
+                    json!({"plugin": "stock"}),
+                    "left".to_owned(),
+                    Some("Crate".to_owned())
+                ),
+                (
+                    "2026-11-26T09:00:00.000Z".to_owned(),
+                    json!({"plugin": "stock"}),
+                    "removed".to_owned(),
+                    Some("Crate".to_owned())
+                ),
+            ]
+        );
+        assert_eq!(
+            world.passed_over(),
+            [
+                "The gulls's began failed: it threw TypeError: world.things.list reaches no things \
+                 here: a plugin must say it puts things in her world, with things: true in its \
+                 manifest"
+            ]
+        );
+    }
+
+    /// A ring is set for the instant of the call that sets it when it says
+    /// an earlier one, is for one living there when it is for anyone, and
+    /// replaces the ring of its id; a plugin holds 64, and a 65th is
+    /// refused.
+    #[test]
+    fn a_ring_is_never_set_before_its_calls_instant_and_a_sixty_fifth_is_refused() {
+        let clock = plugin(
+            "clock",
+            false,
+            "export function began() {
+                const later = Date.parse('2027-01-01T00:00:00.000Z');
+                const refused = (ring) => {
+                    try {
+                        world.rings.set(ring);
+                        return 'set';
+                    } catch (refusal) {
+                        return refusal.message;
+                    }
+                };
+
+                world.rings.set({id: 'early', at: 0, her: 'juno'});
+                world.storage.set('early', world.rings.list()[0]);
+                world.storage.set('nobody', refused({id: 'call', at: later, her: 'nobody'}));
+
+                for (let ring = 1; ring < 64; ring += 1) {
+                    world.rings.set({id: `ring ${ring}`, at: later + ring});
+                }
+
+                world.storage.set('sixty-fifth', refused({id: 'one too many', at: later}));
+                world.storage.set('again', refused({id: 'ring 1', at: later + 100}));
+            }",
+        );
+        let mut files = Files::default();
+
+        LivingWorld::read(
+            &mut files,
+            Some(&port().with_plugins(vec![clock])),
+            &mira(),
+            None,
+            &both(),
+            &morning(),
+        )
+        .unwrap();
+
+        let kept = &files.documents["plugins/clock.json"];
+        let refusal = "world.rings.set takes {id, at, her}: an id that is not blank, at in whole \
+                       milliseconds since the epoch and, if it has one, her, the id of a \
+                       character living there";
+
+        assert_eq!(
+            kept["storage"],
+            json!({
+                "early": {"id": "early", "at": morning().unix_millis(), "her": "juno"},
+                "nobody": refusal,
+                "sixty-fifth": "world.rings.set sets no more rings: a plugin holds 64 at most",
+                "again": "set",
+            })
+        );
+
+        let rings = kept["rings"].as_array().unwrap();
+
+        assert_eq!(
+            rings.len(),
+            63,
+            "the ring due at the read rang there and was let go"
+        );
+        assert_eq!(
+            rings.last().unwrap(),
+            &json!({"id": "ring 1", "at": "2027-01-01T00:00:00.100Z"})
         );
     }
 }

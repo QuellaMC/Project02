@@ -55,8 +55,9 @@ pub use needs::{
 };
 pub use packages::{
     AddCharacterOutcome, AddCharacterRefusal, CharacterFeature, CharacterInstalled,
-    CharacterPreviewOutcome, CharacterPreviewRefusal, PlacePreview, Portrait, PortraitOutcome,
-    PortraitRefusal, RemoveCharacterOutcome, RemoveCharacterRefusal, WorldPreview, WorldStanding,
+    CharacterPreviewOutcome, CharacterPreviewRefusal, PlacePreview, PluginPreview, Portrait,
+    PortraitOutcome, PortraitRefusal, RemoveCharacterOutcome, RemoveCharacterRefusal, WorldPreview,
+    WorldStanding,
 };
 pub use pairing::{
     PairingAnswer, PairingDecision, PairingOutcome, PairingRefusal, PairingRequest,
@@ -72,7 +73,9 @@ pub use protocol::{PROTOCOL_VERSION, ProtocolVersion};
 pub use refusal::{ErrorBody, Refusal};
 pub use text::{BotUsername, ParseBotUsernameError, ParseShortError, ParseTextError, Short, Text};
 pub use world::{
-    LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, RemoveThingOutcome, RemoveThingRefusal,
-    WorldCharacter, WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind,
-    WorldNamed, WorldOutcome, WorldPlace, WorldRefusal, WorldThing, WorldView, WorldWords,
+    LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, PluginAddOutcome, PluginAddRefusal,
+    PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeBody,
+    PluginWakeOutcome, PluginWakeRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter,
+    WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
+    WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
 };

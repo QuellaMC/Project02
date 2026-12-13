@@ -10,7 +10,7 @@ use rust_embed::RustEmbed;
 
 use crate::descriptor::{CharacterDefinition, ParseDescriptorError};
 use crate::package::{DescriptionError, PACKAGE_DESCRIPTOR, PackageFiles, Picture, judge, picture};
-use crate::world::{ParseWorldError, WORLD_DESCRIPTOR, judge_world};
+use crate::world::{ParseWorldError, PluginsError, WORLD_DESCRIPTOR, judge_world};
 
 /// The character packages compiled into the daemon: the whole of
 /// `packages/`, each in the folder it was authored in.
@@ -92,6 +92,8 @@ pub enum PackageProblem {
     Description(#[from] DescriptionError),
     #[error(transparent)]
     World(#[from] ParseWorldError),
+    #[error(transparent)]
+    Plugins(#[from] PluginsError),
     #[error("{kind} package folder must match its {member} \"{claimed}\"", member = .kind.id_member())]
     IdMismatch {
         kind: PackageKind,
@@ -407,7 +409,7 @@ impl Packaged for WorldDefinition {
     type Compiled = BundledWorlds;
 
     fn judged(files: &impl PackageFiles) -> Result<Self, PackageProblem> {
-        judge_world(files, WORLD_DESCRIPTOR).map(|(world, _)| world)
+        judge_world(files, WORLD_DESCRIPTOR)
     }
 
     fn id(&self) -> &Identifier {
@@ -506,8 +508,8 @@ fn home_packages<P: Packaged>(home: &Path) -> Vec<Result<Candidate<P>, PackageDi
 
 /// The package `files` hold, from the folder `folder`, which must be named
 /// by its id; or why it is not published, at the file at fault, which
-/// `located` places: one of her description's files, or else its
-/// descriptor.
+/// `located` places: one of her description's files, or of a world's
+/// plugins, or else its descriptor.
 fn candidate<P: Packaged>(
     files: &impl PackageFiles,
     folder: &str,
@@ -528,6 +530,7 @@ fn candidate<P: Packaged>(
     };
     let location = located(match &problem {
         PackageProblem::Description(error) => error.file(),
+        PackageProblem::Plugins(error) => error.file(),
         _ => P::DESCRIPTOR,
     });
 
@@ -672,6 +675,7 @@ fn publish<P: Packaged>(
 #[cfg(test)]
 mod tests {
     use p02_shared::{DanglingLinks, canonical_path};
+    use p02_world::MAX_PLUGIN_BYTES;
     use serde_json::json;
     use tempfile::TempDir;
 
@@ -1145,6 +1149,140 @@ mod tests {
                 [(PackageLocation::Home(home.path("characters")), None)]
             );
             assert!(said(&discovery)[0].contains("source is unavailable"));
+        }
+    }
+
+    /// A world's descriptor of id `id`, with one place.
+    fn world_descriptor(id: &str) -> Vec<u8> {
+        json!({
+            "format": "project02.world.v1",
+            "id": id,
+            "name": "A World",
+            "places": [{"id": "quay", "name": "The Quay"}],
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    /// The file of a plugin of id `id` that tells her nothing.
+    fn plugin_file(id: &str) -> Vec<u8> {
+        let manifest = json!({
+            "format": "project02.world-plugin.v1",
+            "id": id,
+            "name": id,
+            "summary": "A plugin.",
+            "version": "1.0.0",
+            "icon": "cloud",
+            "tint": "blue",
+        });
+
+        format!("export const manifest = {manifest};\nexport function tells() {{}}\n").into_bytes()
+    }
+
+    #[test]
+    fn a_worlds_plugins_are_the_files_beside_its_descriptor_in_name_order_and_a_fault_names_its_file()
+     {
+        let home = Home::new();
+        let world = |folder: &str, plugins: &[(String, Vec<u8>)]| {
+            home.write(
+                &format!("worlds/{folder}/{WORLD_DESCRIPTOR}"),
+                &world_descriptor(folder),
+            );
+
+            for (name, bytes) in plugins {
+                home.write(&format!("worlds/{folder}/plugins/{name}"), bytes);
+            }
+        };
+        let one = |name: &str, bytes: &[u8]| vec![(name.to_owned(), bytes.to_vec())];
+
+        world(
+            "lagoon",
+            &[
+                ("weather.js".to_owned(), plugin_file("weather")),
+                ("Barge.js".to_owned(), plugin_file("barge")),
+                ("fishing.JS".to_owned(), plugin_file("fishing")),
+                (".DS_Store".to_owned(), b"\0\x01".to_vec()),
+            ],
+        );
+        world("plain", &[]);
+        world(
+            "crowded",
+            &(0..9)
+                .map(|index| (format!("{index}.js"), plugin_file(&format!("p{index}"))))
+                .collect::<Vec<_>>(),
+        );
+        world("notes", &one("notes.txt", b"Notes."));
+        world("nested", &one("old/barge.js", &plugin_file("barge")));
+        world("heavy", &one("barge.js", &vec![b' '; MAX_PLUGIN_BYTES + 1]));
+        world("binary", &one("barge.js", b"\xff\xfe"));
+        world("broken", &one("barge.js", b"export function tells( {"));
+        world(
+            "twice",
+            &[
+                ("a.js".to_owned(), plugin_file("barge")),
+                ("b.js".to_owned(), plugin_file("barge")),
+            ],
+        );
+        world("flat", &[]);
+        home.write("worlds/flat/plugins", b"Not a folder.");
+
+        let worlds = discover_worlds(&home.root);
+        let lagoon = worlds.find(&Identifier::new("lagoon").unwrap()).unwrap();
+
+        assert_eq!(
+            worlds
+                .worlds
+                .iter()
+                .map(|world| world.id().as_str())
+                .collect::<Vec<_>>(),
+            ["lagoon", "plain", "sevenlock", "the-port"]
+        );
+        assert_eq!(
+            lagoon
+                .plugins()
+                .iter()
+                .map(|plugin| plugin.id().as_str())
+                .collect::<Vec<_>>(),
+            ["barge", "fishing", "weather"]
+        );
+        assert_eq!(
+            worlds
+                .diagnostics
+                .iter()
+                .map(|diagnostic| (diagnostic.location.clone(), diagnostic.folder.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                ("binary", "plugins/barge.js"),
+                ("broken", "plugins/barge.js"),
+                ("crowded", "plugins/8.js"),
+                ("flat", "plugins"),
+                ("heavy", "plugins/barge.js"),
+                ("nested", "plugins/old"),
+                ("notes", "plugins/notes.txt"),
+                ("twice", "plugins/b.js"),
+            ]
+            .map(|(folder, file)| {
+                (
+                    PackageLocation::Home(home.path(&format!("worlds/{folder}/{file}"))),
+                    Some(folder),
+                )
+            })
+        );
+
+        for (diagnostic, said) in worlds.diagnostics.iter().zip([
+            "world package plugins/barge.js must be UTF-8 text",
+            "world package plugins/barge.js is not a plugin: the plugin does not run: it threw \
+             SyntaxError",
+            "world package plugins/8.js is a ninth plugin, and a world holds 8 at most",
+            "world package plugins must be a folder",
+            "world package plugins/barge.js exceeds the size limit of 256 KiB",
+            "world package plugins/old must be a file named with 1 to 64 ASCII letters",
+            "world package plugins/notes.txt must be a file named",
+            "world package plugins/b.js is a second plugin \"barge\"",
+        ]) {
+            let problem = diagnostic.problem.to_string();
+
+            assert!(problem.starts_with(said), "{problem} is not {said}");
         }
     }
 }

@@ -3,7 +3,10 @@
 //! phone, and again after every turn of hers and whenever the person
 //! changes her phone, since those alone set, clear or quiet one; and the
 //! rings a moment told that did not leave her phone, which wait for a turn
-//! of hers that completes.
+//! of hers that completes. Beside them, when a plugin of her world next
+//! wakes her, which she waits for by the wall clock as for a ring, and when
+//! her last moment for such a wake began: her world wakes her once for all
+//! that came due by then.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,6 +38,20 @@ pub(crate) struct Rings {
     held: Vec<SetRing>,
 }
 
+/// Her world's wakes, as her actor keeps them while it runs.
+#[derive(Debug, Default)]
+pub(crate) struct WorldWake {
+    /// When a plugin of her world next wakes her, as she last read it: none
+    /// while she lives in no world, or no plugin of hers is to wake her.
+    next: Option<Timestamp>,
+    /// When her last moment for a wake began, which was for all that came
+    /// due by then: a wake at or before it is none of hers to hold again,
+    /// and its ring rings at the next read of her world, by anyone. A run
+    /// of her actor begins with none, so a wake that came due while she did
+    /// not run still gives her its one moment.
+    woke: Option<Timestamp>,
+}
+
 /// What her phone said, read under one lease of its store.
 struct Looked {
     /// The rings set on it; none when they could not be read.
@@ -47,12 +64,9 @@ struct Looked {
 
 impl Rings {
     /// How long until her next ring is due by the wall clock, which reads
-    /// `now`: half a minute at most, after which it is read again.
+    /// `now`, as [`until`] waits for it.
     pub(crate) fn wait(&self, now: &Timestamp) -> Option<Duration> {
-        let next = self.ringing().next()?.ring.at();
-        let left = u64::try_from(next.unix_millis() - now.unix_millis()).unwrap_or(0);
-
-        Some(Duration::from_millis(left).min(LOOK_AGAIN))
+        Some(until(self.ringing().next()?.ring.at(), now))
     }
 
     /// Every ring due by `now`, soonest first, but those held.
@@ -129,6 +143,64 @@ impl Rings {
     fn ringing(&self) -> impl Iterator<Item = &SetRing> {
         self.set.iter().filter(|ring| !self.held.contains(ring))
     }
+}
+
+impl WorldWake {
+    /// How long until the next wake she holds is due by the wall clock,
+    /// which reads `now`, as [`until`] waits for it.
+    pub(crate) fn wait(&self, now: &Timestamp) -> Option<Duration> {
+        self.next.as_ref().map(|next| until(next, now))
+    }
+
+    /// Whether the next wake she holds is due by `now`.
+    pub(crate) fn due(&self, now: &Timestamp) -> bool {
+        self.next.as_ref().is_some_and(|next| next <= now)
+    }
+
+    /// Holds `next`, what her world says as she is built or after a turn of
+    /// hers, as [`Self::hers`] keeps it.
+    pub(crate) fn read(&mut self, next: Option<Timestamp>) {
+        self.next = self.hers(next);
+    }
+
+    /// Holds `next`, what her world says once it changed, read at `now`, as
+    /// [`Self::hers`] keeps it; but one she holds that is due stays until
+    /// she takes her moment, since a look of the person's, or a turn of a
+    /// character she lives with, may have rung it already.
+    pub(crate) fn changed(&mut self, next: Option<Timestamp>, now: &Timestamp) {
+        if !self.due(now) {
+            self.next = self.hers(next);
+        }
+    }
+
+    /// Her moment for the wake she holds begins at `now`: her world has
+    /// woken her for all that came due by then.
+    pub(crate) fn begins(&mut self, now: Timestamp) {
+        self.woke = Some(now);
+    }
+
+    /// Lets go of one she holds that is due by `now`, whose moment never
+    /// began, so that it begins no other at once: its ring stays set in her
+    /// world, for her next turn to find.
+    pub(crate) fn missed(&mut self, now: &Timestamp) {
+        if self.due(now) {
+            self.next = None;
+        }
+    }
+
+    /// `next`, unless it is at or before the moment her world last woke
+    /// her: a wake that has had its moment is none of hers to hold again.
+    fn hers(&self, next: Option<Timestamp>) -> Option<Timestamp> {
+        next.filter(|next| self.woke.as_ref().is_none_or(|woke| next > woke))
+    }
+}
+
+/// How long until `at` by the wall clock, which reads `now`: half a minute
+/// at most, after which it is read again, and nothing once `at` is past.
+fn until(at: &Timestamp, now: &Timestamp) -> Duration {
+    let left = u64::try_from(at.unix_millis() - now.unix_millis()).unwrap_or(0);
+
+    Duration::from_millis(left).min(LOOK_AGAIN)
 }
 
 /// What `rings` tell her, as a moment of hers carries it.
@@ -243,5 +315,64 @@ mod tests {
             Some(Duration::from_millis(4_500))
         );
         assert_eq!(waited("2026-11-12T07:00:01.000Z"), Some(Duration::ZERO));
+    }
+
+    /// No client can see the wake her actor holds: while it is not due, it
+    /// is what her world says each time it changed; once it is due, it
+    /// stays when her world changed, which a look of the person's may have
+    /// rung, until a turn of hers reads her world again.
+    #[test]
+    fn a_wake_she_holds_that_is_due_stays_when_her_world_changes_until_her_turn() {
+        let at = |moment: &str| Timestamp::new(moment).unwrap();
+        let mut wake = WorldWake::default();
+
+        wake.read(Some(at("2026-12-01T09:00:00.000Z")));
+        wake.changed(
+            Some(at("2026-12-01T10:00:00.000Z")),
+            &at("2026-12-01T08:59:59.000Z"),
+        );
+
+        assert_eq!(
+            wake.wait(&at("2026-12-01T09:59:59.000Z")),
+            Some(Duration::from_secs(1))
+        );
+
+        wake.changed(None, &at("2026-12-01T10:00:00.000Z"));
+
+        assert!(wake.due(&at("2026-12-01T10:00:00.000Z")));
+
+        wake.read(Some(at("2026-12-01T11:00:00.000Z")));
+
+        assert!(!wake.due(&at("2026-12-01T10:00:00.000Z")));
+    }
+
+    /// No client can bring about a read of her world that leaves a wake
+    /// due behind her moment for it: once that moment began, her world has
+    /// woken her for all that came due by then, so the same wake read again
+    /// after a turn of hers, or an earlier one once her world changed, is
+    /// not held, and a later one is, either way.
+    #[test]
+    fn once_her_moment_for_a_wake_began_only_a_later_wake_wakes_her_again() {
+        let at = |moment: &str| Timestamp::new(moment).unwrap();
+        let now = at("2026-12-01T10:00:01.000Z");
+        let mut wake = WorldWake::default();
+
+        wake.read(Some(at("2026-12-01T10:00:00.000Z")));
+        wake.begins(now.clone());
+        wake.read(Some(at("2026-12-01T10:00:00.000Z")));
+
+        assert_eq!(wake.wait(&now), None);
+
+        wake.changed(Some(at("2026-12-01T09:00:00.000Z")), &now);
+
+        assert_eq!(wake.wait(&now), None);
+
+        wake.changed(Some(at("2026-12-01T10:00:02.000Z")), &now);
+
+        assert_eq!(wake.wait(&now), Some(Duration::from_secs(1)));
+
+        wake.read(Some(at("2026-12-01T10:00:03.000Z")));
+
+        assert_eq!(wake.wait(&now), Some(Duration::from_secs(2)));
     }
 }

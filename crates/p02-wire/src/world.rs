@@ -1,11 +1,13 @@
 //! Her world as the person sees it: its places, the things in each, who is
-//! where, doing what or asleep, and what happened there, read whether she
-//! runs or not; and what came of the person's hand in it, a thing left in a
-//! place with a note and a thing removed. Each is the person's own act,
-//! which asks nobody, and nothing tells her of it: she finds what was left
-//! when she is next told what is around her there. Its names and notes, and
-//! what she says she is doing, are in her language, and each carries the
-//! person's form beside it when they read another, as a message does.
+//! where, doing what or asleep, what happened there, and its plugins, read
+//! whether she runs or not; and what came of the person's hand in it, a
+//! thing left in a place with a note, a thing removed, their say on whether
+//! a plugin of it may wake her, and a plugin added from a file, looked at
+//! first, or removed. Each is the person's own act, which asks nobody, and
+//! nothing tells her of it: she finds what was left when she is next told
+//! what is around her there. Its names and notes, and what she says she is
+//! doing, are in her language, and each carries the person's form beside
+//! it when they read another, as a message does.
 
 use p02_core::{SpeakerName, Timestamp};
 use p02_shared::Identifier;
@@ -44,8 +46,9 @@ pub enum WorldRefusal {
 /// Everything a person sees of a world: its id and name; its places in
 /// their order, each with its things in the order they came; who is where
 /// and since when, each character the home has by her display name; the
-/// newest 200 lines of its journal, newest first; and the kinds a thing
-/// can be left as.
+/// newest 200 lines of its journal, newest first; the kinds a thing can be
+/// left as; and its plugins, its package's, then those the person added,
+/// in the order they added them.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct WorldView {
@@ -55,6 +58,7 @@ pub struct WorldView {
     pub characters: Vec<WorldCharacter>,
     pub journal: Vec<WorldEntry>,
     pub kinds: Vec<WorldKind>,
+    pub plugins: Vec<WorldPlugin>,
 }
 
 /// A name or a note of her world: `text`, as her world has it, which she
@@ -120,15 +124,17 @@ pub struct WorldEnough {
     pub of: u32,
 }
 
-/// A hand that changes a world: the world itself, the person, or a
-/// character, by her id. A thing is from one, and a line of the journal
-/// says whose deed it was.
+/// A hand that changes a world: the world itself, the person, a
+/// character, by her id, or one of the world's plugins, by its id and its
+/// name. A thing is from one, and a line of the journal says whose deed it
+/// was.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WorldHand {
     World,
     Person,
     Character { id: Identifier },
+    Plugin { id: Identifier, name: String },
 }
 
 /// A character living in a world: her id and display name, the place she
@@ -213,6 +219,31 @@ pub struct WorldKind {
     pub icon: String,
     pub tint: String,
     pub runs_out: bool,
+}
+
+/// A plugin of a world, the world read for her: its id, name, summary and
+/// version; its icon and tint, names of the page's own set, which falls
+/// back for one it does not know; what it may do, a line each; whether it
+/// says it wakes her, and whether the person lets it; and whether the
+/// person added it from a file.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldPlugin {
+    pub id: Identifier,
+    pub name: String,
+    pub summary: String,
+    pub version: String,
+    pub icon: String,
+    pub tint: String,
+    pub it_may: Vec<String>,
+    /// Whether it says it wakes her: only such a plugin's rings give her a
+    /// moment of her own.
+    pub wakes: bool,
+    /// Whether the person lets it wake her: yes unless they said it may
+    /// not.
+    pub may_wake: bool,
+    /// Whether the person added it: only such a plugin can be removed.
+    pub added: bool,
 }
 
 /// A thing the person leaves her in a place of her world: its name, one
@@ -315,4 +346,147 @@ pub enum RemoveThingRefusal {
     NoWorld,
     /// No place of the world holds a thing of that id.
     UnknownThing,
+}
+
+/// The person's say on whether a plugin of her world may wake her.
+#[derive(Debug, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(deny_unknown_fields)]
+pub struct PluginWakeBody {
+    pub allowed: bool,
+}
+
+/// What came of the person's say on whether a plugin of her world may wake
+/// her: it is kept; or why it is not.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum PluginWakeOutcome {
+    Ok,
+    Refused {
+        reason: PluginWakeRefusal,
+        message: String,
+    },
+    /// Her world could not be read or written: it is as it was.
+    Failed {
+        message: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginWakeRefusal {
+    UnknownCharacter,
+    /// She lives in no world here, her settings do not run it, or she is
+    /// switched off.
+    NoWorld,
+    /// Her world has no plugin of that id.
+    UnknownPlugin,
+    /// The plugin does not say it wakes her: its rings give her no moment.
+    CannotWake,
+}
+
+/// What a plugin's file would add to her world, judged as adding it judges
+/// it, with nothing written: what the plugin is and what it may do, a line
+/// each; or why the file adds none.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum PluginPreviewOutcome {
+    Ok {
+        id: Identifier,
+        name: String,
+        summary: String,
+        version: String,
+        icon: String,
+        tint: String,
+        it_may: Vec<String>,
+    },
+    Refused {
+        reason: PluginAddRefusal,
+        message: String,
+    },
+    /// Her world could not be read.
+    Failed { message: String },
+}
+
+/// What came of adding a plugin from a file to her world, for everyone
+/// living there: its id, as her world now lists it; or why it was not
+/// added.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum PluginAddOutcome {
+    Ok {
+        id: Identifier,
+    },
+    /// Nothing was written.
+    Refused {
+        reason: PluginAddRefusal,
+        message: String,
+    },
+    /// Her world could not be read or written: it is as it was.
+    Failed {
+        message: String,
+    },
+}
+
+/// Why a plugin's file is not added to her world, which a preview of it
+/// says too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginAddRefusal {
+    UnknownCharacter,
+    /// She lives in no world here, her settings do not run it, or she is
+    /// switched off.
+    NoWorld,
+    /// The file is not text, or makes no plugin.
+    NotAPlugin,
+    /// Her world comes with a plugin of that id.
+    ComesWithWorld,
+    /// Her world holds the most plugins the person adds.
+    NoRoom,
+}
+
+/// What came of removing a plugin the person added from her world: it is
+/// gone, with what it kept and what they said of it, and the things it
+/// left are the world's own; or why it was not removed.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum PluginRemoveOutcome {
+    Ok,
+    /// Nothing was removed.
+    Refused {
+        reason: PluginRemoveRefusal,
+        message: String,
+    },
+    /// Her world could not be read or written.
+    Failed {
+        message: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginRemoveRefusal {
+    UnknownCharacter,
+    /// She lives in no world here, her settings do not run it, or she is
+    /// switched off.
+    NoWorld,
+    /// The person added no plugin of that id to her world.
+    UnknownPlugin,
+    /// The plugin comes with her world: it cannot be removed.
+    ComesWithWorld,
 }

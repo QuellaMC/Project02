@@ -326,6 +326,21 @@ export function systemLines(
     .flatMap(message => String(message.content).split('\n'));
 }
 
+/** What a request gave her as something she read, in the message her turn opens with: each heading and the lines under it, none when it gave her nothing. */
+export function whatSheRead(
+  request: ModelRequest | undefined,
+): readonly string[] {
+  const lines = String(
+    messagesOf(request).findLast(message => message.role === 'user')?.content,
+  ).split('\n');
+  const opened = lines.indexOf('<something_you_read>');
+
+  // Past the fence's tag and the line that says what is inside it.
+  return opened < 0
+    ? []
+    : lines.slice(opened + 2, lines.indexOf('</something_you_read>'));
+}
+
 /** The note just before the one on where she is in her world, which is the note of herself when her world has anything to say of her. */
 export function herself(request: ModelRequest | undefined): string | undefined {
   const lines = systemLines(request);

@@ -23,8 +23,8 @@ use p02_core::SpeakerName;
 use p02_shared::DaemonToken;
 use p02_wire::{
     AnswerBody, AppSignInBody, AppWakeBody, ConfigChange, ConfigTarget, ConnectorBotsBody,
-    ErrorBody, GatewayMessage, LeaveThingBody, OpenConversationBody, PairingRequestBody, ReadBody,
-    Refusal, SetNeedSpeedBody, SwitchNeedsBody,
+    ErrorBody, GatewayMessage, LeaveThingBody, OpenConversationBody, PairingRequestBody,
+    PluginWakeBody, ReadBody, Refusal, SetNeedSpeedBody, SwitchNeedsBody,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -39,9 +39,9 @@ use crate::page;
 /// A message is a few KiB; a body past this is not a message.
 const BODY_LIMIT: usize = 64 * 1024;
 
-/// An app's one file, which the person adds from their disk, is a body of
-/// its own: what a text file of her phone's store holds.
-const APP_FILE_LIMIT: usize = TEXT_FILE_KIB * 1024;
+/// An app's one file, or a world plugin's, which the person adds from
+/// their disk, is a body of its own: what a text file of the home holds.
+const SCRIPT_FILE_LIMIT: usize = TEXT_FILE_KIB * 1024;
 
 /// A character file, which the person adds from their disk, is a body of
 /// its own: her folder zipped, with her portrait in it.
@@ -140,11 +140,11 @@ pub(crate) fn router(app: App) -> Router {
         .route("/api/characters/{id}/phone/store", get(phone_store))
         .route(
             "/api/characters/{id}/phone/app-preview",
-            post(preview_app).layer(DefaultBodyLimit::max(APP_FILE_LIMIT)),
+            post(preview_app).layer(DefaultBodyLimit::max(SCRIPT_FILE_LIMIT)),
         )
         .route(
             "/api/characters/{id}/phone/apps",
-            post(add_app).layer(DefaultBodyLimit::max(APP_FILE_LIMIT)),
+            post(add_app).layer(DefaultBodyLimit::max(SCRIPT_FILE_LIMIT)),
         )
         .route(
             "/api/characters/{id}/phone/apps/{app}",
@@ -167,6 +167,22 @@ pub(crate) fn router(app: App) -> Router {
         .route(
             "/api/characters/{id}/world/things/{thing}",
             delete(remove_thing),
+        )
+        .route(
+            "/api/characters/{id}/world/plugin-preview",
+            post(preview_plugin).layer(DefaultBodyLimit::max(SCRIPT_FILE_LIMIT)),
+        )
+        .route(
+            "/api/characters/{id}/world/plugins",
+            post(add_plugin).layer(DefaultBodyLimit::max(SCRIPT_FILE_LIMIT)),
+        )
+        .route(
+            "/api/characters/{id}/world/plugins/{plugin}",
+            delete(remove_plugin),
+        )
+        .route(
+            "/api/characters/{id}/world/plugins/{plugin}/wake",
+            post(let_plugin_wake),
         )
         .route("/api/characters/{id}/needs", get(needs).post(switch_needs))
         .route("/api/characters/{id}/needs/{need}", post(set_need_speed))
@@ -434,6 +450,48 @@ async fn remove_thing(
     Path((id, thing)): Path<(String, String)>,
 ) -> Response {
     answer(&app.0.daemon.remove_thing(&id, &thing).await)
+}
+
+async fn let_plugin_wake(
+    State(app): State<App>,
+    Path((id, plugin)): Path<(String, String)>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match read::<PluginWakeBody>("The say on waking her", body) {
+        Ok(PluginWakeBody { allowed }) => {
+            answer(&app.0.daemon.let_plugin_wake(&id, &plugin, allowed).await)
+        }
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+async fn preview_plugin(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match within_cap(body) {
+        Ok(file) => answer(&app.0.daemon.preview_plugin(&id, file.to_vec()).await),
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+async fn add_plugin(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match within_cap(body) {
+        Ok(file) => answer(&app.0.daemon.add_plugin(&id, file.to_vec()).await),
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+async fn remove_plugin(
+    State(app): State<App>,
+    Path((id, plugin)): Path<(String, String)>,
+) -> Response {
+    answer(&app.0.daemon.remove_plugin(&id, &plugin).await)
 }
 
 async fn needs(State(app): State<App>, Path(id): Path<String>) -> Response {

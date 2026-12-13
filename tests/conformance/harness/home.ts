@@ -184,6 +184,29 @@ export function worldJson(world: object): string {
   return JSON.stringify({format: 'project02.world.v1', ...world});
 }
 
+/**
+ * A world plugin's one file, as a world's `plugins` folder holds it: its
+ * manifest, of id `id` and named `name`, a cloud on blue unless `manifest`
+ * says otherwise, and `script`, its functions, beside it.
+ */
+export function pluginJs(
+  id: string,
+  name: string,
+  script: string,
+  manifest: object = {},
+): string {
+  return `export const manifest = ${JSON.stringify({
+    format: 'project02.world-plugin.v1',
+    id,
+    name,
+    summary: `${name}, in her world.`,
+    version: '1.0.0',
+    icon: 'cloud',
+    tint: 'blue',
+    ...manifest,
+  })};\n\n${script}\n`;
+}
+
 /** A need as her world keeps it at its ordinary pace, at `strength`. */
 export function level(strength: number): {
   readonly strength: number;

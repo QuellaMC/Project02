@@ -12,6 +12,7 @@ import {
   FileButton,
   Group,
   Label,
+  MayGroup,
   PageHeader,
   Pictures,
   SolidTile,
@@ -170,42 +171,63 @@ function ComesWith({
 }
 
 /**
- * Where she would live: her world, with how it stands, and its places as
- * tiles with how many there are; for a world that is not here, what her
- * file names, and why she would live in none under it.
+ * Where she would live: her world, with how it stands, its places as tiles
+ * with how many there are, and its plugins likewise, with what they may
+ * do; for a world that is not here, what her file names, and why she would
+ * live in none under it.
  */
 function LivesIn({world}: {readonly world: WorldPreview}) {
-  const {name, standing, places, note} = worldOffered(world);
+  const {name, standing, places, plugins, note} = worldOffered(world);
 
   return (
-    <Group title="She Lives In" footer={note}>
-      <Cell>
-        <SolidTile icon="globe" tint="teal" size={30} />
-        <Label name={name} />
-        {standing === undefined ? null : (
-          <span className="ui-badge ui-badge-good">{standing}</span>
-        )}
-      </Cell>
-      {places === undefined ? null : (
+    <>
+      <Group title="She Lives In" footer={note}>
         <Cell>
-          <span
-            className="label preview-places"
-            role="img"
-            aria-label={places.tiles.map(place => place.name).join(', ')}
-          >
-            {places.tiles.map((place, at) => (
-              <SolidTile
-                key={at}
-                icon={place.icon}
-                tint={place.tint}
-                size={26}
-              />
-            ))}
-          </span>
-          <span className="value">{places.count}</span>
+          <SolidTile icon="globe" tint="teal" size={30} />
+          <Label name={name} />
+          {standing === undefined ? null : (
+            <span className="ui-badge ui-badge-good">{standing}</span>
+          )}
         </Cell>
+        {places === undefined ? null : (
+          <Tiles tiles={places.tiles} count={places.count} />
+        )}
+        {plugins === undefined ? null : (
+          <Tiles tiles={plugins.tiles} count={plugins.count} />
+        )}
+      </Group>
+      {plugins === undefined ? null : (
+        <MayGroup title="Its Plugins May" lines={plugins.may} />
       )}
-    </Group>
+    </>
+  );
+}
+
+/** A row of tiles, named together for a screen reader, with how many there are. */
+function Tiles({
+  tiles,
+  count,
+}: {
+  readonly tiles: readonly {
+    readonly name: string;
+    readonly icon: string;
+    readonly tint: string;
+  }[];
+  readonly count: string;
+}) {
+  return (
+    <Cell>
+      <span
+        className="label preview-tiles"
+        role="img"
+        aria-label={tiles.map(tile => tile.name).join(', ')}
+      >
+        {tiles.map((tile, at) => (
+          <SolidTile key={at} icon={tile.icon} tint={tile.tint} size={26} />
+        ))}
+      </span>
+      <span className="value">{count}</span>
+    </Cell>
   );
 }
 

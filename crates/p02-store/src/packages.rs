@@ -2,8 +2,9 @@
 //! updates or removes her: her package's files written whole or removed
 //! while the locks a settings write for her takes are held, her descriptor
 //! first to go and last to come, and never through a link; and the world
-//! her file brings, written among the home's, `worlds/<id>/`, before her
-//! descriptor when no package of that world is here, and never replaced.
+//! her file brings, with its plugins, written among the home's,
+//! `worlds/<id>/`, before her descriptor when no package of that world is
+//! here, its own descriptor last, and never replaced or added to.
 
 use std::ffi::OsStr;
 use std::io;
@@ -12,7 +13,7 @@ use std::time::Duration;
 
 use p02_characters::{
     DESCRIPTION_FOLDER, HOME_PACKAGES, HOME_WORLDS, OfferedPackage, OfferedWorld,
-    PACKAGE_DESCRIPTOR, WORLD_DESCRIPTOR, is_bundled_world, is_package_file,
+    PACKAGE_DESCRIPTOR, WORLD_DESCRIPTOR, WORLD_PLUGINS, is_bundled_world, is_package_file,
 };
 use p02_shared::{
     Identifier, PathEntry, create_directories, describe_entry, list_directory, remove_directory,
@@ -100,7 +101,7 @@ impl HeldPackage {
         let written = remove_file(&self.descriptor)
             .map_err(StorageError::write(&self.descriptor))
             .and_then(|()| self.remove_rest())
-            .and_then(|()| self.write_files(package));
+            .and_then(|()| write_whole(&self.folder, package.files(), PACKAGE_DESCRIPTOR));
 
         if written.is_err() && made && self.remove_rest().is_ok() {
             remove_if_left_over(&self.folder);
@@ -109,34 +110,41 @@ impl HeldPackage {
         written
     }
 
-    /// Writes `world`, the world her file brings, whole and owner-only to
-    /// its folder among the home's world packages, made where it is absent,
-    /// when no package of that world is here: none comes with the app, and
-    /// none is in its folder, whether it reads or not, so that one there is
-    /// never replaced. A folder that is there but is no real one, a link
-    /// among them, is refused, and nothing is written through it; its
-    /// folder, made for a write that fails, is taken back.
+    /// Writes `world`, the world her file brings, its plugins and then its
+    /// descriptor, each whole and owner-only, to its folder among the home's
+    /// world packages, made where it is absent, when no package of that
+    /// world is here: none comes with the app, and none is in its folder,
+    /// whether it reads or not, so that one there is never replaced nor
+    /// added to. A folder that is there but is no real one, a link among
+    /// them, is refused, and nothing is written through it; its folder,
+    /// made for a write that fails, is taken back.
     fn bring(&self, world: &OfferedWorld) -> Result<(), StorageError> {
         let id = world.definition.id();
         let folder = self.worlds.join(id.as_str());
-        let descriptor = folder.join(WORLD_DESCRIPTOR);
+        let plugins = folder.join(WORLD_PLUGINS);
 
-        if is_bundled_world(id) || !matches!(describe_entry(&descriptor), PathEntry::Absent) {
+        if is_bundled_world(id)
+            || !matches!(
+                describe_entry(&folder.join(WORLD_DESCRIPTOR)),
+                PathEntry::Absent
+            )
+        {
             return Ok(());
         }
 
         check_real(&self.worlds, EntryKind::Directory)?;
         check_real(&folder, EntryKind::Directory)?;
+        check_real(&plugins, EntryKind::Directory)?;
 
         let made = matches!(describe_entry(&folder), PathEntry::Absent);
-        let written = create_directories(&folder)
-            .map_err(StorageError::write(&folder))
-            .and_then(|()| {
-                write_file_atomically(&descriptor, world.bytes())
-                    .map_err(StorageError::write(&descriptor))
-            });
+        let written = write_whole(&folder, world.files(), WORLD_DESCRIPTOR);
 
         if written.is_err() && made {
+            for (name, _) in world.files() {
+                let _ = remove_file(&path_in(&folder, name));
+            }
+
+            remove_if_left_over(&plugins);
             remove_if_left_over(&folder);
         }
 
@@ -184,28 +192,6 @@ impl HeldPackage {
         Ok(())
     }
 
-    /// Writes each file of `package` in her folder, whole and owner-only,
-    /// her descriptor last.
-    fn write_files(&self, package: &OfferedPackage) -> Result<(), StorageError> {
-        let (descriptor, rest): (Vec<_>, Vec<_>) = package
-            .files()
-            .partition(|(name, _)| *name == PACKAGE_DESCRIPTOR);
-
-        for (name, bytes) in rest.into_iter().chain(descriptor) {
-            let path = name
-                .split('/')
-                .fold(self.folder.clone(), |path, part| path.join(part));
-
-            if let Some(folder) = path.parent() {
-                create_directories(folder).map_err(StorageError::write(folder))?;
-            }
-
-            write_file_atomically(&path, bytes).map_err(StorageError::write(&path))?;
-        }
-
-        Ok(())
-    }
-
     /// Refuses each entry from the home's folder of packages down to her
     /// descriptor and her description's folder that is there but is not the
     /// real directory or file it must be: a link would carry a write, or a
@@ -216,6 +202,36 @@ impl HeldPackage {
         check_real(&self.description, EntryKind::Directory)?;
         check_real(&self.descriptor, EntryKind::File)
     }
+}
+
+/// Writes each of a package's `files`, each named by its path in `folder`,
+/// whole and owner-only, the folders it is in made where they are absent,
+/// and `descriptor` last.
+fn write_whole<'f>(
+    folder: &Path,
+    files: impl Iterator<Item = (&'f str, &'f [u8])>,
+    descriptor: &str,
+) -> Result<(), StorageError> {
+    let (descriptor, rest): (Vec<_>, Vec<_>) = files.partition(|(name, _)| *name == descriptor);
+
+    for (name, bytes) in rest.into_iter().chain(descriptor) {
+        let path = path_in(folder, name);
+
+        if let Some(parent) = path.parent() {
+            create_directories(parent).map_err(StorageError::write(parent))?;
+        }
+
+        write_file_atomically(&path, bytes).map_err(StorageError::write(&path))?;
+    }
+
+    Ok(())
+}
+
+/// Where `name`, a path in a package's folder with `/` between a folder and
+/// what it holds, is in `folder`.
+fn path_in(folder: &Path, name: &str) -> PathBuf {
+    name.split('/')
+        .fold(folder.to_path_buf(), |path, part| path.join(part))
 }
 
 /// The paths of her package's files that `folder` holds, each named in her

@@ -1,11 +1,12 @@
 //! One actor per character: a task owning everything of hers, her state,
 //! the parts she is assembled from, her thread with the person, her
-//! confirmations and her phone's rings, which answers what it is asked in
-//! the order it was asked, takes the lines in her inbox one at a time while
-//! she is ready, gives her a moment of her own whenever something on her
-//! phone rings or she has been quiet for as long as her heartbeat says, an
-//! hour while she is asleep in her world, and between two steps reads
-//! whether she is to stop.
+//! confirmations, her phone's rings and her world's wakes, which answers
+//! what it is asked in the order it was asked, takes the lines in her inbox
+//! one at a time while she is ready, gives her a moment of her own whenever
+//! something on her phone rings, a plugin of her world wakes her, once for
+//! all that came due by then, or she has been quiet for as long as her
+//! heartbeat says, an hour while she is asleep in her world, and between
+//! two steps reads whether she is to stop.
 
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,7 +15,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_trait::async_trait;
 use p02_characters::discover;
 use p02_config::{
-    CharacterSettings, HostSettings, MaterializeError, ReadSettingsError, Resolution, materialize,
+    CharacterSettings, HostSettings, MaterializeError, ReadSettingsError, Resolution, WorldHere,
+    materialize,
 };
 use p02_contracts::{CharacterStorage, FileStoreBackend, Rang, RoleModelAdapter};
 use p02_core::{AppNames, Calendar, SpeakerName, Timestamp, VisibleText};
@@ -47,9 +49,9 @@ use crate::history;
 use crate::outcome::{duplicate, running_turn, storage_failure, told};
 use crate::phone::HerChats;
 use crate::reconcile::settings_now;
-use crate::rings::{Rings, rang, ringing};
+use crate::rings::{Rings, WorldWake, rang, ringing};
 use crate::translator::Between;
-use crate::world::{Residents, asleep, calendar_of};
+use crate::world::{Residents, asleep, calendar_of, next_wake};
 
 /// What a character whose settings choose no AI service needs, which the
 /// settings page answers.
@@ -81,6 +83,9 @@ enum Command {
     Queued,
     /// The person changed her phone: she reads its rings again.
     PhoneChanged,
+    /// The world of this id changed: when it is hers, she reads again when
+    /// it next wakes her.
+    WorldChanged(Identifier),
     /// Something of hers failed in the background, said in a sentence: she
     /// notes it as maintenance.
     Maintenance(String),
@@ -131,6 +136,7 @@ impl CharacterHandle {
                 parts: None,
                 quiet: None,
                 rings: Rings::default(),
+                world_wake: WorldWake::default(),
             }
             .run(),
         );
@@ -214,6 +220,14 @@ impl CharacterHandle {
     pub(crate) fn phone_changed(&self) {
         // One whose stop began reads her rings at her next start.
         let _ = self.commands.send(Command::PhoneChanged);
+    }
+
+    /// Tells her the world of id `world` changed: when it is hers, she
+    /// reads again when it next wakes her once she is free.
+    pub(crate) fn world_changed(&self, world: &Identifier) {
+        // One whose stop began reads her world's next wake at her next
+        // start.
+        let _ = self.commands.send(Command::WorldChanged(world.clone()));
     }
 
     /// Tells her something of hers failed in the background, which she
@@ -330,6 +344,10 @@ struct Actor {
     /// Her phone's rings, which this run keeps: a restart after a turn the
     /// runtime failed is not a start, so a ring held stays held.
     rings: Rings,
+    /// Her world's wakes, which this run keeps as it keeps her rings: a
+    /// restart after a turn the runtime failed is not a start, so a wake
+    /// that had its moment has no other.
+    world_wake: WorldWake,
 }
 
 /// A stretch in which she has been quiet: since when, and whether her world
@@ -429,26 +447,36 @@ impl Actor {
 
     /// When she next wakes by herself, while she is ready: when her
     /// heartbeat's moment is due, or when the wall clock is read again for
-    /// her next ring, whichever comes first.
+    /// her next ring or her world's next wake, whichever comes first.
     fn waking(&self) -> Option<Instant> {
-        let ring = (self.her.state() == CharacterState::Ready)
-            .then(|| self.rings.wait(&Timestamp::now()))
+        let now = Timestamp::now();
+        let rung = (self.her.state() == CharacterState::Ready)
+            .then(|| {
+                self.rings
+                    .wait(&now)
+                    .into_iter()
+                    .chain(self.world_wake.wait(&now))
+                    .min()
+            })
             .flatten()
             .map(|wait| Instant::now() + wait);
 
-        self.due().into_iter().chain(ring).min()
+        self.due().into_iter().chain(rung).min()
     }
 
     /// She woke by herself: what rang on her phone by the wall clock begins
-    /// a moment of her own, and when nothing did, her heartbeat begins one
-    /// once it is due, unless it waits for the hour.
+    /// a moment of her own; when nothing did, her world's wake begins one
+    /// once it is due, as it does whether she is asleep or not, and so does
+    /// her heartbeat, unless it waits for the hour.
     async fn wake(&mut self) {
-        let rang = self.rings.due(&Timestamp::now());
+        let now = Timestamp::now();
+        let rang = self.rings.due(&now);
 
         if !rang.is_empty() {
             self.moment(Cause::Rang(rang)).await;
-        } else if self.due().is_some_and(|due| due <= Instant::now())
-            && !self.waits_for_the_hour().await
+        } else if self.world_wake.due(&now)
+            || (self.due().is_some_and(|due| due <= Instant::now())
+                && !self.waits_for_the_hour().await)
         {
             self.moment(Cause::Heartbeat).await;
         }
@@ -489,9 +517,9 @@ impl Actor {
         }) else {
             return false;
         };
-        let (world, id) = (Arc::clone(&self.her.world), self.her.id.clone());
+        let (daemon, id) = (self.her.daemon.clone(), self.her.id.clone());
 
-        if !blocking(move || asleep(&world, &id)).await {
+        if !blocking(move || daemon.upgrade().is_some_and(|daemon| asleep(&daemon, &id))).await {
             return false;
         }
 
@@ -524,6 +552,7 @@ impl Actor {
             // She looks in her inbox whenever she is free.
             Command::Queued => {}
             Command::PhoneChanged => self.phone_changed().await,
+            Command::WorldChanged(world) => self.world_changed(&world).await,
             Command::Maintenance(message) => self.her.note_maintenance(message),
         }
     }
@@ -538,6 +567,25 @@ impl Actor {
         let phoned = self.rings.read(phone).await;
 
         self.her.noted(&phoned);
+    }
+
+    /// The world of id `world` changed: while she is built and it is hers,
+    /// she reads again when it next wakes her after the moment it last gave
+    /// her, keeping one she holds that is due already, which what changed
+    /// it may have rung.
+    async fn world_changed(&mut self, world: &Identifier) {
+        let Some(hers) = self
+            .parts
+            .as_ref()
+            .and_then(|parts| parts.built.settings.world())
+            .filter(|hers| hers.id == *world)
+            .cloned()
+        else {
+            return;
+        };
+        let next = self.her.next_wake(Some(hers)).await;
+
+        self.world_wake.changed(next, &Timestamp::now());
     }
 
     /// Takes the oldest line in her inbox through her thread, while she is
@@ -565,16 +613,23 @@ impl Actor {
     /// A moment of her own, which `cause` begins, what rang on her phone or
     /// her heartbeat: she is brought up to date with her settings first,
     /// and it runs through her thread while they still give her a model,
-    /// and her heartbeat's while they still give her a heartbeat. A moment
-    /// whose thread cannot be opened never begins, and is noted as
+    /// and her heartbeat's while they still give her a heartbeat or her
+    /// world's wake is due, when it is the moment that wake gives her. A
+    /// moment whose thread cannot be opened never begins, and is noted as
     /// maintenance; what it would have told waits, as what a moment told
-    /// that did not complete does.
+    /// that did not complete does, and her world's wake waits for her next
+    /// turn.
     async fn moment(&mut self, cause: Cause) {
         let Some((mut parts, adapter)) = self.runnable().await else {
             return;
         };
+        let now = Timestamp::now();
+        let world_woke = matches!(cause, Cause::Heartbeat) && self.world_wake.due(&now);
 
-        if matches!(cause, Cause::Heartbeat) && parts.built.settings.host().heartbeat.is_none() {
+        if matches!(cause, Cause::Heartbeat)
+            && parts.built.settings.host().heartbeat.is_none()
+            && !world_woke
+        {
             self.parts = Some(parts);
             return;
         }
@@ -588,11 +643,16 @@ impl Actor {
             Ok(conversation) => {
                 let turn = running_turn(self.her.id.clone(), conversation, None);
 
+                if world_woke {
+                    self.world_wake.begins(now);
+                }
+
                 self.take(parts, adapter, turn, cause).await;
             }
             Err(error) => {
                 self.parts = Some(parts);
                 self.quiet = Some(Quiet::now());
+                self.world_wake.missed(&Timestamp::now());
 
                 if let Cause::Rang(told) = cause {
                     self.rings.hold(told);
@@ -627,11 +687,12 @@ impl Actor {
     /// rings there while it runs. Once it ended, however it ended, she has
     /// been quiet since; the line that began it leaves her inbox, her phone
     /// is looked at again, what rang handed to its apps once the moment it
-    /// began completed and its ringing over, and only then is the end
-    /// announced, so a client that hears it and sends the line again is
-    /// answered as her thread has it, and finds her phone as the turn left
-    /// it. A turn the runtime fails leaves her failed, and she is built
-    /// again behind it; her inbox failing fails her.
+    /// began completed and its ringing over, she reads again when her world
+    /// next wakes her after the moment it last gave her, and only then is
+    /// the end announced, so a client that hears it and sends the line
+    /// again is answered as her thread has it, and finds her phone as the
+    /// turn left it. A turn the runtime fails leaves her failed, and she is
+    /// built again behind it; her inbox failing fails her.
     async fn take(
         &mut self,
         mut parts: Parts,
@@ -649,6 +710,7 @@ impl Actor {
         let taken = self.turn(&mut parts, adapter, &turn, &cause).await;
         let data = parts.built.data.clone();
         let phone = parts.built.phone();
+        let hers = parts.built.settings.world().cloned();
 
         self.parts = Some(parts);
         self.quiet = Some(Quiet::now());
@@ -667,6 +729,10 @@ impl Actor {
         }
 
         self.her.noted(&phoned);
+
+        let next = self.her.next_wake(hers).await;
+
+        self.world_wake.read(next);
         self.her.world.events.emit(ending.announced(turn));
 
         match (removed, failure) {
@@ -719,9 +785,9 @@ impl Actor {
                     Command::Start(answer) => {
                         let _ = answer.send(());
                     }
-                    // She looks in her inbox, and reads her phone's rings,
-                    // again once the turn ends.
-                    Command::Queued | Command::PhoneChanged => {}
+                    // She looks in her inbox, and reads her phone's rings
+                    // and her world's next wake, again once the turn ends.
+                    Command::Queued | Command::PhoneChanged | Command::WorldChanged(_) => {}
                     Command::Maintenance(message) => self.her.note_maintenance(message),
                 },
             }
@@ -757,10 +823,10 @@ impl Actor {
     }
 
     /// Her parts to use, brought up to date with her settings first, which
-    /// may leave her with a model or without one, her phone's rings read
-    /// again when she was built anew; or the sentence she refuses with
-    /// while she is not built, or once her settings no longer build her,
-    /// which fails her.
+    /// may leave her with a model or without one, her phone's rings and her
+    /// world's next wake read again when she was built anew; or the
+    /// sentence she refuses with while she is not built, or once her
+    /// settings no longer build her, which fails her.
     async fn current(&mut self) -> Result<Parts, String> {
         let mut parts = match self.parts.take() {
             Some(parts)
@@ -778,11 +844,17 @@ impl Actor {
         };
 
         match self.her.refresh(&mut parts.built).await {
-            // Built again, she may run her phone no longer, or only now.
+            // Built again, she may run her phone, or live in a world, no
+            // longer, or only now.
             Ok(true) => {
                 let phoned = self.rings.read(parts.built.phone()).await;
+                let next = self
+                    .her
+                    .next_wake(parts.built.settings.world().cloned())
+                    .await;
 
                 self.her.noted(&phoned);
+                self.world_wake.read(next);
             }
             Ok(false) => {}
             Err(failure) => {
@@ -821,13 +893,15 @@ impl Actor {
         Ok(thread.insert(held))
     }
 
-    /// Builds her, and reads her phone's rings once she is.
+    /// Builds her, and reads her phone's rings and her world's next wake
+    /// once she is.
     async fn boot(&mut self) {
         self.her.publish(Change::Starting);
 
         match self.her.assemble().await {
             Ok(Assembled { built, state }) => {
                 let phone = built.phone();
+                let hers = built.settings.world().cloned();
 
                 self.quiet = self.her.met(&built.character).await.then(Quiet::now);
                 self.parts = Some(Parts {
@@ -836,8 +910,10 @@ impl Actor {
                 });
 
                 let phoned = self.rings.read(phone).await;
+                let next = self.her.next_wake(hers).await;
 
                 self.her.noted(&phoned);
+                self.world_wake.read(next);
                 self.her.settle(state);
             }
             Err(failure) => self.her.settle(Change::Failed(failure)),
@@ -965,7 +1041,7 @@ impl Actor {
                     message: self.her.not_ready(),
                 });
             }
-            Command::Queued | Command::PhoneChanged => {}
+            Command::Queued | Command::PhoneChanged | Command::WorldChanged(_) => {}
             Command::Maintenance(message) => self.her.note_maintenance(message),
         }
     }
@@ -1135,6 +1211,21 @@ impl Her {
             blocking(move || Conversation::find(&home, &id)).await,
             Ok(Some(_))
         )
+    }
+
+    /// When a plugin of `hers`, the world she lives in, next wakes her,
+    /// read on the blocking pool: none while she lives in none, or when it
+    /// could not be read, which she notes as maintenance.
+    async fn next_wake(&self, hers: Option<WorldHere>) -> Option<Timestamp> {
+        let hers = hers?;
+        let (world, id) = (Arc::clone(&self.world), self.id.clone());
+
+        blocking(move || next_wake(&world, &hers, &id))
+            .await
+            .unwrap_or_else(|failure| {
+                self.note_maintenance(failure);
+                None
+            })
     }
 
     /// Builds her afresh from what the disk holds now, on the blocking pool.
@@ -1371,7 +1462,6 @@ async fn take_turn(
     let line = cause.line();
     let committed = AtomicBool::new(line.is_none());
     let running = Mutex::new(turn);
-    let lives_in = built.settings.world().map(|hers| hers.id.clone());
     let listener = |progress: Progress| {
         if matches!(progress, Progress::UserMessage { .. }) {
             committed.store(true, Ordering::Relaxed);
@@ -1380,7 +1470,6 @@ async fn take_turn(
         let events = told(
             &mut running.lock().unwrap_or_else(PoisonError::into_inner),
             progress,
-            lives_in.as_ref(),
         );
 
         for event in events {
@@ -1480,7 +1569,11 @@ fn assemble(
     let builder = PluginHost::builder(
         Arc::new(data.clone()),
         broker,
-        Arc::new(CharacterConfig::new(Arc::clone(world), daemon, id.clone())),
+        Arc::new(CharacterConfig::new(
+            Arc::clone(world),
+            daemon.clone(),
+            id.clone(),
+        )),
         Arc::clone(&world.catalog),
         Arc::clone(&world.internet),
         Arc::new(connections),
@@ -1495,6 +1588,7 @@ fn assemble(
             world.home.world_files(&hers.id),
             Arc::new(Residents {
                 world: Arc::clone(world),
+                daemon,
                 id: hers.id.clone(),
             }),
         ),

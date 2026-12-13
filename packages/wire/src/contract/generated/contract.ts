@@ -880,6 +880,19 @@ export type Placement = "mind_body" | "permission";
 export type PlanAccount = { email?: string, plan?: string, };
 
 /**
+ * What came of adding a plugin from a file to her world, for everyone
+ * living there: its id, as her world now lists it; or why it was not
+ * added.
+ */
+export type PluginAddOutcome = { "status": "ok", id: Identifier, } | { "status": "refused", reason: PluginAddRefusal, message: string, } | { "status": "failed", message: string, };
+
+/**
+ * Why a plugin's file is not added to her world, which a preview of it
+ * says too.
+ */
+export type PluginAddRefusal = "unknown_character" | "no_world" | "not_a_plugin" | "comes_with_world" | "no_room";
+
+/**
  * How a plugin's row on a settings page is drawn, as its manifest
  * declares it.
  */
@@ -903,6 +916,41 @@ order: number,
  * a plugin whose home settings are an account set up once.
  */
 connection?: string, };
+
+/**
+ * A plugin of the world a preview shows: its name, and the icon and the
+ * tint it is drawn with.
+ */
+export type PluginPreview = { name: string, icon: string, tint: string, };
+
+/**
+ * What a plugin's file would add to her world, judged as adding it judges
+ * it, with nothing written: what the plugin is and what it may do, a line
+ * each; or why the file adds none.
+ */
+export type PluginPreviewOutcome = { "status": "ok", id: Identifier, name: string, summary: string, version: string, icon: string, tint: string, itMay: ReadonlyArray<string>, } | { "status": "refused", reason: PluginAddRefusal, message: string, } | { "status": "failed", message: string, };
+
+/**
+ * What came of removing a plugin the person added from her world: it is
+ * gone, with what it kept and what they said of it, and the things it
+ * left are the world's own; or why it was not removed.
+ */
+export type PluginRemoveOutcome = { "status": "ok" } | { "status": "refused", reason: PluginRemoveRefusal, message: string, } | { "status": "failed", message: string, };
+
+export type PluginRemoveRefusal = "unknown_character" | "no_world" | "unknown_plugin" | "comes_with_world";
+
+/**
+ * The person's say on whether a plugin of her world may wake her.
+ */
+export type PluginWakeBody = { allowed: boolean, };
+
+/**
+ * What came of the person's say on whether a plugin of her world may wake
+ * her: it is kept; or why it is not.
+ */
+export type PluginWakeOutcome = { "status": "ok" } | { "status": "refused", reason: PluginWakeRefusal, message: string, } | { "status": "failed", message: string, };
+
+export type PluginWakeRefusal = "unknown_character" | "no_world" | "unknown_plugin" | "cannot_wake";
 
 /**
  * A portrait: its media type, `image/png`, `image/jpeg` or `image/webp`,
@@ -1389,11 +1437,12 @@ export type WorldEnough = { left: number, of: number, };
 export type WorldEntry = { when: Timestamp, who: WorldHand, what: WorldDeed, place: WorldNamed, thing?: WorldNamed, doing?: WorldWords, };
 
 /**
- * A hand that changes a world: the world itself, the person, or a
- * character, by her id. A thing is from one, and a line of the journal
- * says whose deed it was.
+ * A hand that changes a world: the world itself, the person, a
+ * character, by her id, or one of the world's plugins, by its id and its
+ * name. A thing is from one, and a line of the journal says whose deed it
+ * was.
  */
-export type WorldHand = { "kind": "world" } | { "kind": "person" } | { "kind": "character", id: Identifier, };
+export type WorldHand = { "kind": "world" } | { "kind": "person" } | { "kind": "character", id: Identifier, } | { "kind": "plugin", id: Identifier, name: string, };
 
 /**
  * A kind a thing can be left as: its id, the name a person reads, the
@@ -1423,12 +1472,35 @@ export type WorldOutcome = { "status": "ok" } & WorldView | { "status": "refused
 export type WorldPlace = { id: Identifier, name: WorldWords, icon: string, tint: string, things: ReadonlyArray<WorldThing>, };
 
 /**
+ * A plugin of a world, the world read for her: its id, name, summary and
+ * version; its icon and tint, names of the page's own set, which falls
+ * back for one it does not know; what it may do, a line each; whether it
+ * says it wakes her, and whether the person lets it; and whether the
+ * person added it from a file.
+ */
+export type WorldPlugin = { id: Identifier, name: string, summary: string, version: string, icon: string, tint: string, itMay: ReadonlyArray<string>, 
+/**
+ * Whether it says it wakes her: only such a plugin's rings give her a
+ * moment of her own.
+ */
+wakes: boolean, 
+/**
+ * Whether the person lets it wake her: yes unless they said it may
+ * not.
+ */
+mayWake: boolean, 
+/**
+ * Whether the person added it: only such a plugin can be removed.
+ */
+added: boolean, };
+
+/**
  * The world the character a file holds would live in, as far as her file
  * or the home knows it: its id, its name, which is its id when nothing
- * knows it, its places in order, none when nothing knows them, and how it
- * stands.
+ * knows it, its places in order, its plugins in order and what they may do
+ * together, a line each, none when nothing knows them, and how it stands.
  */
-export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, standing: WorldStanding, };
+export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, plugins: ReadonlyArray<PluginPreview>, pluginsMay: ReadonlyArray<string>, standing: WorldStanding, };
 
 export type WorldRefusal = "unknown_character" | "no_world";
 
@@ -1452,10 +1524,11 @@ export type WorldThing = { id: string, name: WorldWords, icon: string, tint: str
  * Everything a person sees of a world: its id and name; its places in
  * their order, each with its things in the order they came; who is where
  * and since when, each character the home has by her display name; the
- * newest 200 lines of its journal, newest first; and the kinds a thing
- * can be left as.
+ * newest 200 lines of its journal, newest first; the kinds a thing can be
+ * left as; and its plugins, its package's, then those the person added,
+ * in the order they added them.
  */
-export type WorldView = { id: Identifier, name: WorldWords, places: ReadonlyArray<WorldPlace>, characters: ReadonlyArray<WorldCharacter>, journal: ReadonlyArray<WorldEntry>, kinds: ReadonlyArray<WorldKind>, };
+export type WorldView = { id: Identifier, name: WorldWords, places: ReadonlyArray<WorldPlace>, characters: ReadonlyArray<WorldCharacter>, journal: ReadonlyArray<WorldEntry>, kinds: ReadonlyArray<WorldKind>, plugins: ReadonlyArray<WorldPlugin>, };
 
 /**
  * A name or a note of her world: `text`, as her world has it, which she

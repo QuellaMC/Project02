@@ -3,13 +3,18 @@
 //! each character whose settings say so while they switch her on. One
 //! switched off lives in none, and time stands still for her there until
 //! she is switched on again. Everything a person sees of it;
-//! whether she is asleep there, which her heartbeat asks; her needs, as her
-//! page reads them; and the person's hand in it, a thing left in a place
-//! with a note, a thing removed, whoever it is from, her needs switched off
-//! or on, and the speed one of them grows at. Each is their own act, which
-//! asks nobody, made under a lease of the world's files, and each that
-//! changed the world says so on the stream, as does any look of the
-//! daemon's that finds something happened there by itself. Nothing tells
+//! whether she is asleep there, which her heartbeat asks, and when a plugin
+//! of it next wakes her, which her actor waits for; her needs, as her page
+//! reads them; and the person's hand in it, a thing left in a place with a
+//! note, a thing removed, whoever it is from, her needs switched off or on,
+//! the speed one of them grows at, whether a plugin of it may wake her, and
+//! a plugin they add from a file, looked at first, or one they added
+//! removed. Each is their own act, which asks nobody, made under a lease of
+//! the world's files, and each that changed the world says so on the
+//! stream, as do a call of hers that changed it and any read of it that
+//! finds something happened there by itself, a look of the daemon's or a
+//! turn of hers; the actor of each character who runs hears it too, so that
+//! one who lives there reads again when it next wakes her. Nothing tells
 //! her: she finds what was left when she is next told what is around her
 //! there, and feels her needs as they are.
 //!
@@ -22,6 +27,7 @@
 //! files are leased.
 
 use std::collections::BTreeMap;
+use std::slice;
 use std::sync::Arc;
 
 use p02_characters::{CharacterDefinition, Discovery, discover};
@@ -32,22 +38,28 @@ use p02_plugins::LivingThere;
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
 use p02_wire::{
     Event, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, Need, NeedSpeed, NeedStep,
-    NeedsOutcome, NeedsRefusal, NeedsView, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter,
-    WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
-    WorldPlace, WorldRefusal, WorldThing, WorldView, WorldWords,
+    NeedsOutcome, NeedsRefusal, NeedsView, PluginAddOutcome, PluginAddRefusal,
+    PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeOutcome,
+    PluginWakeRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter, WorldDeed,
+    WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
+    WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
 };
 use p02_world::{
     Deed, Entry, FULL, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, NeedsDefinition,
-    NeedsError, NeedsNow, RemoveError, Speed, Step, Thing, View,
+    NeedsError, NeedsNow, Plugin, PluginView, RemoveError, Speed, Step, Thing, View,
+    WorldPluginError, it_may,
 };
 
 use crate::character::{plan_sign_in, translator};
-use crate::daemon::{Daemon, Events, World, blocking};
+use crate::daemon::{Daemon, WeakDaemon, World, blocking};
 use crate::history;
 use crate::outcome::Changed;
 use crate::phone::lease;
 use crate::reconcile::settings_now;
 use crate::translator::Between;
+
+/// What is said of a file the person picked that is not text.
+const NOT_TEXT: &str = "This file is not text, so it holds no plugin.";
 
 /// Why her world was not reached, in a sentence: the daemon knows no such
 /// character, she lives in none here or is switched off, or its files
@@ -64,7 +76,7 @@ enum Unreached {
 /// she has none, the world's files in the home, which her calls to its
 /// tools lease too, the language the person chose to read, none for
 /// Automatic, her translator, while one stands between her and the person,
-/// and the stream, which hears whatever changed her world.
+/// and the daemon, which hears whatever changed her world.
 struct HerWorld {
     id: Identifier,
     world: WorldHere,
@@ -73,7 +85,7 @@ struct HerWorld {
     files: Arc<dyn FileStoreBackend>,
     theirs: Option<LanguageTag>,
     translator: Option<WorldTranslator>,
-    events: Arc<Events>,
+    daemon: Daemon,
 }
 
 /// Her translator as her world has it: who it is between, and her
@@ -84,10 +96,12 @@ struct WorldTranslator {
 }
 
 /// Who lives in the world of id `id`, in the home of `world`, as the
-/// world's plugin asks it: what [`living_in`] says each time.
+/// world's plugin asks it: what [`living_in`] says each time; and the
+/// daemon, which hears when the world's plugin says it changed.
 #[derive(Debug)]
 pub(crate) struct Residents {
     pub(crate) world: Arc<World>,
+    pub(crate) daemon: WeakDaemon,
     pub(crate) id: Identifier,
 }
 
@@ -149,7 +163,7 @@ impl Daemon {
             her.with(
                 |living, files, now| match living.leave(files, &place, leaving, now) {
                     Ok(left) => Ok(LeaveThingOutcome::Ok {
-                        thing: Box::new(drawn(&left, false)),
+                        thing: Box::new(drawn(&left, false, living.plugins())),
                     }),
                     Err(LeaveError::Store(error)) => Err(Unreached::Failed(unreached(&error))),
                     Err(refusal) => Ok(not_left(&refusal)),
@@ -208,15 +222,177 @@ impl Daemon {
         .await
     }
 
+    /// Lets `plugin` of the world `character` lives in wake her, or not, as
+    /// the person says: kept with her world. While it may not, its rings
+    /// still ring when her world is read, and none of them wakes her.
+    pub async fn let_plugin_wake(
+        &self,
+        character: &str,
+        plugin: &str,
+        allowed: bool,
+    ) -> PluginWakeOutcome {
+        let her = match self.her_world(character).await {
+            Ok((her, _)) => her,
+            Err(unreached) => return PluginWakeOutcome::from(unreached),
+        };
+        let plugin = plugin.to_owned();
+
+        her.change(move |her| {
+            her.with(|_, files, _| {
+                match p02_world::let_wake(
+                    files,
+                    her.world.package.as_ref(),
+                    &her.id,
+                    &plugin,
+                    allowed,
+                ) {
+                    Ok(()) => Ok(PluginWakeOutcome::Ok),
+                    Err(WorldPluginError::Store(error)) => {
+                        Err(Unreached::Failed(unreached(&error)))
+                    }
+                    Err(refusal) => Ok(PluginWakeOutcome::Refused {
+                        reason: match refusal {
+                            WorldPluginError::CannotWake(_) => PluginWakeRefusal::CannotWake,
+                            _ => PluginWakeRefusal::UnknownPlugin,
+                        },
+                        message: sentence(&refusal.to_string()),
+                    }),
+                }
+            })
+        })
+        .await
+    }
+
+    /// What the plugin `file` holds would add to the world `character`
+    /// lives in, judged as adding it judges it, with nothing written: what
+    /// the plugin is and may do.
+    pub async fn preview_plugin(&self, character: &str, file: Vec<u8>) -> PluginPreviewOutcome {
+        let her = match self.her_world(character).await {
+            Ok((her, _)) => her,
+            Err(unreached) => return PluginPreviewOutcome::from(unreached),
+        };
+        let Ok(text) = String::from_utf8(file) else {
+            return PluginPreviewOutcome::Refused {
+                reason: PluginAddRefusal::NotAPlugin,
+                message: NOT_TEXT.to_owned(),
+            };
+        };
+
+        blocking(move || -> Result<PluginPreviewOutcome, Unreached> {
+            let files =
+                lease(her.files.as_ref()).map_err(|error| Unreached::Failed(unreached(&error)))?;
+
+            match p02_world::preview_plugin(files.as_ref(), her.world.package.as_ref(), &text) {
+                Ok(plugin) => Ok(PluginPreviewOutcome::Ok {
+                    id: plugin.id().clone(),
+                    name: plugin.name().to_owned(),
+                    summary: plugin.summary().to_owned(),
+                    version: plugin.version().to_owned(),
+                    icon: plugin.icon().to_owned(),
+                    tint: plugin.tint().to_owned(),
+                    it_may: it_may(slice::from_ref(&plugin)),
+                }),
+                Err(WorldPluginError::Store(error)) => Err(Unreached::Failed(unreached(&error))),
+                Err(refusal) => Ok(PluginPreviewOutcome::Refused {
+                    reason: add_refusal(&refusal),
+                    message: sentence(&refusal.to_string()),
+                }),
+            }
+        })
+        .await
+        .unwrap_or_else(PluginPreviewOutcome::from)
+    }
+
+    /// Adds the plugin `file` holds, which nobody read, to the world
+    /// `character` lives in, for everyone living there, at the person's own
+    /// risk: judged as a preview judges it, and replacing a plugin of its id
+    /// they added before, keeping what it keeps.
+    pub async fn add_plugin(&self, character: &str, file: Vec<u8>) -> PluginAddOutcome {
+        let her = match self.her_world(character).await {
+            Ok((her, _)) => her,
+            Err(unreached) => return PluginAddOutcome::from(unreached),
+        };
+        let Ok(text) = String::from_utf8(file) else {
+            return PluginAddOutcome::Refused {
+                reason: PluginAddRefusal::NotAPlugin,
+                message: NOT_TEXT.to_owned(),
+            };
+        };
+
+        her.change(move |her| {
+            her.with(|_, files, _| {
+                match p02_world::add_plugin(files, her.world.package.as_ref(), &text) {
+                    Ok(plugin) => Ok(PluginAddOutcome::Ok {
+                        id: plugin.id().clone(),
+                    }),
+                    Err(WorldPluginError::Store(error)) => {
+                        Err(Unreached::Failed(unreached(&error)))
+                    }
+                    Err(refusal) => Ok(PluginAddOutcome::Refused {
+                        reason: add_refusal(&refusal),
+                        message: sentence(&refusal.to_string()),
+                    }),
+                }
+            })
+        })
+        .await
+    }
+
+    /// Removes `plugin`, one the person added, from the world `character`
+    /// lives in: what it keeps, with its rings, and what they said of it go
+    /// with it, and the things it left stay, the world's own.
+    pub async fn remove_plugin(&self, character: &str, plugin: &str) -> PluginRemoveOutcome {
+        let her = match self.her_world(character).await {
+            Ok((her, _)) => her,
+            Err(unreached) => return PluginRemoveOutcome::from(unreached),
+        };
+        let plugin = plugin.to_owned();
+
+        her.change(move |her| {
+            her.with(|_, files, _| {
+                match p02_world::remove_plugin(files, her.world.package.as_ref(), &plugin) {
+                    Ok(()) => Ok(PluginRemoveOutcome::Ok),
+                    Err(WorldPluginError::Store(error)) => {
+                        Err(Unreached::Failed(unreached(&error)))
+                    }
+                    Err(refusal) => Ok(PluginRemoveOutcome::Refused {
+                        reason: match refusal {
+                            WorldPluginError::ComesWithWorld(_) => {
+                                PluginRemoveRefusal::ComesWithWorld
+                            }
+                            _ => PluginRemoveRefusal::UnknownPlugin,
+                        },
+                        message: sentence(&refusal.to_string()),
+                    }),
+                }
+            })
+        })
+        .await
+    }
+
+    /// The stream says the world of id `world` changed, so that whatever
+    /// shows it reads it again; and the actor of each character who runs
+    /// hears it, so that one who lives there reads again when it next wakes
+    /// her.
+    pub(crate) fn world_changed(&self, world: &Identifier) {
+        self.world().events.emit(Event::WorldChanged {
+            world: world.clone(),
+        });
+
+        for handle in self.handles() {
+            handle.world_changed(world);
+        }
+    }
+
     /// The world `character` lives in, as the daemon reaches it now, and
     /// the characters the home has, read on the blocking pool.
     async fn her_world(&self, character: &str) -> Result<(Arc<HerWorld>, Discovery), Unreached> {
-        let world = Arc::clone(self.world());
+        let daemon = self.clone();
         let character = character.to_owned();
 
         blocking(move || {
-            let discovery = discover(world.home.root());
-            let her = HerWorld::of(&world, &discovery, &character)?;
+            let discovery = discover(daemon.world().home.root());
+            let her = HerWorld::of(&daemon, &discovery, &character)?;
 
             Ok((Arc::new(her), discovery))
         })
@@ -351,14 +527,44 @@ impl Daemon {
     }
 }
 
-/// Whether `character` is asleep in the world she lives in, as it says
-/// brought up to now, so one who fell asleep by herself, or woke, is as she
-/// is, and the stream says so; no while she has none, or it cannot be read.
-/// Read on the calling thread, which waits on the disk.
-pub(crate) fn asleep(world: &World, character: &Identifier) -> bool {
-    HerWorld::of(world, &discover(world.home.root()), character.as_str())
-        .and_then(|her| her.with(|living, _, _| Ok(living.is_asleep())))
-        .unwrap_or(false)
+/// Whether `character` of `daemon` is asleep in the world she lives in, as
+/// it says brought up to now, so one who fell asleep by herself, or woke,
+/// is as she is, and the stream says so; no while she has none, or it
+/// cannot be read. Read on the calling thread, which waits on the disk.
+pub(crate) fn asleep(daemon: &Daemon, character: &Identifier) -> bool {
+    HerWorld::of(
+        daemon,
+        &discover(daemon.world().home.root()),
+        character.as_str(),
+    )
+    .and_then(|her| her.with(|living, _, _| Ok(living.is_asleep())))
+    .unwrap_or(false)
+}
+
+/// When a plugin of `hers`, the world her settings say she lives in, next
+/// wakes `her`, as the home of `world` keeps its files: read under their
+/// lease on the calling thread, which waits on the disk, running no ring.
+///
+/// # Errors
+///
+/// The sentence that says her world could not be read, and what of it
+/// waits.
+pub(crate) fn next_wake(
+    world: &World,
+    hers: &WorldHere,
+    her: &Identifier,
+) -> Result<Option<Timestamp>, String> {
+    let files = world.home.world_files(&hers.id);
+
+    lease(files.as_ref())
+        .and_then(|files| p02_world::next_wake(files.as_ref(), hers.package.as_ref(), her))
+        .map_err(|error| {
+            sentence(&format!(
+                "her world could not be read, and no plugin of it wakes her until her next turn \
+                 ends: {}",
+                error_chain(&error)
+            ))
+        })
 }
 
 /// The calendar her dates are told in, `settings` being hers as the home of
@@ -400,10 +606,11 @@ pub(crate) fn lodged(world: &World) -> Vec<(Identifier, Identifier)> {
 /// Each of `lodged`, where the home's characters lived before their
 /// settings changed, who lives there no longer as they say it now, lives
 /// there no longer from now on, so that none of the time she is away counts
-/// for her, and the stream says that world changed. A world whose files
-/// fail is passed over: the next read of it finds her gone. Made on the
-/// calling thread, which waits on the disk.
-pub(crate) fn moved_out(world: &World, lodged: &[(Identifier, Identifier)]) {
+/// for her, and `daemon` hears that world changed. A world whose files fail
+/// is passed over: the next read of it finds her gone. Made on the calling
+/// thread, which waits on the disk.
+pub(crate) fn moved_out(daemon: &Daemon, lodged: &[(Identifier, Identifier)]) {
+    let world = daemon.world();
     let still = self::lodged(world);
     let now = Timestamp::now();
 
@@ -413,9 +620,7 @@ pub(crate) fn moved_out(world: &World, lodged: &[(Identifier, Identifier)]) {
             .is_ok_and(|mut files| LivingWorld::left(files.as_mut(), her, &now).unwrap_or(false));
 
         if left {
-            world.events.emit(Event::WorldChanged {
-                world: lived_in.clone(),
-            });
+            daemon.world_changed(lived_in);
         }
     }
 }
@@ -454,6 +659,12 @@ impl LivingThere for Residents {
     fn now(&self) -> Vec<CharacterProfile> {
         living_in(&self.world, &discover(self.world.home.root()), &self.id)
     }
+
+    fn changed(&self) {
+        if let Some(daemon) = self.daemon.upgrade() {
+            daemon.world_changed(&self.id);
+        }
+    }
 }
 
 impl WorldTranslator {
@@ -484,13 +695,14 @@ impl Unreached {
 
 impl HerWorld {
     /// The world the character `character` of `discovery` lives in now, in
-    /// the home of `world`, as [`lives_in`] says it with her settings: one
+    /// the home of `daemon`, as [`lives_in`] says it with her settings: one
     /// switched off lives in none, which the refusal says, and settings that
     /// cannot be read say she lives in none, as her start says what is
     /// wrong with them. Her translator stands between her and the person
     /// while her settings say so, by the rule that says so for their
     /// messages.
-    fn of(world: &World, discovery: &Discovery, character: &str) -> Result<Self, Unreached> {
+    fn of(daemon: &Daemon, discovery: &Discovery, character: &str) -> Result<Self, Unreached> {
+        let world = daemon.world();
         let definition = discovery
             .find(character)
             .map_err(|error| Unreached::UnknownCharacter(error_sentence(&error)))?;
@@ -521,7 +733,7 @@ impl HerWorld {
                     host: host.clone(),
                 })
             }),
-            events: Arc::clone(&world.events),
+            daemon: daemon.clone(),
         })
     }
 
@@ -571,7 +783,7 @@ impl HerWorld {
         drop(files);
 
         if living.happened_by_itself() {
-            self.changed();
+            self.daemon.world_changed(&self.world.id);
         }
 
         done
@@ -588,20 +800,12 @@ impl HerWorld {
             let outcome = work(&self).unwrap_or_else(T::from);
 
             if outcome.changed() {
-                self.changed();
+                self.daemon.world_changed(&self.world.id);
             }
 
             outcome
         })
         .await
-    }
-
-    /// The stream says her world changed, so that whatever shows it reads
-    /// it again.
-    fn changed(&self) {
-        self.events.emit(Event::WorldChanged {
-            world: self.world.id.clone(),
-        });
     }
 }
 
@@ -619,7 +823,12 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
         characters,
         journal,
         doing_translations,
+        plugins,
     } = view;
+    let held: Vec<Arc<Plugin>> = plugins
+        .iter()
+        .map(|shown| Arc::clone(&shown.plugin))
+        .collect();
     let doings = if translated {
         doing_translations
     } else {
@@ -638,13 +847,13 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
             tint: place.tint().to_owned(),
             things: things
                 .iter()
-                .map(|thing| drawn(thing, translated))
+                .map(|thing| drawn(thing, translated, &held))
                 .collect(),
         })
         .collect();
     let journal = journal
         .into_iter()
-        .map(|line| entry(line, &places, &doings, translated))
+        .map(|line| entry(line, &places, &doings, translated, &held))
         .collect();
 
     WorldView {
@@ -686,6 +895,29 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
                 runs_out: kind.runs_out(),
             })
             .collect(),
+        plugins: plugins.into_iter().map(plugin_shown).collect(),
+    }
+}
+
+/// A plugin of her world as her page shows it.
+fn plugin_shown(shown: PluginView) -> WorldPlugin {
+    let PluginView {
+        plugin,
+        added,
+        may_wake,
+    } = shown;
+
+    WorldPlugin {
+        id: plugin.id().clone(),
+        name: plugin.name().to_owned(),
+        summary: plugin.summary().to_owned(),
+        version: plugin.version().to_owned(),
+        icon: plugin.icon().to_owned(),
+        tint: plugin.tint().to_owned(),
+        it_may: it_may(slice::from_ref(&plugin)),
+        wakes: plugin.wakes(),
+        may_wake,
+        added,
     }
 }
 
@@ -818,10 +1050,19 @@ fn not_set(refusal: &NeedsError) -> NeedsOutcome {
     }
 }
 
+/// Why a plugin's file is not added to her world, as the wire says it.
+fn add_refusal(refusal: &WorldPluginError) -> PluginAddRefusal {
+    match refusal {
+        WorldPluginError::IdTaken(_) => PluginAddRefusal::ComesWithWorld,
+        WorldPluginError::NoRoom => PluginAddRefusal::NoRoom,
+        _ => PluginAddRefusal::NotAPlugin,
+    }
+}
+
 /// `thing` as a person sees it: its name and its note with what they wrote
-/// of each, the person's words for its name while `translated`, and whom
-/// they left it for.
-fn drawn(thing: &Thing, translated: bool) -> WorldThing {
+/// of each, the person's words for its name while `translated`, whom it is
+/// from, as [`hand`] gives it among `plugins`, and whom they left it for.
+fn drawn(thing: &Thing, translated: bool, plugins: &[Arc<Plugin>]) -> WorldThing {
     WorldThing {
         id: thing.id().to_owned(),
         name: words(
@@ -835,7 +1076,7 @@ fn drawn(thing: &Thing, translated: bool) -> WorldThing {
             left: enough.left,
             of: enough.of,
         }),
-        from: hand(thing.from()),
+        from: hand(thing.from(), plugins),
         r#for: thing.for_whom().cloned(),
         came: thing.came().clone(),
         note: thing
@@ -864,11 +1105,22 @@ fn done(what: &str, theirs: &BTreeMap<String, String>) -> WorldWords {
     words(what, None, theirs.get(what).map(String::as_str))
 }
 
-fn hand(hand: &Hand) -> WorldHand {
+/// `hand` as a person reads it: a plugin by its id and its name while it is
+/// among `plugins`, her world's, and as the world's own once it is not.
+fn hand(hand: &Hand, plugins: &[Arc<Plugin>]) -> WorldHand {
     match hand {
         Hand::World => WorldHand::World,
         Hand::Person => WorldHand::Person,
         Hand::Character(id) => WorldHand::Character { id: id.clone() },
+        Hand::Plugin(id) => {
+            plugins
+                .iter()
+                .find(|plugin| plugin.id() == id)
+                .map_or(WorldHand::World, |plugin| WorldHand::Plugin {
+                    id: id.clone(),
+                    name: plugin.name().to_owned(),
+                })
+        }
     }
 }
 
@@ -876,13 +1128,15 @@ fn hand(hand: &Hand) -> WorldHand {
 /// with, each with the person's form it kept of that name, their words for
 /// it only while `translated`; or, where it kept none, the person's form of
 /// the place or the thing of its id among `places` while it goes by that
-/// name; and what she started, in her words, with theirs for it among
-/// `doings`, on a line that says she did.
+/// name; whose deed it was, as [`hand`] gives it among `plugins`; and what
+/// she started, in her words, with theirs for it among `doings`, on a line
+/// that says she did.
 fn entry(
     entry: Entry,
     places: &[WorldPlace],
     doings: &BTreeMap<String, String>,
     translated: bool,
+    plugins: &[Arc<Plugin>],
 ) -> WorldEntry {
     let place = places
         .iter()
@@ -898,7 +1152,7 @@ fn entry(
 
     WorldEntry {
         when: entry.when,
-        who: hand(&entry.who),
+        who: hand(&entry.who, plugins),
         what: match entry.what {
             Deed::Went => WorldDeed::Went,
             Deed::Made => WorldDeed::Made,
@@ -978,6 +1232,24 @@ impl Changed for NeedsLook {
     }
 }
 
+impl Changed for PluginWakeOutcome {
+    fn changed(&self) -> bool {
+        matches!(self, Self::Ok)
+    }
+}
+
+impl Changed for PluginAddOutcome {
+    fn changed(&self) -> bool {
+        matches!(self, Self::Ok { .. })
+    }
+}
+
+impl Changed for PluginRemoveOutcome {
+    fn changed(&self) -> bool {
+        matches!(self, Self::Ok)
+    }
+}
+
 impl From<Unreached> for WorldOutcome {
     fn from(unreached: Unreached) -> Self {
         match unreached {
@@ -1019,6 +1291,70 @@ impl From<Unreached> for RemoveThingOutcome {
             },
             Unreached::NoWorld(message) => Self::Refused {
                 reason: RemoveThingRefusal::NoWorld,
+                message,
+            },
+            Unreached::Failed(message) => Self::Failed { message },
+        }
+    }
+}
+
+impl From<Unreached> for PluginWakeOutcome {
+    fn from(unreached: Unreached) -> Self {
+        match unreached {
+            Unreached::UnknownCharacter(message) => Self::Refused {
+                reason: PluginWakeRefusal::UnknownCharacter,
+                message,
+            },
+            Unreached::NoWorld(message) => Self::Refused {
+                reason: PluginWakeRefusal::NoWorld,
+                message,
+            },
+            Unreached::Failed(message) => Self::Failed { message },
+        }
+    }
+}
+
+impl From<Unreached> for PluginPreviewOutcome {
+    fn from(unreached: Unreached) -> Self {
+        match unreached {
+            Unreached::UnknownCharacter(message) => Self::Refused {
+                reason: PluginAddRefusal::UnknownCharacter,
+                message,
+            },
+            Unreached::NoWorld(message) => Self::Refused {
+                reason: PluginAddRefusal::NoWorld,
+                message,
+            },
+            Unreached::Failed(message) => Self::Failed { message },
+        }
+    }
+}
+
+impl From<Unreached> for PluginAddOutcome {
+    fn from(unreached: Unreached) -> Self {
+        match unreached {
+            Unreached::UnknownCharacter(message) => Self::Refused {
+                reason: PluginAddRefusal::UnknownCharacter,
+                message,
+            },
+            Unreached::NoWorld(message) => Self::Refused {
+                reason: PluginAddRefusal::NoWorld,
+                message,
+            },
+            Unreached::Failed(message) => Self::Failed { message },
+        }
+    }
+}
+
+impl From<Unreached> for PluginRemoveOutcome {
+    fn from(unreached: Unreached) -> Self {
+        match unreached {
+            Unreached::UnknownCharacter(message) => Self::Refused {
+                reason: PluginRemoveRefusal::UnknownCharacter,
+                message,
+            },
+            Unreached::NoWorld(message) => Self::Refused {
+                reason: PluginRemoveRefusal::NoWorld,
                 message,
             },
             Unreached::Failed(message) => Self::Failed { message },

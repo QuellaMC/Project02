@@ -1,6 +1,7 @@
 //! `phone.json`: what she has in front on her phone and what she last did
 //! on it, among the files its caller hands in, beside the apps' own.
 
+use p02_box::Now;
 use p02_contracts::{LeasedFiles, StoreError};
 use p02_core::Timestamp;
 use p02_shared::Identifier;
@@ -9,7 +10,6 @@ use serde_json::json;
 
 use crate::app::App;
 use crate::installed::Listed;
-use crate::time::Now;
 
 const PATH: &str = "phone.json";
 

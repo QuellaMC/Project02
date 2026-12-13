@@ -126,9 +126,14 @@ async function herPage(page: Page): Promise<void> {
   await expect(page.getByRole('switch', {name: 'Mira is on'})).toBeVisible();
 }
 
-/** The icons of her apps on her page. */
+/** The icons of her apps on her page, in her Phone group. */
 function strip(page: Page): Locator {
-  return page.locator('.app-strip').getByRole('button');
+  return page
+    .locator('.group', {
+      has: page.getByRole('heading', {name: 'Phone', exact: true}),
+    })
+    .locator('.strip')
+    .getByRole('button');
 }
 
 /** A sub-page's way back to her page. */

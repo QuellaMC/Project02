@@ -2907,9 +2907,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "p02-box"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "p02-core",
+ "p02-shared",
+ "rquickjs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "p02-characters"
 version = "0.0.0"
 dependencies = [
+ "jiff",
+ "p02-contracts",
  "p02-core",
  "p02-shared",
  "p02-world",
@@ -3031,6 +3045,7 @@ name = "p02-phone"
 version = "0.0.0"
 dependencies = [
  "jiff",
+ "p02-box",
  "p02-contracts",
  "p02-core",
  "p02-shared",
@@ -3182,9 +3197,11 @@ name = "p02-world"
 version = "0.0.0"
 dependencies = [
  "jiff",
+ "p02-box",
  "p02-contracts",
  "p02-core",
  "p02-shared",
+ "rquickjs",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -778,7 +778,7 @@ impl Daemon {
         );
 
         if matches!(outcome, ChangeOutcome::Applied { .. }) {
-            moved_out(world, &lodged);
+            moved_out(self, &lodged);
             self.announce_health();
             tokio::spawn(self.reconcile());
         }

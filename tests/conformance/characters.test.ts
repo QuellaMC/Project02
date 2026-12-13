@@ -17,11 +17,17 @@ import {
   characterJson,
   configJson,
   createHome,
+  pluginJs,
   snapshot,
   worldJson,
   zipOf,
 } from './harness/home.ts';
-import {messagesOf, reply, startModelServer} from './harness/model-server.ts';
+import {
+  messagesOf,
+  reply,
+  startModelServer,
+  whatSheRead,
+} from './harness/model-server.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 
 const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
@@ -254,7 +260,7 @@ it('characters.package-version-upgrade: her first start and each new version of 
   });
 });
 
-it("characters.wren: Wren comes with the app switched off: in a new home she is there, off, with her portrait; switched on, she is sent her description in the order of her files, she is in the first place of Sevenlock, told the day it is there, the host's weekday in the year 212, her need of her own is among her needs, and her phone is a gift from the person", async () => {
+it("characters.wren: Wren comes with the app switched off: in a new home she is there, off, with her portrait; switched on, she is sent her description in the order of her files, she is in the first place of Sevenlock, told the day it is there, the host's weekday in the year 212, her need of her own is among her needs, and her phone is a gift from the person; Sevenlock's Weather tells her how it is outside, and on a Wednesday its Barge that the Heron is due, as something she read; and the person's look finds Fishing's rod at the quay", async () => {
   const model = await startModelServer();
   const wire = wireOf(
     await startDaemon(
@@ -309,6 +315,26 @@ it("characters.wren: Wren comes with the app switched off: in a new home she is 
   expect(runtime).toContain(
     '\n- Your phone is a gift from Sam. You and Sam write to each other on it.',
   );
+  expect(whatSheRead(model.requests[0])).toEqual([
+    ...(weekday === 'Wednesday'
+      ? ['## world · barge', 'The Heron is due tomorrow.']
+      : []),
+    '## world · weather',
+    expect.stringMatching(/^[A-Z][^#]*\.$/u) as string,
+  ]);
+  expect(await wire.world('wren')).toMatchObject({
+    places: expect.arrayContaining([
+      expect.objectContaining({
+        id: 'quay',
+        things: expect.arrayContaining([
+          expect.objectContaining({
+            name: {text: 'Fishing rod'},
+            from: {kind: 'plugin', id: 'fishing', name: 'Fishing'},
+          }),
+        ]) as unknown,
+      }),
+    ]) as unknown,
+  });
   expect(await wire.needs('wren')).toMatchObject({
     status: 'ok',
     her: {id: 'wren', place: 'loft'},
@@ -513,20 +539,28 @@ it("characters.add-from-zip: her folder zipped as a file manager zips it, in one
   expect(existsSync(folder)).toBe(false);
 });
 
-it("characters.add-with-her-world: a zip with her world beside her descriptor previews it as coming with her, writing nothing, and adding her brings it into the home's worlds, never into her folder, and she lives in it; removing her leaves it; a zip whose world is here already previews it as here, and adding her leaves that world as it is", async () => {
+it("characters.add-with-her-world: a zip with her world beside her descriptor previews it as coming with her, with its plugins and what they may do, writing nothing, and adding her brings it into the home's worlds with its plugins, never into her folder, and she lives in it, told what its plugin tells; removing her leaves it; a zip whose world is here already previews it as here, and adding her leaves that world as it is, given no plugin", async () => {
+  const model = await startModelServer();
   const yard = worldOf('the-yard', 'The Yard', 'The Garden');
   const home = createHome({
+    'config.json': configJson({project02: model.settings}),
     worlds: {'the-yard': {'project02.world.json': yard}},
   });
-  const daemon = await startDaemon(home, fixedReplies);
+  const daemon = await startDaemon(home);
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const sea = worldOf('the-sea', 'The Sea', 'The Lighthouse');
+  const tide = pluginJs(
+    'tide',
+    'The Tide',
+    "export function tells() { return ['The tide is in.']; }",
+    {icon: 'waves', tint: 'teal'},
+  );
   const nova = zipOf({
     'project02.character.json': characterJson('nova', 'Nova', {
       world: 'the-sea',
     }),
-    world: {'project02.world.json': sea},
+    world: {'project02.world.json': sea, plugins: {'tide.js': tide}},
   });
   const juno = zipOf({
     'project02.character.json': characterJson('juno', 'Juno', {
@@ -534,10 +568,11 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
     }),
     world: {
       'project02.world.json': worldOf('the-yard', 'Another Yard', 'The Shed'),
+      plugins: {'tide.js': tide},
     },
   });
-  const worldFile = (id: string) =>
-    readFileSync(join(home, 'worlds', id, 'project02.world.json'), 'utf8');
+  const worldFile = (id: string, file = 'project02.world.json') =>
+    readFileSync(join(home, 'worlds', id, file), 'utf8');
 
   expect(await wire.previewCharacter(nova)).toMatchObject({
     status: 'ok',
@@ -545,6 +580,8 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
       id: 'the-sea',
       name: 'The Sea',
       places: [{name: 'The Lighthouse', icon: 'house', tint: 'blue'}],
+      plugins: [{name: 'The Tide', icon: 'waves', tint: 'teal'}],
+      pluginsMay: ['Keep its own data', 'Tell her what is happening there'],
       standing: {status: 'comes_with_her'},
     },
   });
@@ -557,10 +594,20 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
     frameOf('state_changed', {characterId: 'nova', state: 'ready'}),
   );
   expect(worldFile('the-sea')).toBe(sea);
+  expect(worldFile('the-sea', join('plugins', 'tide.js'))).toBe(tide);
   expect(readdirSync(join(home, 'characters', 'nova'))).toEqual([
     'project02.character.json',
   ]);
   expect(await wire.world('nova')).toMatchObject({name: {text: 'The Sea'}});
+
+  const say = await converse(wire, 'nova');
+
+  model.answer(reply('Hello.'));
+  await say('Hello?', 'hello');
+  expect(whatSheRead(model.requests[0])).toEqual([
+    '## world · tide',
+    'The tide is in.',
+  ]);
   expect(await wire.removeCharacter('nova')).toEqual({status: 'removed'});
   expect(worldFile('the-sea')).toBe(sea);
 
@@ -569,6 +616,8 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
       id: 'the-yard',
       name: 'The Yard',
       places: [{name: 'The Garden'}],
+      plugins: [],
+      pluginsMay: [],
       standing: {status: 'already_here'},
     },
   });
@@ -577,6 +626,7 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
     characterId: 'juno',
   });
   expect(worldFile('the-yard')).toBe(yard);
+  expect(existsSync(join(home, 'worlds', 'the-yard', 'plugins'))).toBe(false);
 });
 
 it('characters.world-not-here: a character whose world is nowhere, her file bringing none, previews it as not here in a sentence and what she comes with without it, and, added, runs without one, the stream saying so plainly as she becomes ready, and her summary after', async () => {
@@ -622,7 +672,7 @@ it('characters.world-not-here: a character whose world is nowhere, her file brin
   });
 });
 
-it('characters.add-remove-refusals: a file that is no character, one whose id differs from an installed one only in capital letters, one that brings a world other than hers, and one that comes with the app are refused and nothing is written; the character that comes with the app is not removed, nor one that is not here; and nothing is written or removed through a link', async () => {
+it('characters.add-remove-refusals: a file that is no character, one whose id differs from an installed one only in capital letters, one that brings a world other than hers, one whose world brings a plugin that does not run, and one that comes with the app are refused and nothing is written; the character that comes with the app is not removed, nor one that is not here; and nothing is written or removed through a link', async () => {
   const home = createHome({
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
@@ -636,6 +686,15 @@ it('characters.add-remove-refusals: a file that is no character, one whose id di
     }),
     world: {
       'project02.world.json': worldOf('the-yard', 'The Yard', 'The Garden'),
+    },
+  });
+  const brokenPlugin = zipOf({
+    'project02.character.json': characterJson('lyra', 'Lyra', {
+      world: 'the-sea',
+    }),
+    world: {
+      'project02.world.json': worldOf('the-sea', 'The Sea', 'The Lighthouse'),
+      plugins: {'tide.js': 'export function tells( {'},
     },
   });
 
@@ -655,6 +714,13 @@ it('characters.add-remove-refusals: a file that is no character, one whose id di
       reason: 'invalid',
       message:
         'The world this file brings is not the one the character lives in.',
+    });
+    expect(await offer(brokenPlugin)).toEqual({
+      status: 'refused',
+      reason: 'invalid',
+      message: expect.stringMatching(
+        /^This file's world\/plugins\/tide\.js is not a plugin the app can use: the plugin does not run: it threw SyntaxError/u,
+      ) as string,
     });
   }
 

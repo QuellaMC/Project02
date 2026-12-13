@@ -36,6 +36,7 @@ import {
   YouPage,
 } from './settings-pages.tsx';
 import {BotPage, TelegramPage} from './settings-telegram.tsx';
+import {PluginFilePage, WorldPluginPage} from './settings-world.tsx';
 import {characterFileTypes} from './settings.ts';
 import {
   characterName,
@@ -153,6 +154,10 @@ function HerPageShown({
       return <GetAppsPage ctx={ctx} characterId={page.characterId} />;
     case 'app-file':
       return <AppFilePage ctx={ctx} page={page} />;
+    case 'world-plugin':
+      return <WorldPluginPage ctx={ctx} page={page} />;
+    case 'plugin-file':
+      return <PluginFilePage ctx={ctx} page={page} />;
   }
 }
 

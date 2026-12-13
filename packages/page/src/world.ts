@@ -109,12 +109,12 @@ export type WorldState = Portraits & {
   readonly whose?: Whose | undefined;
 };
 
-/** Whose deed a line is, or whom a thing is from, and the name the window gives them: the person, You; the world itself, by its name; or a character, by hers. */
+/** Whose deed a line is, or whom a thing is from, and the name the window gives them: the person, You; the world itself, by its name; a character, by hers; or a plugin of the world's, by its own. */
 export type Who =
-  | {readonly kind: 'person' | 'world'; readonly name: string}
+  | {readonly kind: 'person' | 'world' | 'plugin'; readonly name: string}
   | {readonly kind: 'character'; readonly id: string; readonly name: string};
 
-/** A line of the journal as the window says it: who, what happened, the name it was written with as the window draws it, none for a line of her sleep, and when. */
+/** A line of the journal as the window says it: who, what happened, after the name of a plugin whose deed it was, the name it was written with as the window draws it, none for a line of her sleep, and when. */
 export type Line = {
   readonly who: Who;
   readonly what: string;
@@ -624,7 +624,7 @@ export function journalOf(
 /**
  * The card of the thing of id `thingId`, as `characterId`'s window shows
  * it, her words marked with `language`: its name and its note; where it
- * is; whom it is from, and when, or the world it came with; and, for a
+ * is; who left or made it, and when, or the world it came with; and, for a
  * thing the person left, whom it is for when it is for one of them, and
  * whether she has seen it. None once it is gone.
  */
@@ -648,23 +648,28 @@ export function thingCard(
     {label: 'Where', value: drawnWords(place.name, language)},
   ];
 
-  if (from.kind === 'person') {
-    facts.push(
-      {label: 'Left by', value: {text: `${from.name}, ${came}`}},
-      ...(thing.for === undefined
-        ? []
-        : [{label: 'For', value: {text: nameOf(world, thing.for)}}]),
-      {
-        label: `Seen by ${nameOf(world, characterId)}`,
-        value: {text: thing.seen.includes(characterId) ? 'Yes' : 'Not yet'},
-      },
-    );
-  } else {
-    facts.push(
-      from.kind === 'character'
-        ? {label: 'Made by', value: {text: `${from.name}, ${came}`}}
-        : {label: 'Came with', value: drawnWords(world.name, language)},
-    );
+  switch (from.kind) {
+    case 'person':
+      facts.push(
+        {label: 'Left by', value: {text: `${from.name}, ${came}`}},
+        ...(thing.for === undefined
+          ? []
+          : [{label: 'For', value: {text: nameOf(world, thing.for)}}]),
+        {
+          label: `Seen by ${nameOf(world, characterId)}`,
+          value: {text: thing.seen.includes(characterId) ? 'Yes' : 'Not yet'},
+        },
+      );
+      break;
+    case 'plugin':
+      facts.push({label: 'Left by', value: {text: `${from.name}, ${came}`}});
+      break;
+    case 'character':
+      facts.push({label: 'Made by', value: {text: `${from.name}, ${came}`}});
+      break;
+    case 'world':
+      facts.push({label: 'Came with', value: drawnWords(world.name, language)});
+      break;
   }
 
   if (thing.enough !== undefined) {
@@ -743,18 +748,20 @@ function timesLeft({left, of}: WorldEnough): string {
   return `${String(left)} ${left < of ? 'more ' : ''}${left === 1 ? 'time' : 'times'}`;
 }
 
-/** A line of the journal, its moment said as `when`, her words marked with `language`. */
+/** A line of the journal, its moment said as `when`, her words marked with `language`: a plugin's deed after its name, as `Fishing left`. */
 function lineOf(
   world: HerWorld,
   entry: WorldEntry,
   when: string,
   language: string | undefined,
 ): Line {
+  const who = whoOf(world, entry.who);
+  const deed = deeds[entry.what];
   const named = namedBy(entry);
 
   return {
-    who: whoOf(world, entry.who),
-    what: deeds[entry.what],
+    who,
+    what: who.kind === 'plugin' ? `${who.name} ${deed.toLowerCase()}` : deed,
     ...(named === undefined ? {} : {name: drawnWords(named, language)}),
     when,
   };
@@ -788,6 +795,8 @@ function whoOf(world: HerWorld, hand: WorldHand): Who {
       return {kind: 'world', name: drawnWords(world.name).text};
     case 'character':
       return {kind: 'character', id: hand.id, name: nameOf(world, hand.id)};
+    case 'plugin':
+      return {kind: 'plugin', name: hand.name};
   }
 }
 

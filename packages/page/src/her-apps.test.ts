@@ -14,7 +14,6 @@ import type {
 import {
   appFileAdded,
   appFilePreviewed,
-  appFileRefusal,
   appGiven,
   appRemoveEnded,
   appShownOf,
@@ -30,7 +29,12 @@ import {
   stripOf,
   type AppPreview,
 } from './her-apps.ts';
-import {characterTarget, settingsOpened, windowPage} from './settings.ts';
+import {
+  characterTarget,
+  scriptFileRefusal,
+  settingsOpened,
+  windowPage,
+} from './settings.ts';
 import {
   initialState,
   type Settings,
@@ -465,8 +469,8 @@ describe('her apps in the settings window', () => {
     expect(
       appFilePreviewed(initialState, 'mira', {name: 'notes.js', text}, offer),
     ).toBe(initialState);
-    expect(appFileRefusal(256 * 1024)).toBeUndefined();
-    expect(appFileRefusal(256 * 1024 + 1)).toBe(
+    expect(scriptFileRefusal('app', 256 * 1024)).toBeUndefined();
+    expect(scriptFileRefusal('app', 256 * 1024 + 1)).toBe(
       'This file is too large to be an app.',
     );
 

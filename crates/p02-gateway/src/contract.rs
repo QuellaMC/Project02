@@ -33,7 +33,9 @@ use p02_wire::{
     OpenConversationBody, OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer,
     PairingDecision, PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody,
     PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront,
-    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, Portrait,
+    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, PluginAddOutcome,
+    PluginAddRefusal, PluginPreview, PluginPreviewOutcome, PluginRemoveOutcome,
+    PluginRemoveRefusal, PluginWakeBody, PluginWakeOutcome, PluginWakeRefusal, Portrait,
     PortraitOutcome, PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready,
     Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal, RemoveThingOutcome,
     RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell,
@@ -42,7 +44,7 @@ use p02_wire::{
     StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
     TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
     WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace,
-    WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView, WorldWords,
+    WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView, WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -91,6 +93,10 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<WorldOutcome>();
     wire.written::<LeaveThingOutcome>();
     wire.written::<RemoveThingOutcome>();
+    wire.written::<PluginWakeOutcome>();
+    wire.written::<PluginPreviewOutcome>();
+    wire.written::<PluginAddOutcome>();
+    wire.written::<PluginRemoveOutcome>();
     wire.written::<NeedsOutcome>();
     wire.written::<ChatgptOutcome>();
     wire.written::<ErrorBody>();
@@ -110,6 +116,7 @@ fn walk(wire: &mut impl Wire) {
     wire.read::<AppWakeBody>();
     wire.read::<AppSignInBody>();
     wire.read::<LeaveThingBody>();
+    wire.read::<PluginWakeBody>();
     wire.read::<SwitchNeedsBody>();
     wire.read::<SetNeedSpeedBody>();
 }
@@ -397,6 +404,7 @@ fn read() -> Vec<(&'static str, Value)> {
             "LeaveThingBody",
             json!({"name": "Tulips", "kind": "flower", "place": "studio"}),
         ),
+        reads::<PluginWakeBody>("PluginWakeBody", json!({"allowed": false})),
         reads::<SwitchNeedsBody>("SwitchNeedsBody", json!({"on": false})),
         reads::<SetNeedSpeedBody>("SetNeedSpeedBody", json!({"speed": "quickly"})),
     ]
@@ -695,6 +703,15 @@ fn written() -> Vec<(&'static str, Value)> {
                         icon: "house".to_owned(),
                         tint: "blue".to_owned(),
                     }],
+                    plugins: vec![PluginPreview {
+                        name: "The Tide".to_owned(),
+                        icon: "waves".to_owned(),
+                        tint: "teal".to_owned(),
+                    }],
+                    plugins_may: vec![
+                        "Keep its own data".to_owned(),
+                        "Tell her what is happening there".to_owned(),
+                    ],
                     standing: WorldStanding::ComesWithHer,
                 })),
             },
@@ -1085,6 +1102,57 @@ fn written() -> Vec<(&'static str, Value)> {
                 message: "There is no thing \"teapot\" in The Port.".to_owned(),
             },
         ),
+        value("PluginWakeOutcome", &PluginWakeOutcome::Ok),
+        value(
+            "PluginWakeOutcome",
+            &PluginWakeOutcome::Refused {
+                reason: PluginWakeRefusal::CannotWake,
+                message: "The Tide cannot wake her, so there is nothing to change.".to_owned(),
+            },
+        ),
+        value(
+            "PluginPreviewOutcome",
+            &PluginPreviewOutcome::Ok {
+                id: id("market"),
+                name: "Market Day".to_owned(),
+                summary: "A market on the quay every Saturday".to_owned(),
+                version: "1.0.0".to_owned(),
+                icon: "bag".to_owned(),
+                tint: "orange".to_owned(),
+                it_may: vec![
+                    "Keep its own data".to_owned(),
+                    "Put things in her world".to_owned(),
+                ],
+            },
+        ),
+        value(
+            "PluginPreviewOutcome",
+            &PluginPreviewOutcome::Refused {
+                reason: PluginAddRefusal::ComesWithWorld,
+                message: "Her world comes with a plugin of the same id, The Barge.".to_owned(),
+            },
+        ),
+        value(
+            "PluginAddOutcome",
+            &PluginAddOutcome::Ok { id: id("market") },
+        ),
+        value(
+            "PluginAddOutcome",
+            &PluginAddOutcome::Refused {
+                reason: PluginAddRefusal::NoRoom,
+                message: "Her world has room for no more plugins from a file: remove one to add \
+                          another."
+                    .to_owned(),
+            },
+        ),
+        value("PluginRemoveOutcome", &PluginRemoveOutcome::Ok),
+        value(
+            "PluginRemoveOutcome",
+            &PluginRemoveOutcome::Refused {
+                reason: PluginRemoveRefusal::ComesWithWorld,
+                message: "The Barge comes with her world and cannot be removed.".to_owned(),
+            },
+        ),
         value("NeedsOutcome", &NeedsOutcome::Ok(Box::new(needs()))),
         value(
             "NeedsOutcome",
@@ -1318,6 +1386,7 @@ fn phone() -> (PhoneApp, Screen) {
 /// doing, a line of the journal about a thing and one that says what she
 /// started, each with the person's words, and a kind, which runs out; and
 /// the thing the person left.
+#[expect(clippy::too_many_lines, reason = "a thing from each hand")]
 fn world() -> (WorldView, WorldThing) {
     let id = |text: &str| Identifier::new(text).unwrap();
     let at = Timestamp::new("2026-11-26T09:00:00.000Z").unwrap();
@@ -1378,6 +1447,14 @@ fn world() -> (WorldView, WorldThing) {
                         words("Tofu", None, None),
                         WorldHand::Character { id: id("mira") },
                     ),
+                    thing(
+                        "3c9e5a7b-8d2f-4e1a-b6c4-2f8e0d1a9b57",
+                        words("マス", None, Some("Trout")),
+                        WorldHand::Plugin {
+                            id: id("fishing"),
+                            name: "Fishing".to_owned(),
+                        },
+                    ),
                     honey.clone(),
                 ],
             }],
@@ -1416,6 +1493,22 @@ fn world() -> (WorldView, WorldThing) {
                 icon: "fork".to_owned(),
                 tint: "orange".to_owned(),
                 runs_out: true,
+            }],
+            plugins: vec![WorldPlugin {
+                id: id("fishing"),
+                name: "Fishing".to_owned(),
+                summary: "Fish to catch off the quay".to_owned(),
+                version: "1.0.0".to_owned(),
+                icon: "fish".to_owned(),
+                tint: "cyan".to_owned(),
+                it_may: vec![
+                    "Keep its own data".to_owned(),
+                    "Put things in her world".to_owned(),
+                    "Wake her when something happens".to_owned(),
+                ],
+                wakes: true,
+                may_wake: false,
+                added: true,
             }],
         },
         honey,

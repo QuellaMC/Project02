@@ -1,3 +1,4 @@
+use p02_box::MemberError;
 use p02_contracts::{InputContractError, StoreError, ToolInputRejection};
 use p02_shared::{BoundJsonError, Identifier};
 
@@ -18,17 +19,8 @@ pub enum PackageError {
     NotAManifest(serde_json::Error),
     #[error("manifest format must be \"project02.app.v1\"")]
     Format,
-    #[error("manifest id must be in lowercase")]
-    IdCase,
-    /// A field that must hold words, by its place in the manifest.
-    #[error("manifest {0} must not be blank")]
-    Blank(String),
-    /// A field that must hold one line of words, by its place in the
-    /// manifest.
-    #[error("manifest {0} must be one line that is not blank")]
-    NotOneLine(String),
-    #[error("manifest version must be three numbers with dots, such as 1.0.0")]
-    Version,
+    #[error(transparent)]
+    Member(#[from] MemberError),
     #[error("manifest views must hold one view at least")]
     NoViews,
     #[error("manifest names the view \"{0}\" more than once")]

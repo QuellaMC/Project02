@@ -633,7 +633,7 @@ function ThingRow({
   );
 }
 
-/** A line of the journal: who, what happened with the name it names in semibold, and when. A reader of the screen hears who it was. */
+/** A line of the journal: who, what happened with the name it names in semibold, and when. A reader of the screen hears who it was, which a plugin's line says in its words. */
 function LineRow({line}: {readonly line: Line}) {
   const {who} = line;
 
@@ -649,7 +649,9 @@ function LineRow({line}: {readonly line: Line}) {
         <SolidTile icon="globe" tint="green" size={28} />
       )}
       <span className="world-name">
-        <span className="visually-hidden">{`${who.name}: `}</span>
+        {who.kind === 'plugin' ? null : (
+          <span className="visually-hidden">{`${who.name}: `}</span>
+        )}
         {line.name === undefined ? (
           line.what
         ) : (

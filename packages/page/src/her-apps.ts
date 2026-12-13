@@ -43,22 +43,6 @@ const appStore = 'store';
 /** The Clock, which her phone comes with. */
 const clock = 'clock';
 
-/** What the file chooser offers for an app: its one file, a script. */
-export const appFileTypes = '.js,text/javascript';
-
-/** The largest app file: what a text file holds, which the daemon reads no larger. */
-const appFileBytes = 256 * 1024;
-
-/**
- * Why the page does not send a chosen file, by its size: none larger than
- * an app file can be is ever sent.
- */
-export function appFileRefusal(size: number): string | undefined {
-  return size > appFileBytes
-    ? 'This file is too large to be an app.'
-    : undefined;
-}
-
 /** Whether her settings give her a phone, as her view says. */
 export function hasPhone(view: OkView): boolean {
   return sectionOf(view, 'plugins', phonePlugin)?.enabled === true;
@@ -361,10 +345,6 @@ export function storeRows(
 
 /** What an app's file would put on her phone, as the daemon previews it. */
 export type AppPreview = Extract<AppPreviewOutcome, {status: 'ok'}>;
-
-/** Said of every app from a file, before it is added. */
-export const unreadWarning =
-  'Nobody at Project02 has read this app. Add it only if it comes from someone you trust.';
 
 /** The version of it on her phone that adding the app replaces, whose data stays; nothing when her phone has none. */
 export function replacesLine(preview: AppPreview): string | undefined {

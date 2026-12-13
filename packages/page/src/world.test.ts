@@ -73,6 +73,7 @@ function thing(
 const world = {kind: 'world'} as const;
 const person = {kind: 'person'} as const;
 const mira = {kind: 'character', id: 'mira'} as const;
+const fishing = {kind: 'plugin', id: 'fishing', name: 'Fishing'} as const;
 
 /** Who a line of the journal is by, as the window names them. */
 const you = {kind: 'person', name: 'You'} as const;
@@ -111,7 +112,7 @@ const miraThere: WorldCharacter = {
 /**
  * The Port: Mira in the studio since 10:10 today; in the flat a table of
  * the world's, honey the person left that she has not seen, and tea she
- * has; a pencil she made; and a journal of eleven lines over three days.
+ * has; a pencil she made; and a journal of twelve lines over three days.
  */
 const port: HerWorld = {
   status: 'ok',
@@ -144,6 +145,7 @@ const port: HerWorld = {
       doing: {text: 'Folding paper'},
     },
     entry('25T18:05', person, 'removed', 'The Flat', 'Bread'),
+    entry('25T08:00', fishing, 'left', 'The Flat', 'Trout'),
     entry('25T07:45', mira, 'finished', 'The Flat', 'Toast'),
     entry('25T07:00', mira, 'woke_up', 'The Flat'),
     entry('25T00:20', mira, 'went_to_sleep', 'The Flat'),
@@ -154,6 +156,7 @@ const port: HerWorld = {
     {id: 'gift', name: 'Gift', icon: 'gift', tint: 'pink', runsOut: false},
     {id: 'food', name: 'Food', icon: 'fork', tint: 'orange', runsOut: true},
   ],
+  plugins: [],
 };
 
 /** The Port with Juno living there too, in the bakery since 9:00 today. */
@@ -305,7 +308,7 @@ describe("her world's window", () => {
     ]);
   });
 
-  it('says the journal by day, newest first, each day in the words the chat gives a day and each line with its time, who did what, and the name it was written with or what she started, none on a line of her sleep, a character the world no longer has by her id', () => {
+  it("says the journal by day, newest first, each day in the words the chat gives a day and each line with its time, who did what, a plugin's deed after its name, and the name it was written with or what she started, none on a line of her sleep, a character the world no longer has by her id", () => {
     expect(journalOf(port, london)).toEqual([
       {
         day: 'Today',
@@ -346,6 +349,12 @@ describe("her world's window", () => {
             when: '9:15 PM',
           },
           {who: you, what: 'Removed', name: {text: 'Bread'}, when: '6:05 PM'},
+          {
+            who: {kind: 'plugin', name: 'Fishing'},
+            what: 'Fishing left',
+            name: {text: 'Trout'},
+            when: '8:00 AM',
+          },
           {who: her, what: 'Finished', name: {text: 'Toast'}, when: '7:45 AM'},
           {who: her, what: 'Woke up', when: '7:00 AM'},
           {who: her, what: 'Went to sleep', when: '12:20 AM'},
@@ -430,7 +439,7 @@ describe("her world's window", () => {
     ]);
   });
 
-  it("gives a thing's card where it is and whom it is from and when, or the world it came with, for a thing the person left whether she has seen it and, on its card and its row, whom it is for, and for a thing that runs out how many times it is still enough for; and none once it is gone", () => {
+  it("gives a thing's card where it is and who left or made it and when, or the world it came with, for a thing the person left whether she has seen it and, on its card and its row, whom it is for, and for a thing that runs out how many times it is still enough for; and none once it is gone", () => {
     const factsOf = (id: string, within = port) =>
       thingCard(within, 'mira', id, london)?.facts.map(
         ({label, value}) => `${label}: ${value.text}`,
@@ -473,6 +482,23 @@ describe("her world's window", () => {
     expect(factsOf('proofs')).toEqual([
       'Where: The Studio',
       'Came with: The Port',
+    ]);
+    expect(
+      factsOf('trout', {
+        ...port,
+        places: [
+          place('lake', 'The Lake', [
+            thing('trout', fishing, {
+              came: at('26T10:05'),
+              enough: {left: 1, of: 1},
+            }),
+          ]),
+        ],
+      }),
+    ).toEqual([
+      'Where: The Lake',
+      'Left by: Fishing, 10:05 AM',
+      'Enough For: 1 time',
     ]);
     expect(thingCard(port, 'mira', 'gone', london)).toBeUndefined();
 
