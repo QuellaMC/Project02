@@ -77,5 +77,5 @@ pub use world::{
     PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeBody,
     PluginWakeOutcome, PluginWakeRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter,
     WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
-    WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
+    WorldPassage, WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
 };

@@ -6098,6 +6098,33 @@
       ],
       "description": "The world a character lives in as it stands; or why it was not read."
     },
+    "WorldPassage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "words",
+        "text"
+      ],
+      "description": "A passage of what is known about a world, as its package words it: its\nname, its file's without `.md`; its title; the words that bring it to\nher mind, in their order; and its text, its own line breaks and blank\nlines kept."
+    },
     "WorldPlace": {
       "type": "object",
       "properties": {
@@ -6380,6 +6407,12 @@
           "items": {
             "$ref": "#/$defs/WorldPlugin"
           }
+        },
+        "lore": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorldPassage"
+          }
         }
       },
       "required": [
@@ -6389,9 +6422,10 @@
         "characters",
         "journal",
         "kinds",
-        "plugins"
+        "plugins",
+        "lore"
       ],
-      "description": "Everything a person sees of a world: its id and name; its places in\ntheir order, each with its things in the order they came; who is where\nand since when, each character the home has by her display name; the\nnewest 200 lines of its journal, newest first; the kinds a thing can be\nleft as; and its plugins, its package's, then those the person added,\nin the order they added them."
+      "description": "Everything a person sees of a world: its id and name; its places in\ntheir order, each with its things in the order they came; who is where\nand since when, each character the home has by her display name; the\nnewest 200 lines of its journal, newest first; the kinds a thing can be\nleft as; its plugins, its package's, then those the person added, in\nthe order they added them; and its lore, the passages its package\nholds, in their order, none when no package of it is here."
     },
     "WorldWords": {
       "type": "object",

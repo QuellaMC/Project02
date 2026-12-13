@@ -99,6 +99,11 @@ impl Passage {
     }
 
     #[must_use]
+    pub fn words(&self) -> &[String] {
+        &self.words
+    }
+
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }

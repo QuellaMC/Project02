@@ -1,20 +1,23 @@
 /**
  * Her world in the settings window: where she would live, as the preview
  * of her file says it; where she lives, as her page shows it from her
- * world as last read, with its plugins, each on a page of its own; a
- * plugin's file the person chose for it; and how each read and each
- * answer to the person's act lands in the window. Every name is the
- * daemon's. Nothing here touches the DOM or reads a clock.
+ * world as last read, with its lore, on a page of its own with a page for
+ * each passage, and its plugins, each on a page of its own; a plugin's
+ * file the person chose for it; and how each read and each answer to the
+ * person's act lands in the window. Every name is the daemon's. Nothing
+ * here touches the DOM or reads a clock.
  */
 import type {
   PluginAddOutcome,
   PluginPreviewOutcome,
   PluginRemoveOutcome,
   WorldOutcome,
+  WorldPassage,
   WorldPlugin,
   WorldPreview,
   WorldView,
 } from '@project02/wire/contract';
+import {parentOf} from './settings-model.ts';
 import {settingsOpened, windowPage} from './settings.ts';
 import {noticed, type SettingsPage, type WebState} from './store.ts';
 import type {Clock, Form} from './thread-layout.ts';
@@ -45,12 +48,24 @@ export type WorldOffered = {
   readonly note?: string;
 };
 
-/** What her page's World group says of her world as last read: where she is and since when, while she is there, who else lives there, and its plugins. */
+/** What her page's World group says of her world as last read: where she is and since when, while she is there, who else lives there, how many passages its lore holds, and its plugins. */
 export type WorldShown = {
   readonly now?: readonly Form[];
   readonly others: readonly {readonly id: string; readonly name: string}[];
+  /** How many passages its lore holds, as its row says it: none before her world was read, and none for one that knows nothing. */
+  readonly passages?: string;
   /** Its package's plugins, then those the person added, once her world was read: none before, and none while she lives in none. */
   readonly plugins?: readonly WorldPlugin[];
+};
+
+/** Lore's page as it is drawn: the name of her world as the person reads it, and each passage of its lore in its order, by its name, with its title and its first three words on one line. */
+export type LoreShown = {
+  readonly world: string;
+  readonly passages: readonly {
+    readonly name: string;
+    readonly title: string;
+    readonly words: string;
+  }[];
 };
 
 /** A plugin's page as it is drawn: the plugin; the name of the world it is in, as the person reads it; and the line under its card, with that world, its version and where it came from. */
@@ -101,12 +116,14 @@ function counted(items: readonly unknown[], one: string): string {
   return `${String(items.length)} ${one}${items.length === 1 ? '' : 's'}`;
 }
 
-/** The character whose world a page shows: her page, the page of a plugin of her world, and a plugin's file for it. */
+/** The character whose world a page shows: her page, Lore and a passage's page, the page of a plugin of her world, and a plugin's file for it. */
 export function worldCharacterOf(
   page: SettingsPage | undefined,
 ): string | undefined {
   switch (page?.kind) {
     case 'character':
+    case 'lore':
+    case 'passage':
     case 'world-plugin':
     case 'plugin-file':
       return page.characterId;
@@ -116,10 +133,12 @@ export function worldCharacterOf(
 }
 
 /**
- * Her world as a read found it, or why it did not. A plugin's page whose
- * plugin her world no longer lists, removed here or anywhere, gives way to
- * her page, which says why; so does a plugin's page or file while her
- * world could not be read.
+ * Her world as a read found it, or why it did not. A page of her world
+ * whose passage or plugin the read no longer holds gives way to the page
+ * it opens from, as far up as her page, which says why: a passage's page
+ * to Lore, Lore with no passage left to hers, and a plugin's page whose
+ * plugin was removed, here or anywhere, to hers; so does every page of her
+ * world but hers while it could not be read.
  */
 export function herWorldRead(
   state: WebState,
@@ -140,14 +159,37 @@ export function herWorldRead(
     },
   };
   const page = windowPage(state);
-  const gone =
-    (page?.kind === 'world-plugin' || page?.kind === 'plugin-file') &&
-    page.characterId === characterId &&
-    (outcome.status !== 'ok' ||
-      (page.kind === 'world-plugin' &&
-        !outcome.plugins.some(plugin => plugin.id === page.pluginId)));
 
-  return gone ? settingsOpened(read, {kind: 'character', characterId}) : read;
+  if (page === undefined || worldCharacterOf(page) !== characterId) {
+    return read;
+  }
+
+  const stands = standing(page, outcome);
+
+  return stands === page ? read : settingsOpened(read, stands);
+}
+
+/** The page of her world that stands once `world` is read: `page` while `world` has what it shows, else the page it opens from, judged the same way. */
+function standing(page: SettingsPage, world: WorldOutcome): SettingsPage {
+  const up = parentOf(page);
+
+  return up === undefined || shows(page, world) ? page : standing(up, world);
+}
+
+/** Whether `world` as read has what `page` shows: Lore while it knows anything, a passage's page while it holds the passage, a plugin's page while it lists the plugin, and a plugin's file while it was read. */
+function shows(page: SettingsPage, world: WorldOutcome): boolean {
+  switch (page.kind) {
+    case 'lore':
+      return loreShownOf(world) !== undefined;
+    case 'passage':
+      return passageOf(world, page.passage) !== undefined;
+    case 'world-plugin':
+      return pluginShownOf(world, page.pluginId) !== undefined;
+    case 'plugin-file':
+      return world.status === 'ok';
+    default:
+      return true;
+  }
 }
 
 /** What her page shows of `world`, at the viewer's `clock`, her words marked with `language`: nothing while it was not read. */
@@ -176,6 +218,9 @@ export function worldShown(
     others: world.characters
       .filter(held => held.id !== characterId)
       .map(held => ({id: held.id, name: held.displayName})),
+    ...(world.lore.length === 0
+      ? {}
+      : {passages: counted(world.lore, 'Passage')}),
     plugins: world.plugins,
   };
 }
@@ -204,6 +249,32 @@ export function pluginShownOf(
         world: name,
         line: `In ${name}. Version ${plugin.version}, ${plugin.added ? 'from a file' : 'comes with the world'}.`,
       };
+}
+
+/** Lore's page, from her world as last read: none while it knows nothing. */
+export function loreShownOf(
+  world: WorldOutcome | undefined,
+): LoreShown | undefined {
+  return world?.status !== 'ok' || world.lore.length === 0
+    ? undefined
+    : {
+        world: worldNameOf(world),
+        passages: world.lore.map(({name, title, words}) => ({
+          name,
+          title,
+          words: words.slice(0, 3).join(', '),
+        })),
+      };
+}
+
+/** The passage of her world's lore named `passage`, as last read: none while her world does not hold it. */
+export function passageOf(
+  world: WorldOutcome | undefined,
+  passage: string,
+): WorldPassage | undefined {
+  return world?.status === 'ok'
+    ? world.lore.find(held => held.name === passage)
+    : undefined;
 }
 
 type PluginFile = Extract<SettingsPage, {kind: 'plugin-file'}>;

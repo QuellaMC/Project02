@@ -1153,21 +1153,21 @@ export function connectorArt(connectorId: string): Art {
     : {icon: 'grid', tint: 'gray'};
 }
 
-/** The page a sub-page opens from, which its Back button returns to; none for a page of the sidebar. */
+/** The page a sub-page opens from, which its Back button returns to: none for a page of the sidebar, and her page for every page of hers not named here. */
 export function parentOf(page: SettingsPage): SettingsPage | undefined {
   switch (page.kind) {
-    case 'feature':
-    case 'character-model':
-    case 'translation-notes':
-    case 'needs':
-    case 'remove':
-    case 'app':
-    case 'get-apps':
-    case 'world-plugin':
-    case 'plugin-file':
-      return {kind: 'character', characterId: page.characterId};
+    case 'you':
+    case 'character':
+    case 'model':
+    case 'telegram':
+    case 'connection':
+    case 'advanced':
+    case 'add':
+      return undefined;
     case 'app-file':
       return {kind: 'get-apps', characterId: page.characterId};
+    case 'passage':
+      return {kind: 'lore', characterId: page.characterId};
     case 'bot':
       return page.from === 'telegram' || page.target.scope === 'global'
         ? {kind: 'telegram'}
@@ -1186,7 +1186,7 @@ export function parentOf(page: SettingsPage): SettingsPage | undefined {
             appId: page.from.appId,
           };
     default:
-      return undefined;
+      return {kind: 'character', characterId: page.characterId};
   }
 }
 

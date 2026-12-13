@@ -1220,7 +1220,7 @@ it('world.needs-refused: her needs are refused plainly, read or set, for a chara
   });
 });
 
-it("world.view: in a fresh home a client reads Mira's world as it stands: its places in their order, each with the things her package brings in theirs, from the world itself and seen by nobody, Mira at its first place, an empty journal, the kinds a thing can be left as, and no plugin, as its package brings none; with no translator between her and the person, each name is as her package wrote it and no model is asked", async () => {
+it("world.view: in a fresh home a client reads Mira's world as it stands: its places in their order, each with the things her package brings in theirs, from the world itself and seen by nobody, Mira at its first place, an empty journal, the kinds a thing can be left as, and no plugin and no lore, as its package brings neither; with no translator between her and the person, each name is as her package wrote it and no model is asked", async () => {
   const model = await startModelServer();
   const wire = wireOf(await startDaemon(miraHome(model)));
   const fromTheWorld = (name: string, icon: string, tint: string) => ({
@@ -1310,6 +1310,7 @@ it("world.view: in a fresh home a client reads Mira's world as it stands: its pl
       {id: 'other', name: 'Other', icon: 'grid', tint: 'gray', runsOut: false},
     ],
     plugins: [],
+    lore: [],
   });
   expect(model.requests).toEqual([]);
 });
@@ -2098,32 +2099,30 @@ it('world.not-translated: what the person leaves that cannot be put into her lan
   expect(world.journal).toEqual([]);
 });
 
-it("world.lore: a passage of her world's lore comes back to her whole, its paragraphs kept, as a memory of her own, when the person's line holds one of its words in any capitals, and her world's notes and what its plugins tell her are as they were; a line that holds its words only inside longer ones, or touches nothing, brings none, and a line that touches four brings the first three in her world's order", async () => {
+it("world.lore: a passage of her world's lore comes back to her whole, its paragraphs kept, as a memory of her own, when the person's line holds one of its words in any capitals, and her world's notes and what its plugins tell her are as they were; a line that holds its words only inside longer ones, or touches nothing, brings none, and a line that touches four brings the first three in her world's order; and her world as a client reads it holds its passages in that order, each by its name with its title, its words and its text", async () => {
   const model = await startModelServer();
-  const say = await converse(
-    wireOf(
-      await startDaemon(
-        createHome({
-          'config.json': configJson({project02: model.settings}),
-          characters: {
-            juno: {
-              'project02.character.json': characterJson('juno', 'Juno', {
-                world: 'the-yard',
-              }),
-            },
+  const wire = wireOf(
+    await startDaemon(
+      createHome({
+        'config.json': configJson({project02: model.settings}),
+        characters: {
+          juno: {
+            'project02.character.json': characterJson('juno', 'Juno', {
+              world: 'the-yard',
+            }),
           },
-          worlds: {
-            'the-yard': {
-              ...yardPackage['the-yard'],
-              plugins: {'rain.js': rain},
-              lore: yardLore,
-            },
+        },
+        worlds: {
+          'the-yard': {
+            ...yardPackage['the-yard'],
+            plugins: {'rain.js': rain},
+            lore: yardLore,
           },
-        }),
-      ),
+        },
+      }),
     ),
-    'juno',
   );
+  const say = await converse(wire, 'juno');
   const bench = [
     '- Grandfather built the bench from the old barn door.',
     '',
@@ -2158,6 +2157,34 @@ it("world.lore: a passage of her world's lore comes back to her whole, its parag
     ...bench,
     '- The gate sticks in wet weather.',
     '- Three hens, each named after an aunt.',
+  ]);
+  expect(
+    ((await wire.world('juno')) as {readonly lore: readonly unknown[]}).lore,
+  ).toEqual([
+    {
+      name: 'bench',
+      title: 'The Bench',
+      words: ['bench'],
+      text: 'Grandfather built the bench from the old barn door.\n\nIt wobbles if two sit at one end.',
+    },
+    {
+      name: 'gate',
+      title: 'The Gate',
+      words: ['gate', 'latch'],
+      text: 'The gate sticks in wet weather.',
+    },
+    {
+      name: 'hens',
+      title: 'The Hens',
+      words: ['hen', 'hens', 'eggs'],
+      text: 'Three hens, each named after an aunt.',
+    },
+    {
+      name: 'kettle',
+      title: 'The Kettle',
+      words: ['kettle', 'tea'],
+      text: 'The kettle whistles half a note flat.',
+    },
   ]);
 });
 

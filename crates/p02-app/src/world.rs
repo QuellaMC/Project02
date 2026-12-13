@@ -42,12 +42,12 @@ use p02_wire::{
     PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeOutcome,
     PluginWakeRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter, WorldDeed,
     WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
-    WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
+    WorldPassage, WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
 };
 use p02_world::{
     Deed, Entry, FULL, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, NeedsDefinition,
-    NeedsError, NeedsNow, Plugin, PluginView, RemoveError, Speed, Step, Thing, View,
-    WorldPluginError, it_may,
+    NeedsError, NeedsNow, Passage, Plugin, PluginView, RemoveError, Speed, Step, Thing, View,
+    WorldDefinition, WorldPluginError, it_may,
 };
 
 use crate::character::{plan_sign_in, translator};
@@ -135,7 +135,7 @@ impl Daemon {
         };
         let view = self.translated(&her, view).await;
 
-        WorldOutcome::Ok(shown(&her, view, &discovery))
+        WorldOutcome::Ok(Box::new(shown(&her, view, &discovery)))
     }
 
     /// Leaves `thing` in a place of the world `character` lives in, from
@@ -813,7 +813,8 @@ impl HerWorld {
 /// there that `discovery` holds, by her display name, the kinds a thing can
 /// be left as, and each name and note, and what she is doing or started,
 /// with the person's form of it, their words for it only while her
-/// translator stands between them.
+/// translator stands between them; and its lore, as its package words it,
+/// none while no package of it is here.
 fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
     let translated = her.translator.is_some();
     let View {
@@ -896,6 +897,23 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
             })
             .collect(),
         plugins: plugins.into_iter().map(plugin_shown).collect(),
+        lore: her
+            .world
+            .package
+            .iter()
+            .flat_map(WorldDefinition::lore)
+            .map(passage_shown)
+            .collect(),
+    }
+}
+
+/// A passage of her world's lore as her page shows it.
+fn passage_shown(passage: &Passage) -> WorldPassage {
+    WorldPassage {
+        name: passage.name().to_owned(),
+        title: passage.title().to_owned(),
+        words: passage.words().to_vec(),
+        text: passage.text().to_owned(),
     }
 }
 

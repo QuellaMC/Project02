@@ -424,22 +424,26 @@ export function PageHeader({
   );
 }
 
-/** A sub-page's header: the way back, its title, and a line under it. */
+/** A sub-page's header: the way back, its title, in `lang` when it is known, and a line under it. */
 export function SubHeader({
   back,
   onBack,
   title,
+  lang,
   blurb,
 }: {
   readonly back: string;
   readonly onBack: () => void;
   readonly title: string;
+  readonly lang?: string | undefined;
   readonly blurb?: string;
 }) {
   return (
     <header className="sub-header">
       <BackButton label={back} onClick={onBack} />
-      <h2 className="page-title">{title}</h2>
+      <h2 className="page-title" lang={lang}>
+        {title}
+      </h2>
       {blurb === undefined ? null : <p className="page-subtitle">{blurb}</p>}
     </header>
   );

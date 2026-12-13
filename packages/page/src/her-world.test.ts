@@ -4,6 +4,7 @@ import type {
   PluginPreviewOutcome,
   WorldCharacter,
   WorldOutcome,
+  WorldPassage,
   WorldPlugin,
   WorldPreview,
 } from '@project02/wire/contract';
@@ -86,7 +87,7 @@ const plugins = [
   plugin('market', 'Market Day', {added: true}),
 ];
 
-/** The Port, Mira in the bakery since 5:40 PM, Juno with her when `shared`, and its two plugins. */
+/** The Port, Mira in the bakery since 5:40 PM, Juno with her when `shared`, its two plugins, and no lore. */
 function port(shared: boolean): WorldOutcome {
   return {
     status: 'ok',
@@ -115,6 +116,7 @@ function port(shared: boolean): WorldOutcome {
     journal: [],
     kinds: [],
     plugins,
+    lore: [],
   };
 }
 
@@ -170,9 +172,11 @@ describe('her world in the settings window', () => {
     ).toEqual({name: 'the-yard', note: 'Her world "the-yard" is not here.'});
   });
 
-  it("is read by her page, the page of a plugin of her world and a plugin's file for it, keeps her newest read, and says where she is since when while she is there, in the words the person reads, who else lives there, and its plugins", () => {
+  it("is read by her page, Lore and a passage's page, the page of a plugin of her world and a plugin's file for it, keeps her newest read, and says where she is since when while she is there, in the words the person reads, who else lives there, and its plugins", () => {
     const pages: readonly (SettingsPage | undefined)[] = [
       herPage,
+      {kind: 'lore', characterId: 'mira'},
+      {kind: 'passage', characterId: 'mira', passage: 'ferry'},
       {kind: 'world-plugin', characterId: 'mira', pluginId: 'barge'},
       {
         kind: 'plugin-file',
@@ -186,6 +190,8 @@ describe('her world in the settings window', () => {
     const read = windowOn(herPage, port(false));
 
     expect(pages.map(worldCharacterOf)).toEqual([
+      'mira',
+      'mira',
       'mira',
       'mira',
       'mira',
@@ -222,12 +228,29 @@ describe('her world in the settings window', () => {
     expect(worldShown(undefined, 'mira', london)).toEqual({others: []});
   });
 
-  it("draws a plugin's page with the world it is in, its version and whether it comes with the world or from a file; and the page of one her world no longer lists, removed here or anywhere, gives way to her page, as a plugin's page or file does while her world cannot be read", () => {
+  it("draws a plugin's page with the world it is in, its version and whether it comes with the world or from a file; and the page of one her world no longer lists, removed here or anywhere, gives way to her page, as a plugin's page or file does while her world cannot be read; a passage's page whose passage her world no longer holds gives way to Lore, and to her page once her world knows nothing or cannot be read", () => {
     const bargePage = {
       kind: 'world-plugin',
       characterId: 'mira',
       pluginId: 'barge',
     } as const;
+    const lorePage = {kind: 'lore', characterId: 'mira'} as const;
+    const ferryPage = {
+      kind: 'passage',
+      characterId: 'mira',
+      passage: 'ferry',
+    } as const;
+    const passage = (name: string): WorldPassage => ({
+      name,
+      title: name,
+      words: [name],
+      text: `The ${name} of The Port.`,
+    });
+    const knowing = {
+      ...port(false),
+      lore: [passage('ferry'), passage('ovens')],
+    };
+    const forgot = {...knowing, lore: knowing.lore.slice(1)};
     const marketFile = {
       kind: 'plugin-file',
       characterId: 'mira',
@@ -258,6 +281,10 @@ describe('her world in the settings window', () => {
     expect(
       windowPage(herWorldRead(windowOn(bargePage), 'nova', unread)),
     ).toEqual(bargePage);
+    expect(windowPage(windowOn(ferryPage, knowing))).toEqual(ferryPage);
+    expect(windowPage(windowOn(ferryPage, forgot))).toEqual(lorePage);
+    expect(windowPage(windowOn(ferryPage, port(false)))).toEqual(herPage);
+    expect(windowPage(windowOn(ferryPage, unread))).toEqual(herPage);
   });
 
   it("offers a plugin from a file: the offer keeps the file's text only while it holds a plugin, says nobody read it, and a file too large to be a plugin is never sent; adding it opens its page, a refusal stays on the offer, and an offer the person left hears it as a notice; removed, its page gives way to hers, and a removal refused stays on its page, asking, or is a notice once the person left", () => {
