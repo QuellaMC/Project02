@@ -3,26 +3,20 @@
 //! in, and, in an action, the internet and a model through the call's
 //! caller.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
 
-use jiff::civil::{DateTime, Time};
-use jiff::tz::TimeZone;
+use p02_box::{Host as _, Now, argument, object, to_script};
 use p02_core::Timestamp;
-use rquickjs::function::Rest;
-use rquickjs::{Ctx, Exception, Function, Object, Value};
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use rquickjs::{Ctx, Exception, Object, Value};
+use serde::Deserialize;
+use serde_json::Map;
 
 use crate::ai::{ASK, Posed, Question, UNASKED};
 use crate::data::{Kept, Ring};
 use crate::exchange::{Ask, Asking, End, Exchange};
 use crate::net::{FETCH, Fetch, OFFLINE, Requested};
-use crate::time::{self, Now};
 
-const GET: &str = "phone.storage.get takes a key, which is text";
-const SET: &str = "phone.storage.set takes a key, which is text, and a value JSON can hold";
-const REMOVE: &str = "phone.storage.remove takes a key, which is text";
 const SET_RING: &str = "phone.rings.set takes {id, at, title, body}: an id that is not blank, \
                         at in whole milliseconds since the epoch, a title of one line that is \
                         not blank, of 40 characters at most, and, if it has one, a body of one \
@@ -34,13 +28,6 @@ const BODY_LIMIT: usize = 120;
 const UNWAKING: &str = "phone.rings.set sets no ring here: an app must say it wakes her, with \
                         wakes: true in its manifest, to set a ring";
 const CANCEL_RING: &str = "phone.rings.cancel takes the id of a ring, which is text";
-const LOCAL: &str = "phone.time.local takes a time in whole milliseconds since the epoch and \
-                     the IANA name of a time zone, both optional";
-const AT: &str = "phone.time.at takes {year, month, day, hour, minute}: a day on the calendar, \
-                  an hour from 0 to 23 and a minute from 0 to 59";
-const NEXT: &str = "phone.time.next takes {hour, minute, weekdays}: an hour from 0 to 23, a \
-                    minute from 0 to 59 and, if it has them, weekdays, a list of days from 1 \
-                    (Monday) to 7 (Sunday)";
 
 /// What a call may change of what its app keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,9 +51,6 @@ pub(crate) struct Host {
     asking: Option<Asking>,
 }
 
-/// A function of `phone`, given the arguments it was called with.
-type Method = for<'js> fn(&Host, &Ctx<'js>, &[Value<'js>]) -> rquickjs::Result<Value<'js>>;
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RingArgument {
@@ -74,24 +58,6 @@ struct RingArgument {
     at: i64,
     title: String,
     body: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AtArgument {
-    year: i16,
-    month: i8,
-    day: i8,
-    hour: i8,
-    minute: i8,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NextArgument {
-    hour: i8,
-    minute: i8,
-    weekdays: Option<Vec<i8>>,
 }
 
 impl Host {
@@ -109,109 +75,10 @@ impl Host {
         self.kept.borrow().clone()
     }
 
-    /// Whether the run ended at an ask: from then on, it stops at once.
-    pub(crate) fn ended(&self) -> bool {
-        self.asking.as_ref().is_some_and(Asking::ended)
-    }
-
     /// How the run ended at an ask, taken once it is over; none when it
     /// did not.
     pub(crate) fn end(&self) -> Option<End> {
         self.asking.as_ref().and_then(Asking::end)
-    }
-
-    /// Puts `phone` among the context's globals.
-    pub(crate) fn install(self: &Rc<Self>, ctx: &Ctx<'_>) -> rquickjs::Result<()> {
-        let phone = Object::new(ctx.clone())?;
-
-        phone.set(
-            "storage",
-            self.object(
-                ctx,
-                &[
-                    ("get", Self::get),
-                    ("set", Self::set),
-                    ("remove", Self::remove),
-                ],
-            )?,
-        )?;
-        phone.set(
-            "rings",
-            self.object(
-                ctx,
-                &[
-                    ("set", Self::set_ring),
-                    ("cancel", Self::cancel_ring),
-                    ("list", Self::list_rings),
-                ],
-            )?,
-        )?;
-        phone.set(
-            "time",
-            self.object(
-                ctx,
-                &[
-                    ("now", Self::now),
-                    ("local", Self::local),
-                    ("at", Self::at),
-                    ("next", Self::next),
-                ],
-            )?,
-        )?;
-        phone.set("net", self.object(ctx, &[("fetch", Self::fetch)])?)?;
-        phone.set("ai", self.object(ctx, &[("ask", Self::ask)])?)?;
-        ctx.globals().set("phone", phone)
-    }
-
-    /// An object whose functions are `methods` of this host.
-    fn object<'js>(
-        self: &Rc<Self>,
-        ctx: &Ctx<'js>,
-        methods: &[(&str, Method)],
-    ) -> rquickjs::Result<Object<'js>> {
-        let object = Object::new(ctx.clone())?;
-
-        for &(name, method) in methods {
-            let host = Rc::clone(self);
-            let function = Function::new(
-                ctx.clone(),
-                move |ctx: Ctx<'js>, arguments: Rest<Value<'js>>| method(&host, &ctx, &arguments.0),
-            )?;
-
-            object.set(name, function)?;
-        }
-
-        Ok(object)
-    }
-
-    fn get<'js>(&self, ctx: &Ctx<'js>, arguments: &[Value<'js>]) -> rquickjs::Result<Value<'js>> {
-        let key: String = argument(ctx, arguments.first(), GET)?;
-        let value = self.kept.borrow().storage.get(&key).cloned();
-
-        to_script(ctx, &value)
-    }
-
-    fn set<'js>(&self, ctx: &Ctx<'js>, arguments: &[Value<'js>]) -> rquickjs::Result<Value<'js>> {
-        self.writes(ctx, "phone.storage.set")?;
-
-        let key: String = argument(ctx, arguments.first(), SET)?;
-        let value: serde_json::Value = argument(ctx, arguments.get(1), SET)?;
-
-        self.kept.borrow_mut().storage.insert(key, value);
-        Ok(Value::new_undefined(ctx.clone()))
-    }
-
-    fn remove<'js>(
-        &self,
-        ctx: &Ctx<'js>,
-        arguments: &[Value<'js>],
-    ) -> rquickjs::Result<Value<'js>> {
-        self.writes(ctx, "phone.storage.remove")?;
-
-        let key: String = argument(ctx, arguments.first(), REMOVE)?;
-
-        self.kept.borrow_mut().storage.remove(&key);
-        Ok(Value::new_undefined(ctx.clone()))
     }
 
     fn set_ring<'js>(
@@ -268,74 +135,6 @@ impl Host {
         to_script(ctx, &rings)
     }
 
-    fn now<'js>(&self, ctx: &Ctx<'js>, _: &[Value<'js>]) -> rquickjs::Result<Value<'js>> {
-        to_script(ctx, &self.now.millis())
-    }
-
-    fn local<'js>(&self, ctx: &Ctx<'js>, arguments: &[Value<'js>]) -> rquickjs::Result<Value<'js>> {
-        let at: Option<i64> = argument(ctx, arguments.first(), LOCAL)?;
-        let zone: Option<String> = argument(ctx, arguments.get(1), LOCAL)?;
-        let at = match at {
-            Some(at) => jiff::Timestamp::from_millisecond(at)
-                .map_err(|_| Exception::throw_type(ctx, LOCAL))?,
-            None => self.now.moment(),
-        };
-        let zone = match zone {
-            Some(name) => TimeZone::get(&name).map_err(|_| {
-                Exception::throw_type(
-                    ctx,
-                    &format!(
-                        "phone.time.local knows no time zone \"{name}\": it takes an IANA \
-                         name such as \"Europe/London\""
-                    ),
-                )
-            })?,
-            None => self.now.clock().zone().clone(),
-        };
-
-        to_script(ctx, &time::reading(at, zone, self.now.clock().calendar()))
-    }
-
-    fn at<'js>(&self, ctx: &Ctx<'js>, arguments: &[Value<'js>]) -> rquickjs::Result<Value<'js>> {
-        let AtArgument {
-            year,
-            month,
-            day,
-            hour,
-            minute,
-        } = argument(ctx, arguments.first(), AT)?;
-        let clock = self.now.clock();
-        let at = DateTime::new(year, month, day, hour, minute, 0, 0)
-            .ok()
-            .map(|hers| clock.calendar().theirs(hers))
-            .and_then(|wanted| time::moment(wanted, clock.zone()))
-            .ok_or_else(|| Exception::throw_type(ctx, AT))?;
-
-        to_script(ctx, &at.as_millisecond())
-    }
-
-    fn next<'js>(&self, ctx: &Ctx<'js>, arguments: &[Value<'js>]) -> rquickjs::Result<Value<'js>> {
-        let NextArgument {
-            hour,
-            minute,
-            weekdays,
-        } = argument(ctx, arguments.first(), NEXT)?;
-        let weekdays = weekdays.unwrap_or_else(|| (1..=7).collect());
-        let wanted = Time::new(hour, minute, 0, 0)
-            .ok()
-            .filter(|_| !weekdays.is_empty() && weekdays.iter().all(|day| (1..=7).contains(day)))
-            .ok_or_else(|| Exception::throw_type(ctx, NEXT))?;
-        let next = time::next(
-            self.now.moment(),
-            self.now.clock().zone(),
-            wanted,
-            &weekdays,
-        )
-        .ok_or_else(|| Exception::throw_range(ctx, "phone.time.next has no such time to give"))?;
-
-        to_script(ctx, &next.as_millisecond())
-    }
-
     /// `phone.net.fetch`, in an action alone: what came of the request, as
     /// [`answered`] gives it.
     fn fetch<'js>(&self, ctx: &Ctx<'js>, arguments: &[Value<'js>]) -> rquickjs::Result<Value<'js>> {
@@ -368,16 +167,49 @@ impl Host {
             Some(asking) => Ok(asking),
         }
     }
+}
 
-    /// Refuses `function` when the call only reads.
-    fn writes(&self, ctx: &Ctx<'_>, function: &str) -> rquickjs::Result<()> {
-        match self.access {
-            Access::ReadWrite { .. } => Ok(()),
-            Access::ReadOnly => Err(Exception::throw_type(
+impl p02_box::Host for Host {
+    const NAME: &'static str = "phone";
+    const MODULE: &'static str = "app.js";
+
+    fn global<'js>(self: &Rc<Self>, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
+        let phone = Object::new(ctx.clone())?;
+
+        phone.set("storage", p02_box::storage(self, ctx)?)?;
+        phone.set(
+            "rings",
+            object(
+                self,
                 ctx,
-                &format!("{function} changes nothing here: a screen only reads"),
-            )),
-        }
+                &[
+                    ("set", Self::set_ring),
+                    ("cancel", Self::cancel_ring),
+                    ("list", Self::list_rings),
+                ],
+            )?,
+        )?;
+        phone.set("time", p02_box::time(self, ctx)?)?;
+        phone.set("net", object(self, ctx, &[("fetch", Self::fetch)])?)?;
+        phone.set("ai", object(self, ctx, &[("ask", Self::ask)])?)?;
+        Ok(phone)
+    }
+
+    fn storage(&self) -> RefMut<'_, Map<String, serde_json::Value>> {
+        RefMut::map(self.kept.borrow_mut(), |kept| &mut kept.storage)
+    }
+
+    fn now(&self) -> &Now {
+        &self.now
+    }
+
+    fn only_reads(&self) -> Option<&'static str> {
+        (self.access == Access::ReadOnly).then_some("a screen only reads")
+    }
+
+    /// Whether the run ended at an ask: from then on, it stops at once.
+    fn ended(&self) -> bool {
+        self.asking.as_ref().is_some_and(Asking::ended)
     }
 }
 
@@ -420,29 +252,4 @@ fn stopped(ctx: &Ctx<'_>) -> rquickjs::Error {
 /// Whether `text` is one line of `limit` characters at most.
 fn one_line(text: &str, limit: usize) -> bool {
     !text.contains(['\n', '\r']) && text.chars().count() <= limit
-}
-
-/// The argument as `T` reads it from JSON, an absent or undefined one as
-/// `null`; one JSON cannot hold, or `T` does not take, is refused with
-/// `takes`, which says what the function takes.
-fn argument<'js, T: DeserializeOwned>(
-    ctx: &Ctx<'js>,
-    value: Option<&Value<'js>>,
-    takes: &str,
-) -> rquickjs::Result<T> {
-    let text = match value {
-        Some(value) if !value.is_undefined() => ctx
-            .json_stringify(value.clone())?
-            .map(|text| text.to_string())
-            .transpose()?,
-        _ => Some("null".to_owned()),
-    };
-
-    text.and_then(|text| serde_json::from_str(&text).ok())
-        .ok_or_else(|| Exception::throw_type(ctx, takes))
-}
-
-/// `value` as the script meets it.
-fn to_script<'js>(ctx: &Ctx<'js>, value: &impl Serialize) -> rquickjs::Result<Value<'js>> {
-    ctx.json_parse(serde_json::to_string(value).expect("the phone's own values are JSON"))
 }

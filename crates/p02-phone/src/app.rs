@@ -5,15 +5,14 @@
 
 use std::iter;
 
+use p02_box::Now;
 use p02_shared::Identifier;
 
 use crate::asks::Asks;
 use crate::data::Kept;
-use crate::engine;
 use crate::error::PackageError;
 use crate::host::{Access, Host};
 use crate::manifest::{Action, Manifest, View};
-use crate::time::Now;
 
 /// An app on her phone: its manifest, every rule of it kept, and what runs
 /// it.
@@ -49,7 +48,7 @@ impl App {
     /// own.
     pub fn new(text: &str) -> Result<Self, PackageError> {
         let host = Host::new(Kept::default(), Now::epoch(), Access::ReadOnly, None);
-        let exports = engine::exports(text, &host)
+        let exports = p02_box::exports(text, &host)
             .map_err(|failure| PackageError::Script(failure.to_string()))?;
         let manifest = match exports.manifest {
             None => return Err(PackageError::NoManifest),

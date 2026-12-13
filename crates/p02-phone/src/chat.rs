@@ -11,6 +11,7 @@
 use std::fmt;
 
 use jiff::civil::DateTime;
+use p02_box::Now;
 use p02_contracts::{LeasedFiles, StoreError};
 use p02_core::{AppNames, MESSAGES, MessageId, Timestamp, VisibleMessageRole};
 use p02_shared::Identifier;
@@ -22,7 +23,6 @@ use crate::app::App;
 use crate::data::Kept;
 use crate::error::PhoneError;
 use crate::manifest::Manifest;
-use crate::time::Now;
 
 /// The one view of each, the conversation as it went through it.
 const VIEW: &str = "conversation";

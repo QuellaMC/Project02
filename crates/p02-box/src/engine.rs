@@ -1,7 +1,7 @@
-//! An app's script in QuickJS: a runtime and a context of its own for each
-//! call, the language and `phone` all it reaches, and the limits it runs
-//! under. A call whose `phone` ended its run stops as one out of time does,
-//! with what no script catches.
+//! A script in QuickJS: a runtime and a context of its own for each call,
+//! the language and its host's global all it reaches, and the limits it
+//! runs under. A call whose host ended its run stops as one out of time
+//! does, with what no script catches.
 
 use std::cell::Cell;
 use std::fmt;
@@ -42,11 +42,11 @@ type Language = (
 );
 
 /// What a call answered: a JSON value, or why its answer is none.
-pub(crate) type Answer = Result<serde_json::Value, String>;
+pub type Answer = Result<serde_json::Value, String>;
 
 /// Why a call gave no answer.
 #[derive(Debug)]
-pub(crate) enum Failure {
+pub enum Failure {
     /// The script refused, in its own words: the message of a plain
     /// `Error` it threw.
     Refused(String),
@@ -57,12 +57,13 @@ pub(crate) enum Failure {
 }
 
 /// What a script exports, once it ran.
-pub(crate) struct Exports {
+#[derive(Debug)]
+pub struct Exports {
     /// Its manifest as JSON: none when it exports none, and where the
     /// manifest stops being plain data when it is not.
-    pub(crate) manifest: Option<Result<serde_json::Value, String>>,
+    pub manifest: Option<Result<serde_json::Value, String>>,
     /// The names of the functions it exports.
-    pub(crate) functions: Vec<String>,
+    pub functions: Vec<String>,
 }
 
 /// Why a call stopped short, before it is said as a [`Failure`].
@@ -90,8 +91,13 @@ impl fmt::Display for Failure {
     }
 }
 
-/// What `script` exports, once it ran.
-pub(crate) fn exports(script: &str, host: &Rc<Host>) -> Result<Exports, Failure> {
+/// What `script` exports, once it ran, its host's global working on
+/// `host`.
+///
+/// # Errors
+///
+/// [`Failure`] when the script does not run.
+pub fn exports<H: Host>(script: &str, host: &Rc<H>) -> Result<Exports, Failure> {
     run(script, host, |ctx, exports, _| {
         let manifest: Value<'_> = exports.get("manifest")?;
         let mut functions = Vec::new();
@@ -183,18 +189,22 @@ fn is_plain<'js>(ctx: &Ctx<'js>, object: &Object<'js>) -> rquickjs::Result<bool>
     })
 }
 
-/// What `script`'s exported `function` answers `argument`, its `phone`
-/// working on `host`.
-pub(crate) fn call(
+/// What `script`'s exported `function` answers `argument`, its host's
+/// global working on `host`.
+///
+/// # Errors
+///
+/// [`Failure`] when the script does not run, or the call gives no answer.
+pub fn call<H: Host>(
     script: &str,
-    host: &Rc<Host>,
+    host: &Rc<H>,
     function: &str,
     argument: &serde_json::Value,
 ) -> Result<Answer, Failure> {
     run(script, host, |ctx, exports, deadline| {
         let function: Function<'_> = exports.get(function)?;
         let argument = ctx.json_parse(argument.to_string())?;
-        let answer = settled(ctx, function.call((argument,))?, deadline, host)?;
+        let answer = settled(ctx, function.call((argument,))?, deadline, host.as_ref())?;
 
         if answer.is_undefined() {
             return Ok(Ok(serde_json::Value::Null));
@@ -208,12 +218,12 @@ pub(crate) fn call(
     })
 }
 
-/// Makes the runtime and the context of one call, puts `phone` in it,
-/// runs `script` and hands `work` its exports, under the limits. A call
-/// the time limit stopped anywhere fails, whatever it went on to do, and
-/// one whose host ended its run stops at the next check; its caller asks
-/// the host how it ended.
-fn run<T, F>(script: &str, host: &Rc<Host>, work: F) -> Result<T, Failure>
+/// Makes the runtime and the context of one call, puts the host's global
+/// in it, runs `script` and hands `work` its exports, under the limits. A
+/// call the time limit stopped anywhere fails, whatever it went on to do,
+/// and one whose host ended its run stops at the next check; its caller
+/// asks the host how it ended.
+fn run<H: Host, T, F>(script: &str, host: &Rc<H>, work: F) -> Result<T, Failure>
 where
     F: for<'js> FnOnce(&Ctx<'js>, &Object<'js>, Instant) -> Result<T, Stop>,
 {
@@ -239,11 +249,11 @@ where
 
     context.with(|ctx| {
         let outcome = (|| {
-            host.install(&ctx)?;
+            ctx.globals().set(H::NAME, host.global(&ctx)?)?;
 
-            let (module, evaluated) = Module::declare(ctx.clone(), "app.js", script)?.eval()?;
+            let (module, evaluated) = Module::declare(ctx.clone(), H::MODULE, script)?.eval()?;
 
-            settled(&ctx, evaluated.into_value(), deadline, host)?;
+            settled(&ctx, evaluated.into_value(), deadline, host.as_ref())?;
             work(&ctx, &module.namespace()?, deadline)
         })();
 
@@ -262,7 +272,7 @@ fn settled<'js>(
     ctx: &Ctx<'js>,
     value: Value<'js>,
     deadline: Instant,
-    host: &Host,
+    host: &impl Host,
 ) -> Result<Value<'js>, Stop> {
     let Some(promise) = value.as_promise() else {
         return Ok(value);
@@ -305,7 +315,7 @@ fn thrown<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Failure {
     }
 }
 
-/// The words of a plain `Error` the script threw, which is how an app
+/// The words of a plain `Error` the script threw, which is how a script
 /// refuses; an error of any other name is the script failing.
 fn refusal(value: &Value<'_>) -> Option<String> {
     let error = value.as_object().filter(|_| value.is_error())?;

@@ -5,7 +5,8 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-jiff = { workspace = true, features = ["tzdb-bundle-platform", "tzdb-zoneinfo"] }
+jiff.workspace = true
+p02-box.workspace = true
 p02-contracts.workspace = true
 p02-core.workspace = true
 p02-shared.workspace = true

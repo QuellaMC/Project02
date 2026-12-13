@@ -2,6 +2,7 @@
 //! own once, when it keeps none: from then on they are hers.
 
 use jiff::civil::Time;
+use p02_box::Now;
 use p02_contracts::LeasedFiles;
 use p02_core::SleepTimes;
 use serde_json::{Map, Value, json};
@@ -9,7 +10,6 @@ use serde_json::{Map, Value, json};
 use crate::data::Kept;
 use crate::error::PhoneError;
 use crate::phone::{Phone, action_of};
-use crate::time::Now;
 
 /// The Clock every phone comes with.
 const CLOCK: &str = "clock";
