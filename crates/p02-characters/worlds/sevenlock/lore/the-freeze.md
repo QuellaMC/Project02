@@ -1,5 +1,5 @@
 # The Freeze
-frozen, freeze, thaw, freezes, froze, skating
+frozen, freeze, thaw, freezes, froze, skating, ice, winter
 
 In January the canal freezes from the first lock to the Upper Water, and for those weeks no boat comes up or down. People call it the freeze. Nothing is brought in and nothing goes out, the post with the rest, and the town lives on what it put by in the autumn.
 

@@ -1,5 +1,5 @@
 # The Heron
-heron, packet barge, the packet, ferrin
+heron, barge, the packet, ferrin
 
 The Heron is the packet barge, and under the Charter she has the water: every other boat on the stair gives way to the post. She is narrow and green, with a white band at the bow so that the keepers know her from a distance, and her horn is two long notes, which can be heard from the second lock.
 

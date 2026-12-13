@@ -1,5 +1,5 @@
 # The Dead Drawer
-dead drawer, undelivered, no street, cannot be delivered, no sender, ninety days, red umbrella
+dead drawer, dead letter, dead letters, undelivered, undeliverable, no street, cannot be delivered, can't be delivered, no sender, ninety days, red umbrella
 
 The dead drawer is a deep drawer in the post room at the fourth lock, and the name is the post room's own. Post that cannot be delivered goes into it: a name with no street, a farm that burned down, a boat that stopped coming up the stair.
 

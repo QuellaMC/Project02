@@ -1,5 +1,5 @@
 # The Lower Reach
-lower reach, downriver, the sea, the plain, carrow, saltmouth
+lower reach, downriver, the sea, ocean, river, the plain, carrow, saltmouth
 
 Below the first lock the canal runs out onto the plain, and all of that country is called the Lower Reach. Carrow is the first big town, two days down by barge. The canal post has its head office there, with four clerks, and everything that comes up in the sack has passed through their hands.
 

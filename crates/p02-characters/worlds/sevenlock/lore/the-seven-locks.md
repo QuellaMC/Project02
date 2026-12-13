@@ -1,5 +1,5 @@
 # The Seven Locks
-locks, the stair, keepers, lock keeper, towpath, first lock, second lock, third lock, fourth lock, fifth lock, sixth lock, seventh lock
+sevenlock, your town, locks, the stair, keepers, lock keeper, towpath, first lock, second lock, third lock, fourth lock, fifth lock, sixth lock, seventh lock
 
 Sevenlock is seven locks, one above the other up a hillside, and people call the whole climb the stair. A barge takes most of a day to go up it, hauled by horses on the towpath between the locks and by the capstan at each one. Every lock has its keeper, who lives beside it.
 

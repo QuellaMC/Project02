@@ -1,5 +1,5 @@
 # The Canal Charter
-charter, what year, midsummer, which year
+charter, what year, midsummer, which year, warden
 
 The Canal Charter was sealed at midsummer in the year the seventh lock was finished. That year is the year one, and every year since is counted from it, which is why people in Sevenlock give a year as a number and nothing more.
 
