@@ -1282,6 +1282,17 @@ describe('settings model', () => {
       kind: 'character',
       characterId: 'mira',
     });
+    expect(
+      parentOf({kind: 'world-plugin', characterId: 'mira', pluginId: 'barge'}),
+    ).toEqual({kind: 'character', characterId: 'mira'});
+    expect(
+      parentOf({
+        kind: 'plugin-file',
+        characterId: 'mira',
+        fileName: 'market-day.js',
+        preview: {status: 'failed', message: 'No.'},
+      }),
+    ).toEqual({kind: 'character', characterId: 'mira'});
 
     const appFile: SettingsPage = {
       kind: 'app-file',

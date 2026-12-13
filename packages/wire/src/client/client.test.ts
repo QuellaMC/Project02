@@ -72,10 +72,10 @@ describe('gateway client paths', () => {
     ]);
   });
 
-  it('sends a character file and an app file each as the file holds it, under its own type', async () => {
+  it("sends a character file, an app file and a world plugin's file each as the file holds it, under its own type", async () => {
     const requested = recordRequests();
     const character = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
-    const app = 'export const manifest = {};\n';
+    const script = 'export const manifest = {};\n';
     const sent = (path: string, type: string, body: string | Uint8Array) => ({
       url: `http://127.0.0.1:7777${path}`,
       method: 'POST',
@@ -85,14 +85,22 @@ describe('gateway client paths', () => {
 
     await client().previewCharacter(character);
     await client().addCharacter(character);
-    await client().previewApp('mira', app);
-    await client().addApp('mira', app);
+    await client().previewApp('mira', script);
+    await client().addApp('mira', script);
+    await client().previewPlugin('mira', script);
+    await client().addPlugin('mira', script);
 
     expect(requested).toEqual([
       sent('/api/character-preview', 'application/octet-stream', character),
       sent('/api/characters', 'application/octet-stream', character),
-      sent('/api/characters/mira/phone/app-preview', 'text/javascript', app),
-      sent('/api/characters/mira/phone/apps', 'text/javascript', app),
+      sent('/api/characters/mira/phone/app-preview', 'text/javascript', script),
+      sent('/api/characters/mira/phone/apps', 'text/javascript', script),
+      sent(
+        '/api/characters/mira/world/plugin-preview',
+        'text/javascript',
+        script,
+      ),
+      sent('/api/characters/mira/world/plugins', 'text/javascript', script),
     ]);
   });
 });

@@ -58,6 +58,8 @@ static MADE: LazyLock<Mutex<Made>> = LazyLock::new(Mutex::default);
 pub struct Plugin {
     id: Identifier,
     name: String,
+    summary: String,
+    version: String,
     icon: String,
     tint: String,
     wakes: bool,
@@ -125,15 +127,20 @@ impl Plugin {
             return plugin.clone();
         }
 
-        let plugin = Self::new(text)
-            .map(Arc::new)
-            .map_err(|refusal| refusal.to_string());
+        let plugin = Self::new(text).map(Arc::new);
 
         made.insert(text.to_owned(), plugin.clone());
         plugin
     }
 
-    fn new(text: &str) -> Result<Self, PluginFileError> {
+    /// The plugin `text` makes, or why it makes none, as [`Plugin::made`]
+    /// says it, made anew and kept nowhere: a file looked at is no plugin of
+    /// any world.
+    pub(crate) fn new(text: &str) -> Result<Self, String> {
+        Self::make(text).map_err(|refusal| refusal.to_string())
+    }
+
+    fn make(text: &str) -> Result<Self, PluginFileError> {
         let empty = Host::new(
             Now::epoch(),
             Some(TELLING),
@@ -163,6 +170,8 @@ impl Plugin {
         Ok(Self {
             id: authored.id,
             name: authored.name,
+            summary: authored.summary,
+            version: authored.version,
             icon: authored.icon,
             tint: authored.tint,
             wakes: authored.wakes,
@@ -185,6 +194,16 @@ impl Plugin {
         &self.name
     }
 
+    #[must_use]
+    pub fn summary(&self) -> &str {
+        &self.summary
+    }
+
+    #[must_use]
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
     /// A name of the page's own icons, which falls back for one it does not
     /// know.
     #[must_use]
@@ -205,7 +224,8 @@ impl Plugin {
 
     /// Whether its manifest says it wakes her: its rings then give her a
     /// moment of her own.
-    pub(crate) fn wakes(&self) -> bool {
+    #[must_use]
+    pub fn wakes(&self) -> bool {
         self.wakes
     }
 
@@ -432,6 +452,10 @@ mod tests {
         assert_eq!(
             (made.id().as_str(), made.name(), made.icon(), made.tint()),
             ("barge", "The Barge", "box", "brown")
+        );
+        assert_eq!(
+            (made.summary(), made.version()),
+            ("Supplies at the quay every week", "1.0.0")
         );
         assert!(Arc::ptr_eq(&made, &Plugin::made(&barge).unwrap()));
 

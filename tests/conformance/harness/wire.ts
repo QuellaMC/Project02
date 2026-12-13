@@ -194,6 +194,26 @@ export function wireOf(daemon: Address) {
         'PluginWakeOutcome',
         {allowed},
       ),
+    previewPlugin: (characterId: string, file: string) =>
+      call(
+        'POST',
+        `/api/characters/${segment(characterId)}/world/plugin-preview`,
+        'PluginPreviewOutcome',
+        file,
+      ),
+    addPlugin: (characterId: string, file: string) =>
+      call(
+        'POST',
+        `/api/characters/${segment(characterId)}/world/plugins`,
+        'PluginAddOutcome',
+        file,
+      ),
+    removePlugin: (characterId: string, pluginId: string) =>
+      call(
+        'DELETE',
+        `/api/characters/${segment(characterId)}/world/plugins/${segment(pluginId)}`,
+        'PluginRemoveOutcome',
+      ),
     needs: (characterId: string) =>
       call(
         'GET',

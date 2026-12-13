@@ -17,7 +17,6 @@ import type {GatewayClient} from '@project02/wire/client';
 import {
   appFileAdded,
   appFilePreviewed,
-  appFileRefusal,
   appGiven,
   appRemoveEnded,
   appsCharacterOf,
@@ -25,7 +24,13 @@ import {
   catalogRead,
   herPhoneRead,
 } from './her-apps.ts';
-import {herWorldRead, worldCharacterOf} from './her-world.ts';
+import {
+  herWorldRead,
+  pluginFileAdded,
+  pluginFilePreviewed,
+  pluginRemoveEnded,
+  worldCharacterOf,
+} from './her-world.ts';
 import {
   needsAgain,
   needsChanged,
@@ -52,6 +57,7 @@ import {
   home,
   operationFor,
   rowKey,
+  scriptFileRefusal,
   settingsClosed,
   settingsOpened,
   targetKey,
@@ -62,6 +68,7 @@ import {
   welcomeStepped,
   windowPage,
   type Row,
+  type Script,
 } from './settings.ts';
 import {
   noticeSpent,
@@ -128,6 +135,24 @@ export type SettingsVerbs = {
     appId: string,
     signIn: AppSignInBody,
   ) => Promise<boolean>;
+  /**
+   * A plugin's file the person chose for her world: read as it is, unless
+   * it is too large to be one, and shown as the daemon previews it.
+   */
+  readonly choosePluginFile: (characterId: string, file: File) => Promise<void>;
+  /** Adds the plugin the offer shows to her world, sending its file again for the daemon to judge afresh. */
+  readonly addPluginFile: () => Promise<void>;
+  /** Removes a plugin the person added to her world, with what it kept. */
+  readonly removePlugin: (
+    characterId: string,
+    pluginId: string,
+  ) => Promise<void>;
+  /** The person's say on whether a plugin of her world may wake her. */
+  readonly letPluginWake: (
+    characterId: string,
+    pluginId: string,
+    allowed: boolean,
+  ) => Promise<void>;
   /** Starts signing the home in to a ChatGPT plan: health says the code to approve, and moves on once it is. */
   readonly startChatgptSignIn: () => Promise<void>;
   /** Calls off the wait for the person to approve the code. */
@@ -166,6 +191,10 @@ export const noSettingsVerbs: SettingsVerbs = {
   removeApp: () => Promise.resolve(),
   letAppWake: () => Promise.resolve(),
   signInApp: () => Promise.resolve(false),
+  choosePluginFile: () => Promise.resolve(),
+  addPluginFile: () => Promise.resolve(),
+  removePlugin: () => Promise.resolve(),
+  letPluginWake: () => Promise.resolve(),
   startChatgptSignIn: () => Promise.resolve(),
   cancelChatgptSignIn: () => Promise.resolve(),
   signOutOfChatgpt: () => Promise.resolve(),
@@ -252,6 +281,71 @@ async function textOf(
   } catch {
     return {refused: unreadableFile};
   }
+}
+
+/**
+ * The files of `what` the person chooses, one after another, each for a
+ * character: each read as it is and shown as the daemon previews it, or,
+ * in the preview's place, why the page did not send it, too large to be
+ * one or not text. Files are numbered as they are chosen, and what is said
+ * of one is shown only while it is the one last chosen.
+ */
+function scriptFiles<Preview>(
+  apply: Tab['apply'],
+  what: Script,
+  daemon: {
+    readonly preview: (characterId: string, text: string) => Promise<Preview>;
+    readonly refused: (message: string) => Preview;
+    readonly shown: (
+      state: WebState,
+      characterId: string,
+      file: {readonly name: string; readonly text?: string},
+      preview: Preview,
+    ) => WebState;
+  },
+): (characterId: string, file: File) => Promise<void> {
+  let chosen = 0;
+
+  return async (characterId, file) => {
+    const mine = (chosen += 1);
+    const show = (reduce: (state: WebState) => WebState): void => {
+      if (mine === chosen) {
+        apply(reduce);
+      }
+    };
+
+    apply(noticeSpent);
+
+    const read = await textOf(file, size => scriptFileRefusal(what, size));
+
+    if ('refused' in read) {
+      show(current =>
+        daemon.shown(
+          current,
+          characterId,
+          {name: file.name},
+          daemon.refused(read.refused),
+        ),
+      );
+
+      return;
+    }
+
+    try {
+      const preview = await daemon.preview(characterId, read.text);
+
+      show(current =>
+        daemon.shown(
+          current,
+          characterId,
+          {name: file.name, text: read.text},
+          preview,
+        ),
+      );
+    } catch (error: unknown) {
+      show(current => noticed(current, problem(error)));
+    }
+  };
 }
 
 /** Adding a character from a file, and removing one. */
@@ -566,9 +660,6 @@ function appVerbs({
   | 'letAppWake'
   | 'signInApp'
 > {
-  /** Files chosen, numbered as they are: only the newest one's preview is shown. */
-  let chosen = 0;
-
   return {
     async giveApp(characterId, appId) {
       apply(noticeSpent);
@@ -579,47 +670,12 @@ function appVerbs({
 
       apply(current => appGiven(current, characterId, appId, outcome));
     },
-    async chooseAppFile(characterId, file) {
-      const mine = (chosen += 1);
-      // What is said of a file is shown only while it is the one last chosen.
-      const show = (reduce: (state: WebState) => WebState): void => {
-        if (mine === chosen) {
-          apply(reduce);
-        }
-      };
-
-      apply(noticeSpent);
-
-      const read = await textOf(file, appFileRefusal);
-
-      if ('refused' in read) {
-        show(current =>
-          appFilePreviewed(
-            current,
-            characterId,
-            {name: file.name},
-            {status: 'refused', reason: 'not_an_app', message: read.refused},
-          ),
-        );
-
-        return;
-      }
-
-      try {
-        const preview = await client.previewApp(characterId, read.text);
-
-        show(current =>
-          appFilePreviewed(
-            current,
-            characterId,
-            {name: file.name, text: read.text},
-            preview,
-          ),
-        );
-      } catch (error: unknown) {
-        show(current => noticed(current, problem(error)));
-      }
-    },
+    chooseAppFile: scriptFiles(apply, 'app', {
+      preview: (characterId, text) => client.previewApp(characterId, text),
+      refused: message =>
+        ({status: 'refused', reason: 'not_an_app', message}) as const,
+      shown: appFilePreviewed,
+    }),
     async addAppFile() {
       const page = windowPage(getState());
 
@@ -671,6 +727,64 @@ function appVerbs({
       }
 
       return outcome.status === 'ok';
+    },
+  };
+}
+
+/** Her world's plugins: added from a file, removed, and let wake her or not. */
+function worldVerbs({
+  client,
+  getState,
+  apply,
+}: Tab): Pick<
+  SettingsVerbs,
+  'choosePluginFile' | 'addPluginFile' | 'removePlugin' | 'letPluginWake'
+> {
+  return {
+    choosePluginFile: scriptFiles(apply, 'plugin', {
+      preview: (characterId, text) => client.previewPlugin(characterId, text),
+      refused: message =>
+        ({status: 'refused', reason: 'not_a_plugin', message}) as const,
+      shown: pluginFilePreviewed,
+    }),
+    async addPluginFile() {
+      const page = windowPage(getState());
+
+      if (page?.kind !== 'plugin-file' || page.text === undefined) {
+        return;
+      }
+
+      apply(noticeSpent);
+
+      const outcome = await client
+        .addPlugin(page.characterId, page.text)
+        .catch(unanswered);
+
+      apply(current => pluginFileAdded(current, page, outcome));
+    },
+    async removePlugin(characterId, pluginId) {
+      apply(noticeSpent);
+
+      const outcome = await client
+        .removePlugin(characterId, pluginId)
+        .catch(unanswered);
+
+      apply(current =>
+        pluginRemoveEnded(current, characterId, pluginId, outcome),
+      );
+    },
+    async letPluginWake(characterId, pluginId, allowed) {
+      apply(noticeSpent);
+
+      const outcome = await client
+        .letPluginWake(characterId, pluginId, allowed)
+        .catch(unanswered);
+
+      // Kept, the switch shows it once her world is read again, which the
+      // stream's word that her world changed asks for.
+      if (outcome.status !== 'ok') {
+        apply(current => noticed(current, outcome.message));
+      }
     },
   };
 }
@@ -1003,6 +1117,7 @@ export function createSettingsVerbs(tab: Tab): {
       ...welcomeVerbs(reading, save, close),
       ...characterVerbs(reading),
       ...appVerbs(reading),
+      ...worldVerbs(reading),
       ...chatgptVerbs(reading),
       ...herNeeds.verbs,
     },

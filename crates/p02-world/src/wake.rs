@@ -1,75 +1,22 @@
-//! Whether a plugin of her world wakes her, and when one next does.
-//! `plugins.json`, among the living world's files, holds what the person
-//! said of the world's plugins: under `quiet`, for each character by id,
-//! the plugins they said may not wake her. A plugin whose manifest says it
-//! wakes her does unless they said it may not, at each of its rings for
-//! her or for everyone living there. Its rings ring when her world is read
-//! whether it may or not.
-
-use std::collections::BTreeMap;
+//! Whether a plugin of her world wakes her, and when one next does. A
+//! plugin whose manifest says it wakes her does unless the person said it
+//! may not, as `plugins.json` keeps what they said, at each of its rings
+//! for her or for everyone living there. Its rings ring when her world is
+//! read whether it may or not.
 
 use p02_contracts::{LeasedFiles, StoreError};
 use p02_core::Timestamp;
 use p02_shared::Identifier;
-use serde::Deserialize;
-use serde_json::json;
 
+use crate::added::{Plugins, Said, WorldPluginError};
 use crate::definition::WorldDefinition;
 use crate::kept::Kept;
 
-const PATH: &str = "plugins.json";
-
-/// What the person said of the world's plugins: for each character, by
-/// id, the plugins that may not wake her, by id.
-#[derive(Debug)]
-struct Said {
-    quiet: BTreeMap<Identifier, Vec<Identifier>>,
-}
-
-/// Why the person's say on whether a plugin may wake her is not kept, said
-/// to them, or the world's files failing.
-#[derive(Debug, thiserror::Error)]
-pub enum WakeError {
-    #[error("there is no plugin \"{0}\" in her world")]
-    NoPlugin(String),
-    /// A plugin that does not say it wakes her, by its name: its rings
-    /// give her no moment, so there is nothing to let it do.
-    #[error("{0} cannot wake her, so there is nothing to change")]
-    CannotWake(String),
-    #[error(transparent)]
-    Store(#[from] StoreError),
-}
-
-impl Said {
-    /// What `files` keep, read forgivingly: no file, or a `quiet` that does
-    /// not read, is nothing said.
-    fn read(files: &dyn LeasedFiles) -> Result<Self, StoreError> {
-        Ok(Self {
-            quiet: files
-                .read_json(PATH)?
-                .and_then(|said| BTreeMap::deserialize(said.get("quiet")?).ok())
-                .unwrap_or_default(),
-        })
-    }
-
-    /// Replaces what `files` keep with this, whole.
-    fn write(&self, files: &mut dyn LeasedFiles) -> Result<(), StoreError> {
-        files.write_json(PATH, &json!({"quiet": self.quiet}))
-    }
-
-    /// Whether the person said the plugin of id `plugin` may not wake `her`.
-    fn quiets(&self, her: &Identifier, plugin: &Identifier) -> bool {
-        self.quiet
-            .get(her)
-            .is_some_and(|quiet| quiet.contains(plugin))
-    }
-}
-
 /// When a plugin of her world next wakes `her`, as `files`, the world's,
-/// keep it: the soonest ring for her or for everyone living there, of the
-/// plugins of `package`, the world's, whose manifests say they wake her and
-/// that the person did not say may not; none when there is none, or no
-/// package is at hand. Read without running any ring.
+/// keep it: the soonest ring for her or for everyone living there, of its
+/// plugins, `package` being its package while it is at hand, whose
+/// manifests say they wake her and that the person did not say may not;
+/// none when there is none. Read without running any ring.
 ///
 /// # Errors
 ///
@@ -80,9 +27,10 @@ pub fn next_wake(
     her: &Identifier,
 ) -> Result<Option<Timestamp>, StoreError> {
     let said = Said::read(files)?;
+    let (plugins, _) = Plugins::read(files, package)?;
     let mut next = None;
 
-    for plugin in package.map(WorldDefinition::plugins).unwrap_or_default() {
+    for plugin in plugins.all {
         if !plugin.wakes() || said.quiets(her, plugin.id()) {
             continue;
         }
@@ -100,32 +48,32 @@ pub fn next_wake(
     Ok(next)
 }
 
-/// Lets the plugin of id `plugin` of `package`, her world's, wake `her`,
-/// or not, as the person says, in `files`, the world's: their say is kept
-/// with her world. While it may not, its rings still ring when her world
-/// is read, and none of them wakes her.
+/// Lets the plugin of id `plugin` of her world wake `her`, or not, as the
+/// person says, in `files`, the world's, `package` being its package while
+/// it is at hand: their say is kept with her world. While it may not, its
+/// rings still ring when her world is read, and none of them wakes her.
 ///
 /// # Errors
 ///
-/// [`WakeError::NoPlugin`] for a plugin her world does not have, as none
-/// while no package is at hand, [`WakeError::CannotWake`] for one that does
-/// not say it wakes her, or the store's.
+/// [`WorldPluginError::NoPlugin`] for a plugin her world does not have,
+/// [`WorldPluginError::CannotWake`] for one that does not say it wakes her,
+/// or the store's.
 pub fn let_wake(
     files: &mut dyn LeasedFiles,
     package: Option<&WorldDefinition>,
     her: &Identifier,
     plugin: &str,
     allowed: bool,
-) -> Result<(), WakeError> {
-    let plugin = package
-        .map(WorldDefinition::plugins)
-        .unwrap_or_default()
+) -> Result<(), WorldPluginError> {
+    let (plugins, _) = Plugins::read(files, package)?;
+    let plugin = plugins
+        .all
         .iter()
         .find(|held| held.id().as_str() == plugin)
-        .ok_or_else(|| WakeError::NoPlugin(plugin.to_owned()))?;
+        .ok_or_else(|| WorldPluginError::NoPlugin(plugin.to_owned()))?;
 
     if !plugin.wakes() {
-        return Err(WakeError::CannotWake(plugin.name().to_owned()));
+        return Err(WorldPluginError::CannotWake(plugin.name().to_owned()));
     }
 
     let mut said = Said::read(files)?;
@@ -146,9 +94,10 @@ pub fn let_wake(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use serde_json::Value;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::kept::Ring;

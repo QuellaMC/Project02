@@ -3695,6 +3695,96 @@
       },
       "description": "The account a ChatGPT plan is signed in to: its email and its plan, such\nas `plus`, as OpenAI named them."
     },
+    "PluginAddOutcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "status": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "status",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/PluginAddRefusal"
+            },
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "status",
+            "reason",
+            "message"
+          ],
+          "description": "Nothing was written."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "status",
+            "message"
+          ],
+          "description": "Her world could not be read or written: it is as it was."
+        }
+      ],
+      "description": "What came of adding a plugin from a file to her world, for everyone\nliving there: its id, as her world now lists it; or why it was not\nadded."
+    },
+    "PluginAddRefusal": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unknown_character"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "no_world",
+          "description": "She lives in no world here, her settings do not run it, or she is\nswitched off."
+        },
+        {
+          "type": "string",
+          "const": "not_a_plugin",
+          "description": "The file is not text, or makes no plugin."
+        },
+        {
+          "type": "string",
+          "const": "comes_with_world",
+          "description": "Her world comes with a plugin of that id."
+        },
+        {
+          "type": "string",
+          "const": "no_room",
+          "description": "Her world holds the most plugins the person adds."
+        }
+      ],
+      "description": "Why a plugin's file is not added to her world, which a preview of it\nsays too."
+    },
     "PluginPage": {
       "type": "object",
       "properties": {
@@ -3751,6 +3841,171 @@
         "tint"
       ],
       "description": "A plugin of the world a preview shows: its name, and the icon and the\ntint it is drawn with."
+    },
+    "PluginPreviewOutcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "name": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "icon": {
+              "type": "string"
+            },
+            "tint": {
+              "type": "string"
+            },
+            "itMay": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "status",
+            "id",
+            "name",
+            "summary",
+            "version",
+            "icon",
+            "tint",
+            "itMay"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/PluginAddRefusal"
+            },
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "status",
+            "reason",
+            "message"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "status",
+            "message"
+          ],
+          "description": "Her world could not be read."
+        }
+      ],
+      "description": "What a plugin's file would add to her world, judged as adding it judges\nit, with nothing written: what the plugin is and what it may do, a line\neach; or why the file adds none."
+    },
+    "PluginRemoveOutcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/PluginRemoveRefusal"
+            },
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "status",
+            "reason",
+            "message"
+          ],
+          "description": "Nothing was removed."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "status",
+            "message"
+          ],
+          "description": "Her world could not be read or written."
+        }
+      ],
+      "description": "What came of removing a plugin the person added from her world: it is\ngone, with what it kept and what they said of it, and the things it\nleft are the world's own; or why it was not removed."
+    },
+    "PluginRemoveRefusal": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unknown_character"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "no_world",
+          "description": "She lives in no world here, her settings do not run it, or she is\nswitched off."
+        },
+        {
+          "type": "string",
+          "const": "unknown_plugin",
+          "description": "The person added no plugin of that id to her world."
+        },
+        {
+          "type": "string",
+          "const": "comes_with_world",
+          "description": "The plugin comes with her world: it cannot be removed."
+        }
+      ]
     },
     "PluginWakeBody": {
       "type": "object",
@@ -5874,6 +6129,60 @@
       ],
       "description": "A place of a world: its id, its name, its icon and tint, names of the\npage's own set, which falls back for one it does not know, and the\nthings in it in the order they came."
     },
+    "WorldPlugin": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "tint": {
+          "type": "string"
+        },
+        "itMay": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "wakes": {
+          "type": "boolean",
+          "description": "Whether it says it wakes her: only such a plugin's rings give her a\nmoment of her own."
+        },
+        "mayWake": {
+          "type": "boolean",
+          "description": "Whether the person lets it wake her: yes unless they said it may\nnot."
+        },
+        "added": {
+          "type": "boolean",
+          "description": "Whether the person added it: only such a plugin can be removed."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "summary",
+        "version",
+        "icon",
+        "tint",
+        "itMay",
+        "wakes",
+        "mayWake",
+        "added"
+      ],
+      "description": "A plugin of a world, the world read for her: its id, name, summary and\nversion; its icon and tint, names of the page's own set, which falls\nback for one it does not know; what it may do, a line each; whether it\nsays it wakes her, and whether the person lets it; and whether the\nperson added it from a file."
+    },
     "WorldPreview": {
       "type": "object",
       "properties": {
@@ -6058,6 +6367,12 @@
           "items": {
             "$ref": "#/$defs/WorldKind"
           }
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorldPlugin"
+          }
         }
       },
       "required": [
@@ -6066,9 +6381,10 @@
         "places",
         "characters",
         "journal",
-        "kinds"
+        "kinds",
+        "plugins"
       ],
-      "description": "Everything a person sees of a world: its id and name; its places in\ntheir order, each with its things in the order they came; who is where\nand since when, each character the home has by her display name; the\nnewest 200 lines of its journal, newest first; and the kinds a thing\ncan be left as."
+      "description": "Everything a person sees of a world: its id and name; its places in\ntheir order, each with its things in the order they came; who is where\nand since when, each character the home has by her display name; the\nnewest 200 lines of its journal, newest first; the kinds a thing can be\nleft as; and its plugins, its package's, then those the person added,\nin the order they added them."
     },
     "WorldWords": {
       "type": "object",

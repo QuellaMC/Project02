@@ -33,17 +33,18 @@ use p02_wire::{
     OpenConversationBody, OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer,
     PairingDecision, PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody,
     PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront,
-    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, PluginPreview,
-    PluginWakeBody, PluginWakeOutcome, PluginWakeRefusal, Portrait, PortraitOutcome,
-    PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready, Refusal,
-    RemoveCharacterOutcome, RemoveCharacterRefusal, RemoveThingOutcome, RemoveThingRefusal,
-    RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell, ScreenItem, ScreenOutcome,
-    ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime, SetNeedSpeedBody, Settlement,
-    StartOutcome, StartRefusal, StorageFailure, StoreApp, StoreAppStatus, StoreOutcome,
-    SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress, TurnRefusal, TurnStamp,
-    TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing, WorldEnough, WorldEntry,
-    WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace, WorldPreview, WorldRefusal,
-    WorldStanding, WorldThing, WorldView, WorldWords,
+    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, PluginAddOutcome,
+    PluginAddRefusal, PluginPreview, PluginPreviewOutcome, PluginRemoveOutcome,
+    PluginRemoveRefusal, PluginWakeBody, PluginWakeOutcome, PluginWakeRefusal, Portrait,
+    PortraitOutcome, PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready,
+    Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal, RemoveThingOutcome,
+    RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell,
+    ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime,
+    SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
+    StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
+    TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
+    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace,
+    WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView, WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -93,6 +94,9 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<LeaveThingOutcome>();
     wire.written::<RemoveThingOutcome>();
     wire.written::<PluginWakeOutcome>();
+    wire.written::<PluginPreviewOutcome>();
+    wire.written::<PluginAddOutcome>();
+    wire.written::<PluginRemoveOutcome>();
     wire.written::<NeedsOutcome>();
     wire.written::<ChatgptOutcome>();
     wire.written::<ErrorBody>();
@@ -1106,6 +1110,49 @@ fn written() -> Vec<(&'static str, Value)> {
                 message: "The Tide cannot wake her, so there is nothing to change.".to_owned(),
             },
         ),
+        value(
+            "PluginPreviewOutcome",
+            &PluginPreviewOutcome::Ok {
+                id: id("market"),
+                name: "Market Day".to_owned(),
+                summary: "A market on the quay every Saturday".to_owned(),
+                version: "1.0.0".to_owned(),
+                icon: "bag".to_owned(),
+                tint: "orange".to_owned(),
+                it_may: vec![
+                    "Keep its own data".to_owned(),
+                    "Put things in her world".to_owned(),
+                ],
+            },
+        ),
+        value(
+            "PluginPreviewOutcome",
+            &PluginPreviewOutcome::Refused {
+                reason: PluginAddRefusal::ComesWithWorld,
+                message: "Her world comes with a plugin of the same id, The Barge.".to_owned(),
+            },
+        ),
+        value(
+            "PluginAddOutcome",
+            &PluginAddOutcome::Ok { id: id("market") },
+        ),
+        value(
+            "PluginAddOutcome",
+            &PluginAddOutcome::Refused {
+                reason: PluginAddRefusal::NoRoom,
+                message: "Her world has room for no more plugins from a file: remove one to add \
+                          another."
+                    .to_owned(),
+            },
+        ),
+        value("PluginRemoveOutcome", &PluginRemoveOutcome::Ok),
+        value(
+            "PluginRemoveOutcome",
+            &PluginRemoveOutcome::Refused {
+                reason: PluginRemoveRefusal::ComesWithWorld,
+                message: "The Barge comes with her world and cannot be removed.".to_owned(),
+            },
+        ),
         value("NeedsOutcome", &NeedsOutcome::Ok(Box::new(needs()))),
         value(
             "NeedsOutcome",
@@ -1446,6 +1493,22 @@ fn world() -> (WorldView, WorldThing) {
                 icon: "fork".to_owned(),
                 tint: "orange".to_owned(),
                 runs_out: true,
+            }],
+            plugins: vec![WorldPlugin {
+                id: id("fishing"),
+                name: "Fishing".to_owned(),
+                summary: "Fish to catch off the quay".to_owned(),
+                version: "1.0.0".to_owned(),
+                icon: "fish".to_owned(),
+                tint: "cyan".to_owned(),
+                it_may: vec![
+                    "Keep its own data".to_owned(),
+                    "Put things in her world".to_owned(),
+                    "Wake her when something happens".to_owned(),
+                ],
+                wakes: true,
+                may_wake: false,
+                added: true,
             }],
         },
         honey,

@@ -37,6 +37,9 @@ import {
   type PairingSubject,
   type PendingConfirmation,
   type PhoneOutcome,
+  type PluginAddOutcome,
+  type PluginPreviewOutcome,
+  type PluginRemoveOutcome,
   type PluginWakeBody,
   type PluginWakeOutcome,
   type PortraitOutcome,
@@ -227,6 +230,27 @@ export type GatewayClient = {
     allowed: boolean,
     options?: GatewayCallOptions,
   ): Promise<PluginWakeOutcome>;
+  /**
+   * What a plugin's file would add to her world; nothing is written.
+   * `file` is the file's text, sent as it is.
+   */
+  previewPlugin(
+    characterId: string,
+    file: string,
+    options?: GatewayCallOptions,
+  ): Promise<PluginPreviewOutcome>;
+  /** Adds the plugin a file holds, which nobody read, to her world, for everyone living there; `file` as for a preview. */
+  addPlugin(
+    characterId: string,
+    file: string,
+    options?: GatewayCallOptions,
+  ): Promise<PluginAddOutcome>;
+  /** Removes a plugin the person added from her world, with what it kept; the things it left stay, the world's own. */
+  removePlugin(
+    characterId: string,
+    pluginId: string,
+    options?: GatewayCallOptions,
+  ): Promise<PluginRemoveOutcome>;
   /** Her needs as they stand, from her world whether she runs or not; `world_changed` naming her world says when to read them again. */
   needs(
     characterId: string,
@@ -346,8 +370,8 @@ export class GatewayClientError extends Error {
 const defaultRetryMs = 1_000;
 /** A character file is her folder zipped or her descriptor alone, which the daemon tells apart. */
 const characterFileType = 'application/octet-stream';
-/** An app's one file is a JavaScript module. */
-const appFileType = 'text/javascript';
+/** An app's one file, and a world plugin's, is a JavaScript module. */
+const scriptFileType = 'text/javascript';
 /** Every kind of event the contract declares: one it adds fails to compile here until it is named. */
 const eventKinds: Readonly<Record<GatewayEvent['kind'], true>> = {
   turn_progress: true,
@@ -436,13 +460,13 @@ export function createGatewayClient(
     previewApp: (characterId, file, callOptions) =>
       route.postFile<AppPreviewOutcome>(
         `/api/characters/${segment(characterId)}/phone/app-preview`,
-        {body: file, type: appFileType},
+        {body: file, type: scriptFileType},
         callOptions,
       ),
     addApp: (characterId, file, callOptions) =>
       route.postFile<AppInstallOutcome>(
         `/api/characters/${segment(characterId)}/phone/apps`,
-        {body: file, type: appFileType},
+        {body: file, type: scriptFileType},
         callOptions,
       ),
     removeApp: (characterId, appId, callOptions) =>
@@ -557,6 +581,9 @@ function worldRoutes(
   | 'leaveThing'
   | 'removeThing'
   | 'letPluginWake'
+  | 'previewPlugin'
+  | 'addPlugin'
+  | 'removePlugin'
   | 'needs'
   | 'switchNeeds'
   | 'setNeedSpeed'
@@ -582,6 +609,23 @@ function worldRoutes(
       route.post<PluginWakeOutcome>(
         `/api/characters/${segment(characterId)}/world/plugins/${segment(pluginId)}/wake`,
         {allowed} satisfies PluginWakeBody,
+        callOptions,
+      ),
+    previewPlugin: (characterId, file, callOptions) =>
+      route.postFile<PluginPreviewOutcome>(
+        `/api/characters/${segment(characterId)}/world/plugin-preview`,
+        {body: file, type: scriptFileType},
+        callOptions,
+      ),
+    addPlugin: (characterId, file, callOptions) =>
+      route.postFile<PluginAddOutcome>(
+        `/api/characters/${segment(characterId)}/world/plugins`,
+        {body: file, type: scriptFileType},
+        callOptions,
+      ),
+    removePlugin: (characterId, pluginId, callOptions) =>
+      route.delete<PluginRemoveOutcome>(
+        `/api/characters/${segment(characterId)}/world/plugins/${segment(pluginId)}`,
         callOptions,
       ),
     needs: (characterId, callOptions) =>

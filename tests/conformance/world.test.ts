@@ -520,6 +520,140 @@ it("world.plugins-wake: with her heartbeat off, a ring for everyone of a plugin 
   ]);
 });
 
+it("world.plugins-added: a plugin's file the person chooses for her world is shown first, and that changes nothing; added, her world lists it after the plugins it comes with, as the person's to remove, and she is told its line on her next turn; a file of the id of a plugin her world comes with, and one that holds no plugin, are refused in a sentence; removed, it tells her nothing more, what it kept is gone, and a thing it left is still there as the world's own", async () => {
+  const model = await startModelServer();
+  const home = createHome({
+    'config.json': configJson({project02: model.settings}),
+    characters: {
+      juno: {
+        'project02.character.json': characterJson('juno', 'Juno', {
+          world: 'the-yard',
+        }),
+      },
+    },
+    worlds: {
+      'the-yard': {
+        ...yardPackage['the-yard'],
+        plugins: {
+          'rain.js': pluginJs(
+            'rain',
+            'The Rain',
+            "export function tells() { return ['It is raining on the yard.']; }",
+          ),
+        },
+      },
+    },
+  });
+  const wire = wireOf(await startDaemon(home));
+  const say = await converse(wire, 'juno');
+  const market = pluginJs(
+    'market',
+    'Market Day',
+    'export function began() {\n' +
+      "  world.storage.set('stalls', 3);\n" +
+      "  world.things.put({place: 'kitchen', name: 'Apples', kind: 'food'});\n" +
+      '}\n' +
+      "export function tells() { return ['The market is on.']; }",
+    {things: true},
+  );
+  const itMay = ['Keep its own data', 'Tell her what is happening there'];
+  const rain = {
+    id: 'rain',
+    name: 'The Rain',
+    summary: 'The Rain, in her world.',
+    version: '1.0.0',
+    icon: 'cloud',
+    tint: 'blue',
+    itMay,
+    wakes: false,
+    mayWake: true,
+    added: false,
+  };
+  const plugins = async () =>
+    ((await wire.world('juno')) as {readonly plugins: readonly unknown[]})
+      .plugins;
+  const kept = join(home, 'world-data', 'the-yard', 'plugins', 'market.json');
+
+  expect(await wire.previewPlugin('juno', market)).toEqual({
+    status: 'ok',
+    id: 'market',
+    name: 'Market Day',
+    summary: 'Market Day, in her world.',
+    version: '1.0.0',
+    icon: 'cloud',
+    tint: 'blue',
+    itMay: [...itMay, 'Put things in her world'],
+  });
+  expect(await plugins()).toEqual([rain]);
+
+  expect(await wire.addPlugin('juno', market)).toEqual({
+    status: 'ok',
+    id: 'market',
+  });
+  expect(await plugins()).toEqual([
+    rain,
+    {
+      ...rain,
+      id: 'market',
+      name: 'Market Day',
+      summary: 'Market Day, in her world.',
+      itMay: [...itMay, 'Put things in her world'],
+      added: true,
+    },
+  ]);
+
+  model.answer(reply('Apples!'), reply('Just the rain.'));
+  await say('Anything on today?', 'today');
+
+  expect(whatSheRead(model.requests[0])).toEqual([
+    '## world · rain',
+    'It is raining on the yard.',
+    '## world · market',
+    'The market is on.',
+  ]);
+  expect(
+    await wire.addPlugin('juno', pluginJs('rain', 'Rain of My Own', '')),
+  ).toEqual({
+    status: 'refused',
+    reason: 'comes_with_world',
+    message: 'Her world comes with a plugin of the same id, The Rain.',
+  });
+  expect(await wire.previewPlugin('juno', pluginJs('fair', ' ', ''))).toEqual({
+    status: 'refused',
+    reason: 'not_a_plugin',
+    message: 'Manifest name must not be blank.',
+  });
+  expect(existsSync(kept)).toBe(true);
+
+  expect(await wire.removePlugin('juno', 'market')).toEqual({status: 'ok'});
+  expect(existsSync(kept)).toBe(false);
+  expect(await wire.world('juno')).toMatchObject({
+    places: [
+      {
+        id: 'kitchen',
+        things: [
+          {name: {text: 'Kettle'}},
+          {name: {text: 'Apples'}, from: {kind: 'world'}},
+        ],
+      },
+      {id: 'garden'},
+    ],
+    plugins: [rain],
+  });
+  expect(await wire.removePlugin('juno', 'rain')).toEqual({
+    status: 'refused',
+    reason: 'comes_with_world',
+    message: 'The Rain comes with her world and cannot be removed.',
+  });
+
+  await say('And now?', 'now');
+
+  expect(whatSheRead(model.requests[1])).toEqual([
+    '## world · rain',
+    'It is raining on the yard.',
+  ]);
+});
+
 it("world.go: she goes to a place of her world's by its name in any case, and to somewhere new, which her world then holds; each answer says where she is and what is there, and her next turn's note says she is there", async () => {
   const model = await startModelServer();
   const home = yardHome(model);
@@ -1057,7 +1191,7 @@ it('world.needs-refused: her needs are refused plainly, read or set, for a chara
   });
 });
 
-it("world.view: in a fresh home a client reads Mira's world as it stands: its places in their order, each with the things her package brings in theirs, from the world itself and seen by nobody, Mira at its first place, an empty journal, and the kinds a thing can be left as; with no translator between her and the person, each name is as her package wrote it and no model is asked", async () => {
+it("world.view: in a fresh home a client reads Mira's world as it stands: its places in their order, each with the things her package brings in theirs, from the world itself and seen by nobody, Mira at its first place, an empty journal, the kinds a thing can be left as, and no plugin, as its package brings none; with no translator between her and the person, each name is as her package wrote it and no model is asked", async () => {
   const model = await startModelServer();
   const wire = wireOf(await startDaemon(miraHome(model)));
   const fromTheWorld = (name: string, icon: string, tint: string) => ({
@@ -1146,6 +1280,7 @@ it("world.view: in a fresh home a client reads Mira's world as it stands: its pl
       },
       {id: 'other', name: 'Other', icon: 'grid', tint: 'gray', runsOut: false},
     ],
+    plugins: [],
   });
   expect(model.requests).toEqual([]);
 });
@@ -1365,6 +1500,12 @@ it("world.changed: the stream says the world is to be read again, naming it, aft
     status: 'ok',
     on: false,
   });
+  await events.next(changed);
+  expect(
+    await wire.addPlugin('mira', pluginJs('tide', 'The Tide', '')),
+  ).toEqual({status: 'ok', id: 'tide'});
+  await events.next(changed);
+  expect(await wire.removePlugin('mira', 'tide')).toEqual({status: 'ok'});
   await events.next(changed);
 });
 

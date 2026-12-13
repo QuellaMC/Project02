@@ -104,6 +104,14 @@ impl Kept {
         files.write_json(&path(plugin), &self.document())
     }
 
+    /// Removes `plugin`'s file, and with it all it keeps and its rings.
+    pub(crate) fn remove(
+        files: &mut dyn LeasedFiles,
+        plugin: &Identifier,
+    ) -> Result<(), StoreError> {
+        files.remove(&path(plugin))
+    }
+
     /// Whether this keeps within the JSON limits the store holds a file
     /// to; a value past them is named from `world`, as the script names
     /// what it keeps.

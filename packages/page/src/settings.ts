@@ -229,7 +229,34 @@ export function characterFileRefusal(size: number): string | undefined {
     : undefined;
 }
 
-/** Said of a chosen file that cannot be read, or an app's that is not text. */
+/** What a file of one script holds: an app of her phone, or a plugin of her world. */
+export type Script = 'app' | 'plugin';
+
+/** What the file chooser offers for an app or a plugin: its one file, a script. */
+export const scriptFileTypes = '.js,text/javascript';
+
+/** The largest file of an app or a plugin: what a text file holds, which the daemon reads no larger. */
+const scriptFileBytes = 256 * 1024;
+
+/**
+ * Why the page does not send a file chosen as `what`, by its size: none
+ * larger than the file of an app or a plugin can be is ever sent.
+ */
+export function scriptFileRefusal(
+  what: Script,
+  size: number,
+): string | undefined {
+  return size > scriptFileBytes
+    ? `This file is too large to be ${what === 'app' ? 'an app' : 'a plugin'}.`
+    : undefined;
+}
+
+/** Said of every app or plugin from a file before it is added. */
+export function unreadWarning(what: Script): string {
+  return `Nobody at Project02 has read this ${what}. Add it only if it comes from someone you trust.`;
+}
+
+/** Said of a chosen file that cannot be read, or the file of an app or a plugin that is not text. */
 export const unreadableFile = "This file can't be read.";
 
 /**

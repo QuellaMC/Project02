@@ -1163,6 +1163,8 @@ export function parentOf(page: SettingsPage): SettingsPage | undefined {
     case 'remove':
     case 'app':
     case 'get-apps':
+    case 'world-plugin':
+    case 'plugin-file':
       return {kind: 'character', characterId: page.characterId};
     case 'app-file':
       return {kind: 'get-apps', characterId: page.characterId};

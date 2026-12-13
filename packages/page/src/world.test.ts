@@ -156,6 +156,7 @@ const port: HerWorld = {
     {id: 'gift', name: 'Gift', icon: 'gift', tint: 'pink', runsOut: false},
     {id: 'food', name: 'Food', icon: 'fork', tint: 'orange', runsOut: true},
   ],
+  plugins: [],
 };
 
 /** The Port with Juno living there too, in the bakery since 9:00 today. */

@@ -3,10 +3,12 @@
 //! who lives or lived there, where she is and since when, what she is
 //! doing, whether she sleeps and how her needs stand;
 //! `places/<place id>.json`, the things in a place; `journal.jsonl`, what
-//! happened there, a line each; and `plugins/<plugin id>.json`, what each
-//! plugin of its package that has begun there keeps. It is made from the
-//! world's package the first time it is read, and from then on stands by
-//! itself, read with no package at hand, when its plugins do not run.
+//! happened there, a line each; `plugins/<plugin id>.json`, what each of
+//! its plugins that has begun there keeps; and `plugins.json`, what the
+//! person said of its plugins, with the file of each they added. It is made
+//! from the world's package the first time it is read, and from then on
+//! stands by itself, read with no package at hand, when its package's
+//! plugins do not run.
 //! Documents are replaced whole, the journal is only appended to, and every
 //! read is forgiving: what cannot be used is passed over and said, and the
 //! rest of the world works.
@@ -47,6 +49,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::added::{Plugins, Said};
 use crate::body::{NeedsNow, Relief, Resident};
 use crate::calendar;
 use crate::definition::{PlaceDefinition, WorldDefinition};
@@ -251,8 +254,8 @@ pub struct Named {
 /// their setting said it when they were made, none for Automatic; whom it
 /// is read for, with what her package says of her needs when it says she
 /// has any; whether anything happened there by itself since it was last
-/// written; the plugins of its package, which run while the package is at
-/// hand; and its calendar, which they read the time in.
+/// written; its plugins, its package's while the package is at hand, then
+/// those the person added; and its calendar, which they read the time in.
 #[derive(Debug)]
 pub struct LivingWorld {
     name: String,
@@ -265,7 +268,7 @@ pub struct LivingWorld {
     her: Identifier,
     her_needs: Option<NeedsDefinition>,
     happened_by_itself: bool,
-    plugins: Vec<Arc<Plugin>>,
+    plugins: Plugins,
     calendar: Calendar,
 }
 
@@ -334,9 +337,10 @@ pub struct Here {
 /// Everything a person sees of a world: its name, its places in their
 /// order, each with what is in it in the order it came, each character
 /// living there now, where she is, what she is doing and whether she
-/// sleeps, and the newest lines of its journal, newest first; with the
-/// person's words kept for the names they did not write, and for what is
-/// done there, while those are in the language they read.
+/// sleeps, the newest lines of its journal, newest first, and its plugins
+/// in their order; with the person's words kept for the names they did not
+/// write, and for what is done there, while those are in the language they
+/// read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub name: String,
@@ -348,6 +352,17 @@ pub struct View {
     /// The person's words for what a character is doing, and for what a
     /// line of the journal says she started, by her words.
     pub doing_translations: BTreeMap<String, String>,
+    pub plugins: Vec<PluginView>,
+}
+
+/// A plugin of a world as a person sees it, the world read for her: the
+/// plugin; whether the person added it, which only those can remove; and
+/// whether it may wake her, yes unless they said it may not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginView {
+    pub plugin: Arc<Plugin>,
+    pub added: bool,
+    pub may_wake: bool,
 }
 
 /// A thing she made, and the place it is in.
@@ -885,9 +900,11 @@ impl LivingWorld {
     /// with what happened by itself to everyone living there; and everyone
     /// else it keeps lives there no longer from `now` on. Her needs are
     /// made to agree with her package; every other character's needs stay
-    /// as they are kept, or unmade, since her package is not at hand. The
-    /// package's plugins are the world's while it is read, and read the
-    /// time in its calendar; without a package at hand it has none.
+    /// as they are kept, or unmade, since her package is not at hand. Its
+    /// plugins are its package's while it is at hand, then those the person
+    /// added, in the order they added them, and read the time in its
+    /// calendar; one the person added whose file is gone or makes no plugin
+    /// is passed over and said.
     ///
     /// # Errors
     ///
@@ -923,7 +940,10 @@ impl LivingWorld {
             (None, None) => return Err(StoreError::Store(Box::new(Unmade))),
         };
 
-        world.plugins = package.map_or_else(Vec::new, |package| package.plugins().to_vec());
+        let (plugins, passed_over) = Plugins::read(files, package)?;
+
+        world.plugins = plugins;
+        world.passed_over.extend(passed_over);
         world.calendar = calendar(files, package, now.in_zone(where_they_are()).date())?;
 
         let (lines, moved) = world.live(files, residents, now)?;
@@ -968,6 +988,13 @@ impl LivingWorld {
     #[must_use]
     pub fn passed_over(&self) -> &[String] {
         &self.passed_over
+    }
+
+    /// Its plugins, its package's while the package is at hand, then those
+    /// the person added, in the order they added them.
+    #[must_use]
+    pub fn plugins(&self) -> &[Arc<Plugin>] {
+        &self.plugins.all
     }
 
     /// Whether anything happened by itself to anyone living there, found
@@ -1027,7 +1054,7 @@ impl LivingWorld {
         let argument = json!({"her": {"id": self.her, "place": self.her().place}});
         let mut told = Vec::new();
 
-        for plugin in self.plugins.clone() {
+        for plugin in self.plugins.all.clone() {
             if !plugin.exports(TELLS) {
                 continue;
             }
@@ -1471,6 +1498,8 @@ impl LivingWorld {
             }
         }
 
+        let said = Said::read(files)?;
+
         Ok(View {
             name: self.name.clone(),
             translation: self.translation.clone().filter(|_| theirs_kept),
@@ -1487,6 +1516,16 @@ impl LivingWorld {
             } else {
                 BTreeMap::new()
             },
+            plugins: self
+                .plugins
+                .all
+                .iter()
+                .map(|plugin| PluginView {
+                    plugin: Arc::clone(plugin),
+                    added: self.plugins.added.contains(plugin.id()),
+                    may_wake: !said.quiets(&self.her, plugin.id()),
+                })
+                .collect(),
         })
     }
 
@@ -1627,7 +1666,7 @@ impl LivingWorld {
             her: her.clone(),
             her_needs: her_needs.cloned(),
             happened_by_itself: false,
-            plugins: Vec::new(),
+            plugins: Plugins::default(),
             calendar: Calendar::THEIRS,
         })
     }
@@ -1676,7 +1715,7 @@ impl LivingWorld {
             her: her.clone(),
             her_needs: her_needs.cloned(),
             happened_by_itself: false,
-            plugins: Vec::new(),
+            plugins: Plugins::default(),
             calendar: Calendar::THEIRS,
         })
     }
@@ -1738,7 +1777,7 @@ impl LivingWorld {
         files: &mut dyn LeasedFiles,
         now: &Timestamp,
     ) -> Result<Vec<Entry>, StoreError> {
-        let plugins = self.plugins.clone();
+        let plugins = self.plugins.all.clone();
         let mut lines = Vec::new();
         let mut kept = Vec::with_capacity(plugins.len());
 
@@ -1819,6 +1858,7 @@ impl LivingWorld {
         };
         let Some(plugin) = self
             .plugins
+            .all
             .iter()
             .find(|plugin| plugin.id() == id && plugin.exports(USED))
             .cloned()
@@ -2348,11 +2388,12 @@ mod tests {
     use super::*;
 
     /// A world's files, in memory: each document a value, each log its
-    /// lines.
+    /// lines, and each text file its text.
     #[derive(Debug, Default)]
     struct Files {
         documents: BTreeMap<String, Value>,
         logs: BTreeMap<String, Vec<Value>>,
+        texts: BTreeMap<String, String>,
     }
 
     impl LeasedFiles for Files {
@@ -2368,8 +2409,8 @@ mod tests {
             Ok(self.logs.get(path).map_or(0, |lines| lines.len() as u64))
         }
 
-        fn read_text(&self, _: &str) -> Result<Option<String>, StoreError> {
-            unreachable!("a world keeps no text file")
+        fn read_text(&self, path: &str) -> Result<Option<String>, StoreError> {
+            Ok(self.texts.get(path).cloned())
         }
 
         fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
@@ -2386,7 +2427,7 @@ mod tests {
         }
 
         fn write_text(&mut self, _: &str, _: &str) -> Result<(), StoreError> {
-            unreachable!("a world keeps no text file")
+            unreachable!("only the person adds a plugin's file")
         }
 
         fn remove(&mut self, _: &str) -> Result<(), StoreError> {
@@ -4233,6 +4274,70 @@ mod tests {
             LivingWorld::read(&mut files, None, &mira(), None, &both(), &morning()).unwrap();
 
         assert_eq!(without.tells(&files, &morning()).unwrap(), Vec::new());
+    }
+
+    /// A world's plugins are its package's, then those the person added, in
+    /// the order they added them, each made from the file the world keeps
+    /// of it; one whose file no longer makes a plugin is passed over and
+    /// said, and the world reads on.
+    #[test]
+    fn its_plugins_are_its_packages_then_those_added_and_one_no_longer_a_plugin_is_passed_over() {
+        let file = |id: &str| {
+            format!(
+                "export const manifest = {{format: 'project02.world-plugin.v1', id: '{id}', name: \
+                 'The {id}', summary: 'A plugin.', version: '1.0.0', icon: 'cloud', tint: 'blue'}};"
+            )
+        };
+        let package = port().with_plugins(vec![plugin("rain", false, "")]);
+        let mut files = Files::default();
+
+        files.documents.insert(
+            "plugins.json".to_owned(),
+            json!({"added": ["tide", "gulls", "bell"]}),
+        );
+        files
+            .texts
+            .insert("plugins/tide.txt".to_owned(), file("tide"));
+        files.texts.insert(
+            "plugins/gulls.txt".to_owned(),
+            "export function tells() {}".to_owned(),
+        );
+        files
+            .texts
+            .insert("plugins/bell.txt".to_owned(), file("bell"));
+
+        let mut world = LivingWorld::read(
+            &mut files,
+            Some(&package),
+            &mira(),
+            None,
+            &both(),
+            &morning(),
+        )
+        .unwrap();
+        let plugins: Vec<(String, bool)> = world
+            .view(&mut files, None, &morning())
+            .unwrap()
+            .plugins
+            .into_iter()
+            .map(|seen| (seen.plugin.id().to_string(), seen.added))
+            .collect();
+
+        assert_eq!(
+            plugins,
+            [
+                ("rain".to_owned(), false),
+                ("tide".to_owned(), true),
+                ("bell".to_owned(), true),
+            ]
+        );
+        assert_eq!(
+            world.passed_over(),
+            [
+                "the plugin \"gulls\" added from a file was passed over: the plugin exports no \
+                 manifest"
+            ]
+        );
     }
 
     /// A plugin begins once in a world, the first time it is read with the

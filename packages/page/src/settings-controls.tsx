@@ -2,14 +2,16 @@
  * The settings window's own controls, each drawn as the approved design
  * draws it: icons and tiles, avatars, the switch, the boxes a value is
  * typed or pasted into, the segmented control, pills, a select, and the
- * cards and rows they sit in; and the icons, solid tiles, faces and the way
- * back that her windows draw too. They hold no rule: what each shows comes
- * from the settings model, or a window's, and each reports a change through
- * the props it is given.
+ * cards and rows they sit in; what her apps and her world's plugins draw
+ * alike; and the icons, solid tiles, faces and the way back that her
+ * windows draw too. They hold no rule: what each shows comes from the
+ * settings model, or a window's, and each reports a change through the
+ * props it is given.
  */
 import {
   createContext,
   useContext,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -25,6 +27,7 @@ import {
   type Tint,
 } from './look.ts';
 import type {Option} from './settings-model.ts';
+import {scriptFileTypes, unreadWarning, type Script} from './settings.ts';
 
 /** An icon of the page's set; `filled`, a closed one drawn solid, as one too small for its outline to read. */
 export function Icon({
@@ -528,6 +531,270 @@ export function MayGroup({
         </Cell>
       ))}
     </Group>
+  );
+}
+
+/** Icons four to a row, each named under it and opening its page: her apps in her Phone group, and her world's plugins in its World group. None draws nothing. */
+export function TileStrip({
+  tiles,
+  onOpen,
+}: {
+  readonly tiles: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly icon: string;
+    readonly tint: string;
+  }[];
+  readonly onOpen: (id: string) => void;
+}) {
+  return tiles.length === 0 ? null : (
+    <div className="strip">
+      {tiles.map(tile => (
+        <button
+          key={tile.id}
+          type="button"
+          className="strip-tile"
+          onClick={() => {
+            onOpen(tile.id);
+          }}
+        >
+          <Tile icon={iconOf(tile.icon)} tint={tintOf(tile.tint)} size="app" />
+          <span className="strip-name">{tile.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The card atop the page of an app or a plugin of hers: its tile and name, and under it where it is, its version and where it came from. */
+export function NameCard({
+  icon,
+  tint,
+  name,
+  line,
+}: {
+  readonly icon: string;
+  readonly tint: string;
+  readonly name: string;
+  readonly line: string;
+}) {
+  return (
+    <Group footer={line}>
+      <Cell>
+        <Tile icon={iconOf(icon)} tint={tintOf(tint)} />
+        <Label name={name} />
+      </Cell>
+    </Group>
+  );
+}
+
+/** Can Wake Her Up, on the page of an app or a plugin of hers that says it wakes her, and under it what that does, when there is something to say. */
+export function WakeGroup({
+  on,
+  footer,
+  onToggle,
+}: {
+  readonly on: boolean;
+  readonly footer?: string | undefined;
+  readonly onToggle: () => void;
+}) {
+  return (
+    <Group footer={footer}>
+      <Cell kind="switch">
+        <Label name="Can Wake Her Up" />
+        <Switch on={on} label="Can Wake Her Up" onToggle={onToggle} />
+      </Cell>
+    </Group>
+  );
+}
+
+/**
+ * `label`, at the bottom of the page of an app or a plugin the person
+ * added, which asks first, as removing a character does: while
+ * `removing`, it says that `name` leaves `leaves` with everything it kept,
+ * the focus on Cancel, and in the daemon's words why it was not removed
+ * when it was not.
+ */
+export function RemoveAsked({
+  label,
+  name,
+  leaves,
+  removing,
+  onAsk,
+  onRemove,
+  onCancel,
+}: {
+  readonly label: string;
+  readonly name: string;
+  readonly leaves: string;
+  readonly removing: {readonly problem?: string} | undefined;
+  readonly onAsk: () => void;
+  readonly onRemove: () => void;
+  readonly onCancel: () => void;
+}) {
+  const id = useId();
+
+  if (removing === undefined) {
+    return (
+      <button type="button" className="button-danger" onClick={onAsk}>
+        {label}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-text`}
+      className="confirm"
+    >
+      <div className="confirm-words">
+        <span id={`${id}-title`} className="confirm-title">
+          Remove {name}?
+        </span>
+        <span id={`${id}-text`} className="page-note">
+          It leaves {leaves}, and everything it kept is deleted with it.
+        </span>
+      </div>
+      <div className="confirm-buttons">
+        <button
+          type="button"
+          className="button-pill button-destructive"
+          onClick={onRemove}
+        >
+          Remove
+        </button>
+        <button
+          type="button"
+          className="button-pill"
+          autoFocus
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      </div>
+      {removing.problem === undefined ? null : (
+        <p className="page-problem" role="alert">
+          {removing.problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The file of an app or a plugin the person chose for her, `what`, as the
+ * daemon previews it, under the way `back` when there is one: what it is
+ * and may do, a `note` when there is more to say of it, the warning that
+ * nobody read it, then `add` and Cancel, and what the daemon said when
+ * adding it did not land; or why the file holds none, with Choose Another
+ * File and Cancel.
+ */
+export function FilePreview({
+  what,
+  fileName,
+  preview,
+  back,
+  note,
+  add,
+  problem,
+  onAdd,
+  onChoose,
+  onCancel,
+}: {
+  readonly what: Script;
+  readonly fileName: string;
+  readonly preview:
+    | {
+        readonly status: 'ok';
+        readonly name: string;
+        readonly summary: string;
+        readonly version: string;
+        readonly icon: string;
+        readonly tint: string;
+        readonly itMay: readonly string[];
+      }
+    | {readonly status: 'refused' | 'failed'; readonly message: string};
+  readonly back?: ReactNode;
+  readonly note?: string | undefined;
+  readonly add: string;
+  readonly problem: string | undefined;
+  readonly onAdd: () => void;
+  readonly onChoose: (file: File) => void;
+  readonly onCancel: () => void;
+}) {
+  const cancel = (
+    <button type="button" className="button-large" onClick={onCancel}>
+      Cancel
+    </button>
+  );
+
+  if (preview.status !== 'ok') {
+    return (
+      <>
+        <div className="preview-top">
+          {back}
+          <PageHeader
+            art={<Tile icon="doc" tint="gray" size="page" />}
+            title={fileName}
+          />
+        </div>
+        <p className="page-problem" role="alert">
+          {preview.message}
+        </p>
+        <div className="actions">
+          <FileButton
+            className="button-large button-default"
+            accept={scriptFileTypes}
+            onChoose={onChoose}
+          >
+            Choose Another File
+          </FileButton>
+          {cancel}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="preview-top">
+        {back}
+        <PageHeader
+          art={
+            <Tile
+              icon={iconOf(preview.icon)}
+              tint={tintOf(preview.tint)}
+              size="page"
+            />
+          }
+          title={preview.name}
+          subtitle={`Version ${preview.version} · ${fileName}`}
+        />
+        <p className="preview-about">{preview.summary}</p>
+      </div>
+      <MayGroup title="It May" lines={preview.itMay} />
+      {note === undefined ? null : <p className="page-note">{note}</p>}
+      <p className="file-warning">{unreadWarning(what)}</p>
+      <div className="preview-end">
+        <div className="actions">
+          <button
+            type="button"
+            className="button-large button-default"
+            onClick={onAdd}
+          >
+            {add}
+          </button>
+          {cancel}
+        </div>
+        {problem === undefined ? null : (
+          <p className="page-problem" role="alert">
+            {problem}
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 

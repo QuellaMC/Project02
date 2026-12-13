@@ -73,8 +73,9 @@ pub use protocol::{PROTOCOL_VERSION, ProtocolVersion};
 pub use refusal::{ErrorBody, Refusal};
 pub use text::{BotUsername, ParseBotUsernameError, ParseShortError, ParseTextError, Short, Text};
 pub use world::{
-    LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, PluginWakeBody, PluginWakeOutcome,
-    PluginWakeRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter, WorldDeed,
-    WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
-    WorldPlace, WorldRefusal, WorldThing, WorldView, WorldWords,
+    LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, PluginAddOutcome, PluginAddRefusal,
+    PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeBody,
+    PluginWakeOutcome, PluginWakeRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter,
+    WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
+    WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
 };

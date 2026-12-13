@@ -9,7 +9,6 @@ import {useState, type ReactNode} from 'react';
 
 import type {AppSignInBody} from '@project02/wire/contract';
 import {
-  appFileTypes,
   appShownOf,
   appsFooter,
   hasPhone,
@@ -17,7 +16,6 @@ import {
   replacesLine,
   storeRows,
   stripOf,
-  unreadWarning,
   type AccountRow,
   type SignInShown,
 } from './her-apps.ts';
@@ -26,19 +24,22 @@ import {
   Cell,
   Chevron,
   FileButton,
+  FilePreview,
   Group,
   Icon,
   Label,
   MayGroup,
-  PageHeader,
+  NameCard,
+  RemoveAsked,
   SelectBox,
   SubHeader,
-  Switch,
   Tile,
+  TileStrip,
+  WakeGroup,
 } from './settings-controls.tsx';
 import {FieldRow, type Ctx} from './settings-fields.tsx';
 import {valueNow} from './settings-model.ts';
-import {fieldAt, type OkView} from './settings.ts';
+import {fieldAt, scriptFileTypes, type OkView} from './settings.ts';
 import {characterName, type SettingsPage} from './store.ts';
 
 type AppPageShown = Extract<SettingsPage, {kind: 'app'}>;
@@ -84,26 +85,13 @@ export function HerApps({
       )}
       {strip?.kind === 'unread' ? (
         <p className="panel-empty panel-problem">{strip.message}</p>
-      ) : strip === undefined || strip.apps.length === 0 ? null : (
-        <div className="app-strip">
-          {strip.apps.map(app => (
-            <button
-              key={app.id}
-              type="button"
-              className="app-strip-app"
-              onClick={() => {
-                session.goTo({kind: 'app', characterId, appId: app.id});
-              }}
-            >
-              <Tile
-                icon={iconOf(app.icon)}
-                tint={tintOf(app.tint)}
-                size="app"
-              />
-              <span className="app-strip-name">{app.name}</span>
-            </button>
-          ))}
-        </div>
+      ) : strip === undefined ? null : (
+        <TileStrip
+          tiles={strip.apps}
+          onOpen={appId => {
+            session.goTo({kind: 'app', characterId, appId});
+          }}
+        />
       )}
       <button
         type="button"
@@ -157,12 +145,12 @@ export function AppPage({
         title={app.name}
         blurb={app.summary}
       />
-      <Group footer={shown.line}>
-        <Cell>
-          <Tile icon={iconOf(app.icon)} tint={tintOf(app.tint)} />
-          <Label name={app.name} />
-        </Cell>
-      </Group>
+      <NameCard
+        icon={app.icon}
+        tint={app.tint}
+        name={app.name}
+        line={shown.line}
+      />
       {shown.update === undefined ? null : (
         <Group>
           <Cell kind="tall">
@@ -184,18 +172,13 @@ export function AppPage({
       )}
       <MayGroup title="It May" lines={app.itMay} />
       {shown.wake === undefined ? null : (
-        <Group footer={shown.wake}>
-          <Cell kind="switch">
-            <Label name="Can Wake Her Up" />
-            <Switch
-              on={app.mayWake}
-              label="Can Wake Her Up"
-              onToggle={() => {
-                void session.letAppWake(characterId, app.id, !app.mayWake);
-              }}
-            />
-          </Cell>
-        </Group>
+        <WakeGroup
+          on={app.mayWake}
+          footer={shown.wake}
+          onToggle={() => {
+            void session.letAppWake(characterId, app.id, !app.mayWake);
+          }}
+        />
       )}
       {shown.account === undefined ? null : (
         <AccountGroup ctx={ctx} account={shown.account} />
@@ -204,7 +187,21 @@ export function AppPage({
         <SignInGroup ctx={ctx} page={page} signIn={shown.signIn} />
       )}
       {shown.removable ? (
-        <RemoveApp ctx={ctx} page={page} app={app.name} her={name} />
+        <RemoveAsked
+          label="Remove App…"
+          name={app.name}
+          leaves={`${name}'s phone`}
+          removing={page.removing}
+          onAsk={() => {
+            session.goTo({...page, removing: {}});
+          }}
+          onRemove={() => {
+            void session.removeApp(characterId, app.id);
+          }}
+          onCancel={() => {
+            session.goTo({kind: 'app', characterId, appId: app.id});
+          }}
+        />
       ) : null}
     </>
   );
@@ -349,86 +346,6 @@ function useChoice(
 }
 
 /**
- * Remove App, at the bottom of the page of an app she did not come with.
- * It asks first, as removing a character does, saying that what the app
- * kept goes with it, the focus on Cancel; and says in the daemon's words
- * why the app was not removed when it was not.
- */
-function RemoveApp({
-  ctx,
-  page,
-  app,
-  her,
-}: {
-  readonly ctx: Ctx;
-  readonly page: AppPageShown;
-  readonly app: string;
-  readonly her: string;
-}) {
-  const {session} = ctx;
-  const {characterId, appId, removing} = page;
-
-  if (removing === undefined) {
-    return (
-      <button
-        type="button"
-        className="button-danger"
-        onClick={() => {
-          session.goTo({...page, removing: {}});
-        }}
-      >
-        Remove App…
-      </button>
-    );
-  }
-
-  return (
-    <div
-      role="alertdialog"
-      aria-labelledby="remove-app-title"
-      aria-describedby="remove-app-text"
-      className="confirm"
-    >
-      <div className="confirm-words">
-        <span id="remove-app-title" className="confirm-title">
-          Remove {app}?
-        </span>
-        <span id="remove-app-text" className="page-note">
-          It leaves {her}&apos;s phone, and everything it kept is deleted with
-          it.
-        </span>
-      </div>
-      <div className="confirm-buttons">
-        <button
-          type="button"
-          className="button-pill button-destructive"
-          onClick={() => {
-            void session.removeApp(characterId, appId);
-          }}
-        >
-          Remove
-        </button>
-        <button
-          type="button"
-          className="button-pill"
-          autoFocus
-          onClick={() => {
-            session.goTo({kind: 'app', characterId, appId});
-          }}
-        >
-          Cancel
-        </button>
-      </div>
-      {removing.problem === undefined ? null : (
-        <p className="page-problem" role="alert">
-          {removing.problem}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
  * Get More Apps: the App Store's apps for her, which a search narrows by
  * their names and summaries, each row ending in Get, Update or Installed,
  * or the daemon's sentence in their place when they could not be read;
@@ -480,7 +397,7 @@ export function GetAppsPage({
       <Group>
         <FileButton
           className="cell cell-link"
-          accept={appFileTypes}
+          accept={scriptFileTypes}
           onChoose={file => {
             void session.chooseAppFile(characterId, file);
           }}
@@ -590,86 +507,24 @@ export function AppFilePage({
 }) {
   const {session} = ctx;
   const {characterId, preview} = page;
-  const cancel = (
-    <button
-      type="button"
-      className="button-large"
-      onClick={() => {
-        session.goTo({kind: 'get-apps', characterId});
-      }}
-    >
-      Cancel
-    </button>
-  );
-
-  if (preview.status !== 'ok') {
-    return (
-      <>
-        <div className="preview-top">
-          <PageHeader
-            art={<Tile icon="doc" tint="gray" size="page" />}
-            title={page.fileName}
-          />
-        </div>
-        <p className="page-problem" role="alert">
-          {preview.message}
-        </p>
-        <div className="actions">
-          <FileButton
-            className="button-large button-default"
-            accept={appFileTypes}
-            onChoose={file => {
-              void session.chooseAppFile(characterId, file);
-            }}
-          >
-            Choose Another File
-          </FileButton>
-          {cancel}
-        </div>
-      </>
-    );
-  }
-
-  const replaces = replacesLine(preview);
 
   return (
-    <>
-      <div className="preview-top">
-        <PageHeader
-          art={
-            <Tile
-              icon={iconOf(preview.icon)}
-              tint={tintOf(preview.tint)}
-              size="page"
-            />
-          }
-          title={preview.name}
-          subtitle={`Version ${preview.version} · ${page.fileName}`}
-        />
-        <p className="preview-about">{preview.summary}</p>
-      </div>
-      <MayGroup title="It May" lines={preview.itMay} />
-      {replaces === undefined ? null : <p className="page-note">{replaces}</p>}
-      <p className="app-warning">{unreadWarning}</p>
-      <div className="preview-end">
-        <div className="actions">
-          <button
-            type="button"
-            className="button-large button-default"
-            onClick={() => {
-              void session.addAppFile();
-            }}
-          >
-            Add
-          </button>
-          {cancel}
-        </div>
-        {page.problem === undefined ? null : (
-          <p className="page-problem" role="alert">
-            {page.problem}
-          </p>
-        )}
-      </div>
-    </>
+    <FilePreview
+      what="app"
+      fileName={page.fileName}
+      preview={preview}
+      note={preview.status === 'ok' ? replacesLine(preview) : undefined}
+      add="Add"
+      problem={page.problem}
+      onAdd={() => {
+        void session.addAppFile();
+      }}
+      onChoose={file => {
+        void session.chooseAppFile(characterId, file);
+      }}
+      onCancel={() => {
+        session.goTo({kind: 'get-apps', characterId});
+      }}
+    />
   );
 }
