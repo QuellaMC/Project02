@@ -2,18 +2,19 @@
 // ring her phone when they are due.
 //
 // It keeps, in phone.storage: `reminders`, each with the title, the day and
-// the time she gave it (`year`, `month`, `day`, `hour` and `minute`), how it
-// `repeats`, and `due`, the moment it is next due; and `issued`, how many ids
-// it has given, so that none is given twice. A reminder rings, under its own
-// id, at the moment it is due: one that repeats then moves on to its next
-// time, done or not, and any other stays on the list, due, until it is done.
+// the time she gave it (`year`, `month`, `day`, `hour` and `minute`; without
+// a year, the year they next come in), how it `repeats`, and `due`, the
+// moment it is next due; and `issued`, how many ids it has given, so that
+// none is given twice. A reminder rings, under its own id, at the moment it
+// is due: one that repeats then moves on to its next time, done or not, and
+// any other stays on the list, due, until it is done.
 
 export const manifest = {
   format: 'project02.app.v1',
   id: 'reminders',
   name: 'Reminders',
   summary: 'Things to do, on a day and time',
-  version: '1.0.0',
+  version: '1.1.0',
   icon: 'list',
   tint: 'orange',
   wakes: true,
@@ -34,7 +35,10 @@ export const manifest = {
             description:
               'What there is to do, in one line of 120 characters at most.',
           },
-          year: {type: 'integer'},
+          year: {
+            type: 'integer',
+            description: 'Without it, the next time that day and time come.',
+          },
           month: {type: 'integer', minimum: 1, maximum: 12},
           day: {type: 'integer', minimum: 1, maximum: 31},
           hour: {
@@ -51,7 +55,7 @@ export const manifest = {
               'Daily, weekly on its weekday, monthly on its day of the month, or yearly on its date; never unless you say.',
           },
         },
-        required: ['title', 'year', 'month', 'day', 'hour', 'minute'],
+        required: ['title', 'month', 'day', 'hour', 'minute'],
         additionalProperties: false,
       },
     },
@@ -167,7 +171,8 @@ export function add_reminder({
   minute,
   repeats = 'never',
 }) {
-  const given = {title: titled(title), year, month, day, hour, minute, repeats};
+  const when = {month, day, hour, minute, repeats};
+  const given = {title: titled(title), year: year ?? yearOf(when), ...when};
   const reminder = {id: issue(), ...given, due: firstDue(given)};
 
   keep(reminder);
@@ -233,7 +238,7 @@ function whenDue(reminder) {
 
 // A clock's reading, `then`, in words: its time alone today, after its
 // weekday in the six days after today, and after its date on any other day,
-// with the year when it is not this one.
+// with the year when it is not this one and her calendar counts years.
 function dayAndTime(then) {
   const today = phone.time.local();
   const ahead = dayNumber(then) - dayNumber(today);
@@ -245,7 +250,7 @@ function dayAndTime(then) {
   if (ahead > 0 && ahead < 7) {
     return `${WEEKDAYS[then.weekday - 1]}, ${time}`;
   }
-  return then.year === today.year
+  return then.year === today.year || !countsYears(today)
     ? `${dateOf(then)}, ${time}`
     : `${dateOf(then)}, ${then.year}, ${time}`;
 }
@@ -311,21 +316,56 @@ function weekdayOf({year, month, day}) {
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay() || 7;
 }
 
-// The moment a reminder is first due: when her phone's clock reads its time
-// on the day she gave it, or, for one that repeats from a time already past,
-// the next time it repeats, so that it does not ring the moment it is added.
-// A day the calendar does not have is refused.
-function firstDue(given) {
-  const {year, month, day, hour, minute} = given;
+// The year a reminder given without one is for: the first, from the year it
+// is on her phone's calendar, in which its day and time are still to come;
+// for one that repeats, in which its day is today or still to come, since
+// from a time already past it moves on to its next time. Every day comes
+// round within eight years, February 29 too: one that does not is refused.
+function yearOf({month, day, hour, minute, repeats}) {
   const now = phone.time.now();
-  let due;
+  const today = phone.time.local();
 
-  try {
-    due = phone.time.at({year, month, day, hour, minute});
-  } catch {
-    throw new Error(`There is no ${MONTHS[month - 1]} ${day}, ${year}.`);
+  for (let year = today.year; year <= today.year + 8; year += 1) {
+    const due = momentOf({year, month, day, hour, minute});
+    const comes =
+      repeats === 'never'
+        ? due > now
+        : dayNumber({year, month, day}) >= dayNumber(today);
+
+    if (due !== undefined && comes) {
+      return year;
+    }
+  }
+  throw new Error(`There is no ${dateOf({month, day})}.`);
+}
+
+// The moment a reminder is first due: when her phone's clock reads its time
+// on its day, or, for one that repeats from a time already past, the next
+// time it repeats, so that it does not ring the moment it is added. A day
+// the calendar does not have is refused, its year said when her calendar
+// counts years.
+function firstDue(given) {
+  const due = momentOf(given);
+  const now = phone.time.now();
+
+  if (due === undefined) {
+    throw new Error(
+      countsYears(phone.time.local())
+        ? `There is no ${dateOf(given)}, ${given.year}.`
+        : `There is no ${dateOf(given)}.`,
+    );
   }
   return given.repeats === 'never' || due > now ? due : dueAfter(given, now);
+}
+
+// The moment her phone's clock reads a reminder's time on its day, none for
+// a day the calendar does not have.
+function momentOf({year, month, day, hour, minute}) {
+  try {
+    return phone.time.at({year, month, day, hour, minute});
+  } catch {
+    return undefined;
+  }
 }
 
 // `title`, once a reminder can have it: one line, not blank, no longer than
@@ -403,6 +443,12 @@ function dayNumber({year, month, day}) {
 // A day of the year in words: November 20.
 function dateOf({month, day}) {
   return `${MONTHS[month - 1]} ${day}`;
+}
+
+// Whether her calendar counts years, as her phone's clock reads it: a phone
+// from before worlds had dates of their own does not say, and counts them.
+function countsYears(reading) {
+  return reading.countsYears ?? true;
 }
 
 // A day of a month in words: 1st, 2nd, 11th, 23rd.

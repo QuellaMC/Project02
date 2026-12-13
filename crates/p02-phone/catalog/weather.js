@@ -17,7 +17,7 @@ export const manifest = {
   id: 'weather',
   name: 'Weather',
   summary: 'Today and the week ahead',
-  version: '1.0.0',
+  version: '1.0.1',
   icon: 'sun',
   tint: 'blue',
   wakes: false,
@@ -356,19 +356,26 @@ function ranges(days) {
 
 // When a reading was read, as her phone's clock reads it: its time alone
 // today, and after its date on any other day, with the year when it is not
-// this one.
+// this one and her calendar counts years.
 function whenRead(at) {
   const then = phone.time.local(at);
   const today = phone.time.local();
   const time = clockTime(then.hour, then.minute);
   const date = `${MONTHS[then.month - 1]} ${then.day}`;
+  const thisYear = then.year === today.year;
 
-  if (then.year !== today.year) {
-    return `${date}, ${then.year}, ${time}`;
+  if (thisYear && then.month === today.month && then.day === today.day) {
+    return time;
   }
-  return then.month === today.month && then.day === today.day
-    ? time
-    : `${date}, ${time}`;
+  return thisYear || !countsYears(today)
+    ? `${date}, ${time}`
+    : `${date}, ${then.year}, ${time}`;
+}
+
+// Whether her calendar counts years, as her phone's clock reads it: a phone
+// from before worlds had dates of their own does not say, and counts them.
+function countsYears(reading) {
+  return reading.countsYears ?? true;
 }
 
 // A temperature as the screen shows it: 12°.
