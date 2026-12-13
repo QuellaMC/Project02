@@ -2,10 +2,11 @@
 //! updates or removes her: her package's files written whole or removed
 //! while the locks a settings write for her takes are held, her descriptor
 //! first to go and last to come, and never through a link; and the world
-//! her file brings, with its plugins, written among the home's,
-//! `worlds/<id>/`, before her descriptor when no package of that world is
-//! here, its own descriptor last, and never replaced or added to.
+//! her file brings, with its plugins and its lore, written among the
+//! home's, `worlds/<id>/`, before her descriptor when no package of that
+//! world is here, its own descriptor last, and never replaced or added to.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 use p02_characters::{
     DESCRIPTION_FOLDER, HOME_PACKAGES, HOME_WORLDS, OfferedPackage, OfferedWorld,
-    PACKAGE_DESCRIPTOR, WORLD_DESCRIPTOR, WORLD_PLUGINS, is_bundled_world, is_package_file,
+    PACKAGE_DESCRIPTOR, WORLD_DESCRIPTOR, is_bundled_world, is_package_file,
 };
 use p02_shared::{
     Identifier, PathEntry, create_directories, describe_entry, list_directory, remove_directory,
@@ -110,18 +111,18 @@ impl HeldPackage {
         written
     }
 
-    /// Writes `world`, the world her file brings, its plugins and then its
-    /// descriptor, each whole and owner-only, to its folder among the home's
-    /// world packages, made where it is absent, when no package of that
-    /// world is here: none comes with the app, and none is in its folder,
-    /// whether it reads or not, so that one there is never replaced nor
-    /// added to. A folder that is there but is no real one, a link among
-    /// them, is refused, and nothing is written through it; its folder,
-    /// made for a write that fails, is taken back.
+    /// Writes `world`, the world her file brings, its plugins and its
+    /// passages and then its descriptor, each whole and owner-only, to its
+    /// folder among the home's world packages, made where it is absent,
+    /// when no package of that world is here: none comes with the app, and
+    /// none is in its folder, whether it reads or not, so that one there is
+    /// never replaced nor added to. A folder that is there but is no real
+    /// one, a link among them, is refused, and nothing is written through
+    /// it; its folder, made for a write that fails, is taken back with the
+    /// folders in it.
     fn bring(&self, world: &OfferedWorld) -> Result<(), StorageError> {
         let id = world.definition.id();
         let folder = self.worlds.join(id.as_str());
-        let plugins = folder.join(WORLD_PLUGINS);
 
         if is_bundled_world(id)
             || !matches!(
@@ -132,9 +133,14 @@ impl HeldPackage {
             return Ok(());
         }
 
+        let inner = folders_in(&folder, world.files());
+
         check_real(&self.worlds, EntryKind::Directory)?;
         check_real(&folder, EntryKind::Directory)?;
-        check_real(&plugins, EntryKind::Directory)?;
+
+        for path in &inner {
+            check_real(path, EntryKind::Directory)?;
+        }
 
         let made = matches!(describe_entry(&folder), PathEntry::Absent);
         let written = write_whole(&folder, world.files(), WORLD_DESCRIPTOR);
@@ -144,7 +150,10 @@ impl HeldPackage {
                 let _ = remove_file(&path_in(&folder, name));
             }
 
-            remove_if_left_over(&plugins);
+            for path in &inner {
+                remove_if_left_over(path);
+            }
+
             remove_if_left_over(&folder);
         }
 
@@ -232,6 +241,17 @@ fn write_whole<'f>(
 fn path_in(folder: &Path, name: &str) -> PathBuf {
     name.split('/')
         .fold(folder.to_path_buf(), |path, part| path.join(part))
+}
+
+/// The folders in `folder` that a package's `files`, each named by its path
+/// there, are in.
+fn folders_in<'f>(
+    folder: &Path,
+    files: impl Iterator<Item = (&'f str, &'f [u8])>,
+) -> BTreeSet<PathBuf> {
+    files
+        .filter_map(|(name, _)| Some(path_in(folder, name.rsplit_once('/')?.0)))
+        .collect()
 }
 
 /// The paths of her package's files that `folder` holds, each named in her

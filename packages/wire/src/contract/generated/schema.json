@@ -6210,6 +6210,12 @@
             "type": "string"
           }
         },
+        "lore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "standing": {
           "$ref": "#/$defs/WorldStanding"
         }
@@ -6220,9 +6226,10 @@
         "places",
         "plugins",
         "pluginsMay",
+        "lore",
         "standing"
       ],
-      "description": "The world the character a file holds would live in, as far as her file\nor the home knows it: its id, its name, which is its id when nothing\nknows it, its places in order, its plugins in order and what they may do\ntogether, a line each, none when nothing knows them, and how it stands."
+      "description": "The world the character a file holds would live in, as far as her file\nor the home knows it: its id, its name, which is its id when nothing\nknows it, its places in order, its plugins in order and what they may do\ntogether, a line each, the titles of its lore in order, none when\nnothing knows them, and how it stands."
     },
     "WorldRefusal": {
       "oneOf": [

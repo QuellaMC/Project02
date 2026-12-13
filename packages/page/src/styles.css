@@ -2329,6 +2329,15 @@ a.button-pill {
   gap: 6px;
 }
 
+/* The titles of what is known about her world in the preview, quiet on one line, cut short where the row ends. */
+.preview-titles {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--secondary);
+}
+
 .preview-end {
   display: flex;
   flex-direction: column;

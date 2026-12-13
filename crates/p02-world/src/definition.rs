@@ -1,5 +1,5 @@
 //! What a world's package says of it: the world its living world is made
-//! from, and the plugins it comes with.
+//! from, the plugins it comes with, and what is known about it.
 
 use std::sync::Arc;
 
@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::kind::Kind;
 use crate::living::Place;
+use crate::lore::Passage;
 use crate::plugin::Plugin;
 
 /// The most places a world's package gives, and the most things each of its
@@ -19,7 +20,8 @@ const MOST_THINGS: usize = 32;
 /// A world as its package says it is: its id, which names its folders in
 /// the home, its name, the date its first day is when it says one, its
 /// places in order, the first where a character who comes to live there is
-/// at first, and its plugins, made, in order.
+/// at first, its plugins, made, in order, and its lore, its passages in
+/// order, shared by every copy of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorldDefinition {
     id: Identifier,
@@ -27,6 +29,7 @@ pub struct WorldDefinition {
     pub(crate) begins: Option<Begins>,
     pub(crate) places: Vec<PlaceDefinition>,
     plugins: Vec<Arc<Plugin>>,
+    lore: Arc<[Passage]>,
 }
 
 /// A place of a world's package: its id, its name, the icon and the tint it
@@ -162,7 +165,7 @@ impl WorldDefinition {
     /// Reads `value`, a world package's descriptor: its id, its name, the
     /// date it begins when it says one, and its places. What it holds that a
     /// world does not know is not read, and it says nothing of the world's
-    /// plugins, the files beside it.
+    /// plugins or its lore, the files beside it.
     ///
     /// # Errors
     ///
@@ -194,6 +197,7 @@ impl WorldDefinition {
             begins,
             places,
             plugins: Vec::new(),
+            lore: Arc::default(),
         })
     }
 
@@ -202,6 +206,16 @@ impl WorldDefinition {
     #[must_use]
     pub fn with_plugins(self, plugins: Vec<Arc<Plugin>>) -> Self {
         Self { plugins, ..self }
+    }
+
+    /// The world with `lore`, the passages beside its descriptor, in their
+    /// order.
+    #[must_use]
+    pub fn with_lore(self, lore: Vec<Passage>) -> Self {
+        Self {
+            lore: lore.into(),
+            ..self
+        }
     }
 
     /// Its id, which names its folders in the home.
@@ -226,6 +240,12 @@ impl WorldDefinition {
     #[must_use]
     pub fn plugins(&self) -> &[Arc<Plugin>] {
         &self.plugins
+    }
+
+    /// Its lore, its passages in order.
+    #[must_use]
+    pub fn lore(&self) -> &[Passage] {
+        &self.lore
     }
 }
 

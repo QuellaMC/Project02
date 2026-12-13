@@ -5,12 +5,13 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use p02_shared::{Identifier, PathEntry, describe_entry, list_directory, read_at_most};
-use p02_world::WorldDefinition;
+use p02_world::{PassageError, WorldDefinition};
 use rust_embed::RustEmbed;
 
 use crate::descriptor::{CharacterDefinition, ParseDescriptorError};
-use crate::package::{DescriptionError, PACKAGE_DESCRIPTOR, PackageFiles, Picture, judge, picture};
-use crate::world::{ParseWorldError, PluginsError, WORLD_DESCRIPTOR, judge_world};
+use crate::folder::FolderError;
+use crate::package::{PACKAGE_DESCRIPTOR, PackageFiles, Picture, judge, picture};
+use crate::world::{ParseWorldError, WORLD_DESCRIPTOR, judge_world};
 
 /// The character packages compiled into the daemon: the whole of
 /// `packages/`, each in the folder it was authored in.
@@ -89,11 +90,22 @@ pub enum PackageProblem {
     #[error(transparent)]
     Descriptor(#[from] ParseDescriptorError),
     #[error(transparent)]
-    Description(#[from] DescriptionError),
-    #[error(transparent)]
     World(#[from] ParseWorldError),
+    /// One of its folders of text files, or a file in one, that breaks
+    /// that folder's rule: her description's, a world's plugins' or its
+    /// lore's.
     #[error(transparent)]
-    Plugins(#[from] PluginsError),
+    Folder(#[from] FolderError),
+    #[error("character package {0} must not be blank")]
+    BlankSection(String),
+    /// A file that makes no plugin, in the words of the first rule it
+    /// breaks.
+    #[error("world package {0} is not a plugin: {1}")]
+    NotAPlugin(String, String),
+    #[error("world package {file} is a second plugin \"{id}\"")]
+    SecondPlugin { file: String, id: Identifier },
+    #[error("world package {0} is not a passage: {1}")]
+    NotAPassage(String, PassageError),
     #[error("{kind} package folder must match its {member} \"{claimed}\"", member = .kind.id_member())]
     IdMismatch {
         kind: PackageKind,
@@ -507,9 +519,9 @@ fn home_packages<P: Packaged>(home: &Path) -> Vec<Result<Candidate<P>, PackageDi
 }
 
 /// The package `files` hold, from the folder `folder`, which must be named
-/// by its id; or why it is not published, at the file at fault, which
-/// `located` places: one of her description's files, or of a world's
-/// plugins, or else its descriptor.
+/// by its id; or why it is not published, at the entry at fault, which
+/// `located` places: one of its folders of text files or a file in one, or
+/// else its descriptor.
 fn candidate<P: Packaged>(
     files: &impl PackageFiles,
     folder: &str,
@@ -529,8 +541,11 @@ fn candidate<P: Packaged>(
         Err(problem) => problem,
     };
     let location = located(match &problem {
-        PackageProblem::Description(error) => error.file(),
-        PackageProblem::Plugins(error) => error.file(),
+        PackageProblem::Folder(error) => error.entry(),
+        PackageProblem::BlankSection(file)
+        | PackageProblem::NotAPlugin(file, _)
+        | PackageProblem::SecondPlugin { file, .. }
+        | PackageProblem::NotAPassage(file, _) => file,
         _ => P::DESCRIPTOR,
     });
 
@@ -983,7 +998,7 @@ mod tests {
             assert!(said.contains(fragment), "{said} lacks {fragment}");
         }
 
-        let PackageProblem::Description(notes) = &discovery.diagnostics[7].problem else {
+        let PackageProblem::Folder(notes) = &discovery.diagnostics[7].problem else {
             panic!("{:?}", discovery.diagnostics[7]);
         };
 
@@ -1211,10 +1226,7 @@ mod tests {
                 .map(|index| (format!("{index}.js"), plugin_file(&format!("p{index}"))))
                 .collect::<Vec<_>>(),
         );
-        world("notes", &one("notes.txt", b"Notes."));
-        world("nested", &one("old/barge.js", &plugin_file("barge")));
         world("heavy", &one("barge.js", &vec![b' '; MAX_PLUGIN_BYTES + 1]));
-        world("binary", &one("barge.js", b"\xff\xfe"));
         world("broken", &one("barge.js", b"export function tells( {"));
         world(
             "twice",
@@ -1223,8 +1235,6 @@ mod tests {
                 ("b.js".to_owned(), plugin_file("barge")),
             ],
         );
-        world("flat", &[]);
-        home.write("worlds/flat/plugins", b"Not a folder.");
 
         let worlds = discover_worlds(&home.root);
         let lagoon = worlds.find(&Identifier::new("lagoon").unwrap()).unwrap();
@@ -1252,13 +1262,9 @@ mod tests {
                 .map(|diagnostic| (diagnostic.location.clone(), diagnostic.folder.as_deref()))
                 .collect::<Vec<_>>(),
             [
-                ("binary", "plugins/barge.js"),
                 ("broken", "plugins/barge.js"),
-                ("crowded", "plugins/8.js"),
-                ("flat", "plugins"),
+                ("crowded", "plugins"),
                 ("heavy", "plugins/barge.js"),
-                ("nested", "plugins/old"),
-                ("notes", "plugins/notes.txt"),
                 ("twice", "plugins/b.js"),
             ]
             .map(|(folder, file)| {
@@ -1270,15 +1276,114 @@ mod tests {
         );
 
         for (diagnostic, said) in worlds.diagnostics.iter().zip([
-            "world package plugins/barge.js must be UTF-8 text",
             "world package plugins/barge.js is not a plugin: the plugin does not run: it threw \
              SyntaxError",
-            "world package plugins/8.js is a ninth plugin, and a world holds 8 at most",
-            "world package plugins must be a folder",
+            "world package plugins must hold 8 plugin files at most",
             "world package plugins/barge.js exceeds the size limit of 256 KiB",
-            "world package plugins/old must be a file named with 1 to 64 ASCII letters",
-            "world package plugins/notes.txt must be a file named",
             "world package plugins/b.js is a second plugin \"barge\"",
+        ]) {
+            let problem = diagnostic.problem.to_string();
+
+            assert!(problem.starts_with(said), "{problem} is not {said}");
+        }
+    }
+
+    /// The file of a passage titled `title`, which its title brings to mind.
+    fn passage_file(title: &str) -> Vec<u8> {
+        format!(
+            "# {title}\n{}\n\nWhat is known of {title}.\n",
+            title.to_lowercase()
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_worlds_lore_is_the_passages_beside_its_descriptor_in_name_order_and_a_fault_names_its_file()
+     {
+        let home = Home::new();
+        let world = |folder: &str, passages: &[(String, Vec<u8>)]| {
+            home.write(
+                &format!("worlds/{folder}/{WORLD_DESCRIPTOR}"),
+                &world_descriptor(folder),
+            );
+
+            for (name, bytes) in passages {
+                home.write(&format!("worlds/{folder}/lore/{name}"), bytes);
+            }
+        };
+        let one = |name: &str, bytes: &[u8]| vec![(name.to_owned(), bytes.to_vec())];
+        let numbered = |count: usize| {
+            (0..count)
+                .map(|index| (format!("{index:02}.md"), passage_file("A Passage")))
+                .collect::<Vec<_>>()
+        };
+        let mut largest = passage_file("The Charter");
+
+        largest.resize(4 * 1024, b'.');
+        world(
+            "lagoon",
+            &[
+                ("the-quay.md".to_owned(), passage_file("The Quay")),
+                ("The-Barge.MD".to_owned(), passage_file("The Barge")),
+                ("01-charter.md".to_owned(), largest),
+                (".DS_Store".to_owned(), b"\0\x01".to_vec()),
+            ],
+        );
+        world("full", &numbered(64));
+        world("crowded", &numbered(65));
+        world("heavy", &one("the-quay.md", &vec![b' '; 4 * 1024 + 1]));
+        world(
+            "untitled",
+            &one("the-quay.md", b"The quay is by the fourth lock.\n"),
+        );
+
+        let worlds = discover_worlds(&home.root);
+        let lore = |id: &str| worlds.find(&Identifier::new(id).unwrap()).unwrap().lore();
+
+        assert_eq!(
+            worlds
+                .worlds
+                .iter()
+                .map(|world| world.id().as_str())
+                .collect::<Vec<_>>(),
+            ["full", "lagoon", "sevenlock", "the-port"]
+        );
+        assert_eq!(
+            lore("lagoon")
+                .iter()
+                .map(|passage| (passage.name(), passage.title()))
+                .collect::<Vec<_>>(),
+            [
+                ("01-charter", "The Charter"),
+                ("The-Barge", "The Barge"),
+                ("the-quay", "The Quay"),
+            ]
+        );
+        assert_eq!(lore("full").len(), 64);
+        assert_eq!(
+            worlds
+                .diagnostics
+                .iter()
+                .map(|diagnostic| (diagnostic.location.clone(), diagnostic.folder.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                ("crowded", "lore"),
+                ("heavy", "lore/the-quay.md"),
+                ("untitled", "lore/the-quay.md"),
+            ]
+            .map(|(folder, file)| {
+                (
+                    PackageLocation::Home(home.path(&format!("worlds/{folder}/{file}"))),
+                    Some(folder),
+                )
+            })
+        );
+
+        for (diagnostic, said) in worlds.diagnostics.iter().zip([
+            "world package lore must hold 64 passage files at most",
+            "world package lore/the-quay.md exceeds the size limit of 4 KiB",
+            "world package lore/the-quay.md is not a passage: its first line must be \"# \" and a \
+             title of 1 to 64 characters",
         ]) {
             let problem = diagnostic.problem.to_string();
 

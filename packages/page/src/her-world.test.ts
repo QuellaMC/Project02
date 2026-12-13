@@ -33,7 +33,7 @@ const london: Clock = {
   timeZone: 'Europe/London',
 };
 
-/** Sevenlock as a file brings it, with three of its places and two plugins. */
+/** Sevenlock as a file brings it, with three of its places, two plugins and two passages of its lore. */
 const sevenlock: WorldPreview = {
   id: 'sevenlock',
   name: 'Sevenlock',
@@ -47,6 +47,7 @@ const sevenlock: WorldPreview = {
     {name: 'The Barge', icon: 'box', tint: 'brown'},
   ],
   pluginsMay: ['Keep their own data', 'Tell her what is happening there'],
+  lore: ['The Heron', 'The Canal Charter'],
   standing: {status: 'comes_with_her'},
 };
 
@@ -127,7 +128,7 @@ function windowOn(page: SettingsPage, world?: WorldOutcome): WebState {
 const herPage: SettingsPage = {kind: 'character', characterId: 'mira'};
 
 describe('her world in the settings window', () => {
-  it("draws the world a file brings by its name and how it stands, its places and its plugins as tiles with how many there are and what its plugins may do, and for one that is not here what the file names with the daemon's sentence", () => {
+  it("draws the world a file brings by its name and how it stands, its places and its plugins as tiles with how many there are and what its plugins may do, the titles of its lore in its order with how many there are, and for one that is not here what the file names with the daemon's sentence", () => {
     expect(worldOffered(sevenlock)).toEqual({
       name: 'Sevenlock',
       standing: 'Comes with Her',
@@ -137,18 +138,21 @@ describe('her world in the settings window', () => {
         count: '2 Plugins',
         may: sevenlock.pluginsMay,
       },
+      lore: {titles: 'The Heron, The Canal Charter', count: '2 Passages'},
     });
     expect(
       worldOffered({
         ...sevenlock,
         places: sevenlock.places.slice(0, 1),
         plugins: sevenlock.plugins.slice(0, 1),
+        lore: sevenlock.lore.slice(0, 1),
         standing: {status: 'already_here'},
       }),
     ).toMatchObject({
       standing: 'Already Here',
       places: {count: '1 Place'},
       plugins: {count: '1 Plugin'},
+      lore: {titles: 'The Heron', count: '1 Passage'},
     });
     expect(
       worldOffered({
@@ -157,6 +161,7 @@ describe('her world in the settings window', () => {
         places: [],
         plugins: [],
         pluginsMay: [],
+        lore: [],
         standing: {
           status: 'not_here',
           message: 'Her world "the-yard" is not here.',

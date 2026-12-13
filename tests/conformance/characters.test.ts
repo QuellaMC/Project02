@@ -17,6 +17,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  passageMd,
   pluginJs,
   snapshot,
   worldJson,
@@ -539,7 +540,7 @@ it("characters.add-from-zip: her folder zipped as a file manager zips it, in one
   expect(existsSync(folder)).toBe(false);
 });
 
-it("characters.add-with-her-world: a zip with her world beside her descriptor previews it as coming with her, with its plugins and what they may do, writing nothing, and adding her brings it into the home's worlds with its plugins, never into her folder, and she lives in it, told what its plugin tells; removing her leaves it; a zip whose world is here already previews it as here, and adding her leaves that world as it is, given no plugin", async () => {
+it("characters.add-with-her-world: a zip with her world beside her descriptor previews it as coming with her, with its plugins and what they may do and the titles of its lore in the order of their files' names, writing nothing, and adding her brings it into the home's worlds with its plugins and its lore as the zip holds them, never into her folder, and she lives in it, told what its plugin tells; removing her leaves it; a zip whose world is here already previews it as here, and adding her leaves that world as it is, given no plugin", async () => {
   const model = await startModelServer();
   const yard = worldOf('the-yard', 'The Yard', 'The Garden');
   const home = createHome({
@@ -556,11 +557,25 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
     "export function tells() { return ['The tide is in.']; }",
     {icon: 'waves', tint: 'teal'},
   );
+  const lamp = passageMd(
+    'The Lamp',
+    ['lamp', 'the light'],
+    'The lamp at the top of the lighthouse is lit at dusk and put out at dawn.',
+  );
+  const bay = passageMd(
+    'The Bay',
+    ['bay', 'the boats'],
+    'The bay below the lighthouse is shallow, and the boats come in on the tide.',
+  ).replaceAll('\n', '\r\n');
   const nova = zipOf({
     'project02.character.json': characterJson('nova', 'Nova', {
       world: 'the-sea',
     }),
-    world: {'project02.world.json': sea, plugins: {'tide.js': tide}},
+    world: {
+      'project02.world.json': sea,
+      plugins: {'tide.js': tide},
+      lore: {'02-the-bay.md': bay, '01-the-lamp.md': lamp},
+    },
   });
   const juno = zipOf({
     'project02.character.json': characterJson('juno', 'Juno', {
@@ -582,6 +597,7 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
       places: [{name: 'The Lighthouse', icon: 'house', tint: 'blue'}],
       plugins: [{name: 'The Tide', icon: 'waves', tint: 'teal'}],
       pluginsMay: ['Keep its own data', 'Tell her what is happening there'],
+      lore: ['The Lamp', 'The Bay'],
       standing: {status: 'comes_with_her'},
     },
   });
@@ -595,6 +611,8 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
   );
   expect(worldFile('the-sea')).toBe(sea);
   expect(worldFile('the-sea', join('plugins', 'tide.js'))).toBe(tide);
+  expect(worldFile('the-sea', join('lore', '01-the-lamp.md'))).toBe(lamp);
+  expect(worldFile('the-sea', join('lore', '02-the-bay.md'))).toBe(bay);
   expect(readdirSync(join(home, 'characters', 'nova'))).toEqual([
     'project02.character.json',
   ]);
@@ -672,7 +690,7 @@ it('characters.world-not-here: a character whose world is nowhere, her file brin
   });
 });
 
-it('characters.add-remove-refusals: a file that is no character, one whose id differs from an installed one only in capital letters, one that brings a world other than hers, one whose world brings a plugin that does not run, and one that comes with the app are refused and nothing is written; the character that comes with the app is not removed, nor one that is not here; and nothing is written or removed through a link', async () => {
+it('characters.add-remove-refusals: a file that is no character, one whose id differs from an installed one only in capital letters, one that brings a world other than hers, one whose world brings a plugin that does not run, one whose world brings a passage of lore that cannot be used, and one that comes with the app are refused and nothing is written; the character that comes with the app is not removed, nor one that is not here; and nothing is written or removed through a link', async () => {
   const home = createHome({
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
@@ -695,6 +713,15 @@ it('characters.add-remove-refusals: a file that is no character, one whose id di
     world: {
       'project02.world.json': worldOf('the-sea', 'The Sea', 'The Lighthouse'),
       plugins: {'tide.js': 'export function tells( {'},
+    },
+  });
+  const untitledPassage = zipOf({
+    'project02.character.json': characterJson('lyra', 'Lyra', {
+      world: 'the-sea',
+    }),
+    world: {
+      'project02.world.json': worldOf('the-sea', 'The Sea', 'The Lighthouse'),
+      lore: {'the-lamp.md': 'The lamp is lit at dusk.\n'},
     },
   });
 
@@ -721,6 +748,12 @@ it('characters.add-remove-refusals: a file that is no character, one whose id di
       message: expect.stringMatching(
         /^This file's world\/plugins\/tide\.js is not a plugin the app can use: the plugin does not run: it threw SyntaxError/u,
       ) as string,
+    });
+    expect(await offer(untitledPassage)).toEqual({
+      status: 'refused',
+      reason: 'invalid',
+      message:
+        'This file\'s world/lore/the-lamp.md is not a passage the app can use: its first line must be "# " and a title of 1 to 64 characters.',
     });
   }
 

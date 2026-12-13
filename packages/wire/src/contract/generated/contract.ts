@@ -1498,9 +1498,10 @@ added: boolean, };
  * The world the character a file holds would live in, as far as her file
  * or the home knows it: its id, its name, which is its id when nothing
  * knows it, its places in order, its plugins in order and what they may do
- * together, a line each, none when nothing knows them, and how it stands.
+ * together, a line each, the titles of its lore in order, none when
+ * nothing knows them, and how it stands.
  */
-export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, plugins: ReadonlyArray<PluginPreview>, pluginsMay: ReadonlyArray<string>, standing: WorldStanding, };
+export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, plugins: ReadonlyArray<PluginPreview>, pluginsMay: ReadonlyArray<string>, lore: ReadonlyArray<string>, standing: WorldStanding, };
 
 export type WorldRefusal = "unknown_character" | "no_world";
 

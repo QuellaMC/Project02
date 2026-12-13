@@ -712,6 +712,7 @@ fn written() -> Vec<(&'static str, Value)> {
                         "Keep its own data".to_owned(),
                         "Tell her what is happening there".to_owned(),
                     ],
+                    lore: vec!["The Lamp".to_owned(), "The Bay".to_owned()],
                     standing: WorldStanding::ComesWithHer,
                 })),
             },

@@ -36,6 +36,11 @@ export type WorldOffered = {
     readonly count: string;
     readonly may: WorldPreview['pluginsMay'];
   };
+  /** What is known about it: the titles of its passages in its order, on one line, and how many there are; none for a world with no lore. */
+  readonly lore?: {
+    readonly titles: string;
+    readonly count: string;
+  };
   /** Why she would live in no world, in the daemon's sentence, for one that is neither. */
   readonly note?: string;
 };
@@ -60,6 +65,7 @@ export function worldOffered({
   places,
   plugins,
   pluginsMay,
+  lore,
   standing,
 }: WorldPreview): WorldOffered {
   return {
@@ -84,6 +90,9 @@ export function worldOffered({
             may: pluginsMay,
           },
         }),
+    ...(lore.length === 0
+      ? {}
+      : {lore: {titles: lore.join(', '), count: counted(lore, 'Passage')}}),
   };
 }
 

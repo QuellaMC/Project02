@@ -199,11 +199,11 @@ fn preview(world: &World, file: &[u8]) -> CharacterPreviewOutcome {
 }
 
 /// The world the character `offered` holds would live in, as far as her
-/// file or the home knows it, with its places and its plugins and what
-/// they may do, and how it stands: here already when a package of it is,
-/// whatever her file brings, which is then never written; else coming with
-/// her when her file brings it; else here when its living world is; else
-/// not here. None when her file names no world.
+/// file or the home knows it, with its places, its plugins and what they
+/// may do, and the titles of its lore; and how it stands: here already when
+/// a package of it is, whatever her file brings, which is then never
+/// written; else coming with her when her file brings it; else here when
+/// its living world is; else not here. None when her file names no world.
 fn world_preview(world: &World, offered: &OfferedPackage) -> Option<WorldPreview> {
     let id = offered.character.world.clone()?;
     let brought = offered.world.as_ref().map(|brought| &brought.definition);
@@ -254,6 +254,11 @@ fn world_preview(world: &World, offered: &OfferedPackage) -> Option<WorldPreview
             .as_ref()
             .map(|known| it_may(known.plugins()))
             .unwrap_or_default(),
+        lore: known
+            .iter()
+            .flat_map(WorldDefinition::lore)
+            .map(|passage| passage.title().to_owned())
+            .collect(),
         id,
         standing,
     })

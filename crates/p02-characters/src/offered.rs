@@ -2,14 +2,14 @@
 //! third holder of a package's files, or her descriptor alone. It is judged
 //! in memory as a folder of the home is, and kept as it was judged, to be
 //! written to her folder; a zip may bring the world she lives in beside
-//! it, with its plugins, judged as a world's package is and kept as it was
-//! judged, to be written among the home's.
+//! it, with its plugins and its lore, judged as a world's package is and
+//! kept as it was judged, to be written among the home's.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Cursor, Read as _};
 
-use p02_shared::{Identifier, PathEntry};
+use p02_shared::{Identifier, PathEntry, sentence};
 use p02_world::WorldDefinition;
 use zip::ZipArchive;
 use zip::result::{ZipError, ZipResult};
@@ -39,8 +39,8 @@ pub struct OfferedPackage {
 }
 
 /// A world a character file brings: what its package says, and its files
-/// as they were judged, its descriptor and its plugins, which are what
-/// adding her writes.
+/// as they were judged, its descriptor, its plugins and its passages, which
+/// are what adding her writes.
 #[derive(Debug)]
 pub struct OfferedWorld {
     pub definition: WorldDefinition,
@@ -53,8 +53,8 @@ impl OfferedPackage {
     /// her folder zipped: her package is at the archive's root when her
     /// descriptor is there, or else in the one folder at its root that
     /// holds one. Any other file is her descriptor alone. Of a zip only her
-    /// package's files and her world's descriptor and plugins are read,
-    /// each within its own bound, and nothing is written anywhere.
+    /// package's files and her world's descriptor, plugins and passages are
+    /// read, each within its own bound, and nothing is written anywhere.
     ///
     /// # Errors
     ///
@@ -112,9 +112,9 @@ impl OfferedPackage {
 }
 
 impl OfferedWorld {
-    /// Its package's files, its descriptor and its plugins, each by its
-    /// path in the world's folder with `/` between a folder and what it
-    /// holds.
+    /// Its package's files, its descriptor, its plugins and its passages,
+    /// each by its path in the world's folder with `/` between a folder and
+    /// what it holds.
     pub fn files(&self) -> impl Iterator<Item = (&str, &[u8])> {
         self.files
             .iter()
@@ -183,9 +183,20 @@ impl OfferedPackageError {
         match self {
             Self::Zip(_) => "This file is a zip the app cannot open.".to_owned(),
             Self::Package(PackageProblem::Descriptor(error)) => error.plainly().to_owned(),
-            Self::Package(PackageProblem::Description(error)) => error.plainly(),
             Self::Package(PackageProblem::World(error)) => error.plainly().to_owned(),
-            Self::Package(PackageProblem::Plugins(error)) => error.plainly(),
+            Self::Package(PackageProblem::Folder(error)) => error.plainly(),
+            Self::Package(PackageProblem::BlankSection(file)) => {
+                format!("This file's {file} is empty.")
+            }
+            Self::Package(PackageProblem::NotAPlugin(file, refusal)) => sentence(&format!(
+                "This file's {file} is not a plugin the app can use: {refusal}"
+            )),
+            Self::Package(PackageProblem::SecondPlugin { file, id }) => {
+                format!("This file's {file} is a second plugin with the id \"{id}\".")
+            }
+            Self::Package(PackageProblem::NotAPassage(file, refusal)) => sentence(&format!(
+                "This file's {file} is not a passage the app can use: {refusal}"
+            )),
             Self::Package(
                 PackageProblem::UnreadableDescriptor(PackageKind::World, _)
                 | PackageProblem::DescriptorNotAFile(PackageKind::World),
