@@ -26,8 +26,8 @@ import {
   controlOf,
   keyPlaceholder,
   labelOf,
+  menuChoices,
   placeholderOf,
-  suggestedChoices,
   valueNow,
   type Findings,
   type Option,
@@ -265,7 +265,7 @@ function SuggestedRow({
         <SelectBox
           id={id}
           value={value}
-          options={suggestedChoices(field, value)}
+          options={menuChoices(field, value)}
           {...(value === undefined
             ? {none: placeholderOf(field, row.target)}
             : {})}
@@ -286,9 +286,10 @@ function SuggestedRow({
 }
 
 /**
- * A menu whose first entry, `none`, chooses none, then the choices
- * offered, saved at the choice: the service a character thinks with, or
- * the one that translates, or the language the person reads.
+ * A menu of the choices offered, saved at the choice, whose first entry,
+ * `none`, when given, chooses none: the service a character thinks with,
+ * or the one that translates, the language she speaks or the person reads,
+ * or how often she gets a moment of her own.
  */
 export function MenuRow({
   ctx,
@@ -304,7 +305,7 @@ export function MenuRow({
   readonly field: Field;
   readonly value: string | undefined;
   readonly options: readonly Option[];
-  readonly none: string;
+  readonly none?: string;
   readonly onChoose: (value: string | undefined) => void;
 }) {
   const id = domId(row);
@@ -318,7 +319,7 @@ export function MenuRow({
         id={id}
         value={value}
         options={options}
-        none={none}
+        {...(none === undefined ? {} : {none})}
         {...checkProp(checkAt(ctx, row))}
         onChoose={onChoose}
       />

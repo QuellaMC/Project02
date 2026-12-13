@@ -94,7 +94,7 @@ fn the_bundled_phone_holds_the_clock_which_opens_on_its_alarms() {
             "clock",
             "Clock",
             "Alarms, timers, and the time anywhere",
-            "1.0.0",
+            "1.1.0",
             true,
             None
         )
@@ -122,6 +122,7 @@ fn the_bundled_phone_holds_the_clock_which_opens_on_its_alarms() {
             ("set_alarm", "alarms"),
             ("change_alarm", "alarms"),
             ("delete_alarm", "alarms"),
+            ("set_sleep_times", "alarms"),
             ("start_timer", "timers"),
             ("cancel_timer", "timers"),
             ("start_stopwatch", "stopwatch"),
@@ -297,6 +298,145 @@ fn an_alarm_switched_off_has_no_ring_switched_on_has_one_and_deleted_is_gone_wit
         )
         .unwrap()["id"],
         "a3"
+    );
+}
+
+#[test]
+fn her_sleep_times_ring_every_day_at_the_same_time_of_her_day_across_a_change_of_the_clocks() {
+    let mut files = Files::default();
+    // Saturday 31 October, noon, the day before the clocks go back an hour
+    // at 2 AM: 7 AM on Saturday was 14:00 UTC, and on Sunday it is 15:00.
+    let saturday = "2026-10-31T19:00:00.000Z";
+    // 11:30 PM on Saturday.
+    let wind_down = "2026-11-01T06:30:00.000Z";
+    // 7 AM on Sunday.
+    let wake_up = "2026-11-01T15:00:00.000Z";
+
+    assert_eq!(
+        act(
+            &mut files,
+            "set_sleep_times",
+            &json!({"windDown": {"hour": 23, "minute": 30}, "wakeUp": {"hour": 7, "minute": 0}}),
+            saturday
+        ),
+        Ok(json!({"windDown": "11:30 PM", "wakeUp": "7:00 AM"}))
+    );
+    assert_eq!(
+        rings(&files),
+        json!([
+            {"id": "windDown", "at": wind_down, "title": "Wind Down"},
+            {"id": "wakeUp", "at": wake_up, "title": "Wake Up"},
+        ])
+    );
+
+    tell(&mut files, wind_down);
+
+    assert_eq!(
+        rings(&files),
+        json!([
+            {"id": "wakeUp", "at": wake_up, "title": "Wake Up"},
+            {"id": "windDown", "at": "2026-11-02T07:30:00.000Z", "title": "Wind Down"},
+        ])
+    );
+
+    tell(&mut files, wake_up);
+
+    assert_eq!(
+        rings(&files),
+        json!([
+            {"id": "windDown", "at": "2026-11-02T07:30:00.000Z", "title": "Wind Down"},
+            {"id": "wakeUp", "at": "2026-11-02T15:00:00.000Z", "title": "Wake Up"},
+        ])
+    );
+}
+
+#[test]
+fn setting_one_sleep_time_moves_its_ring_and_leaves_the_other_once_there_are_both() {
+    let mut files = Files::default();
+    let wake_up = json!({"id": "wakeUp", "at": "2026-11-12T15:10:00.000Z", "title": "Wake Up"});
+
+    assert_eq!(
+        act(
+            &mut files,
+            "set_sleep_times",
+            &json!({"wakeUp": {"hour": 7, "minute": 10}}),
+            MORNING
+        ),
+        Err(
+            "Clock: There are no sleep times yet: give both, when you wind down and when you \
+             wake up."
+                .to_owned()
+        )
+    );
+    assert_eq!(rings(&files), json!([]));
+
+    act(
+        &mut files,
+        "set_sleep_times",
+        &json!({"windDown": {"hour": 23, "minute": 30}, "wakeUp": {"hour": 7, "minute": 10}}),
+        MORNING,
+    )
+    .unwrap();
+
+    assert_eq!(
+        rings(&files),
+        json!([
+            {"id": "windDown", "at": "2026-11-12T07:30:00.000Z", "title": "Wind Down"},
+            wake_up,
+        ])
+    );
+    assert_eq!(
+        act(
+            &mut files,
+            "set_sleep_times",
+            &json!({"windDown": {"hour": 1, "minute": 0}}),
+            MORNING
+        ),
+        Ok(json!({"windDown": "1:00 AM", "wakeUp": "7:10 AM"}))
+    );
+    assert_eq!(
+        rings(&files),
+        json!([
+            {"id": "windDown", "at": "2026-11-12T09:00:00.000Z", "title": "Wind Down"},
+            wake_up,
+        ])
+    );
+}
+
+#[test]
+fn the_alarms_view_shows_her_sleep_times_over_her_alarms() {
+    let mut files = Files::default();
+    let sleep = json!({"kind": "times", "header": "Sleep", "times": [
+        {"tile": {"icon": "moon", "tint": "indigo"}, "name": "Wind Down", "time": "11:30 PM"},
+        {"tile": {"icon": "sun", "tint": "orange"}, "name": "Wake Up", "time": "7:10 AM"},
+    ]});
+
+    act(
+        &mut files,
+        "set_sleep_times",
+        &json!({"windDown": {"hour": 23, "minute": 30}, "wakeUp": {"hour": 7, "minute": 10}}),
+        MORNING,
+    )
+    .unwrap();
+
+    assert_eq!(
+        look(&files, "alarms", MORNING),
+        json!({"items": [sleep, {"kind": "text", "header": "Other", "text": "No Alarms"}]})
+    );
+
+    act(
+        &mut files,
+        "set_alarm",
+        &json!({"hour": 6, "minute": 30, "label": "Yoga", "days": [1, 2, 3, 4, 5]}),
+        MORNING,
+    )
+    .unwrap();
+
+    assert_eq!(
+        look(&files, "alarms", MORNING),
+        json!({"items": [sleep, {"kind": "list", "header": "Other", "rows": [
+            {"id": "a1", "time": "6:30 AM", "subtitle": "Yoga, weekdays", "switch": true},
+        ]}]})
     );
 }
 

@@ -1,11 +1,14 @@
-//! The character-state package: how the character is right now, five
-//! aspects of her own inner state, told to her before each turn in a
-//! sentence each and changed by her alone through one tool. Each accepted
-//! patch is a line of her log, `events.jsonl`, the one truth of the state;
-//! `checkpoint.json` holds what the log folds to and how many lines it held
-//! then, so a read folds nothing. The checkpoint is a cache: one the log
-//! has outgrown, none, or one that does not read is folded anew from the
-//! log, and a line of the log that is no patch is passed over and said.
+//! The character-state package: how the character is right now, her mood
+//! and her attention, told to her before each turn in a sentence each and
+//! changed by her alone through one tool. Each accepted patch is a line of
+//! her log, `events.jsonl`, the one truth of the state; `checkpoint.json`
+//! holds what the log folds to and how many lines it held then, so a read
+//! folds nothing. The checkpoint is a cache: one the log has outgrown,
+//! none, or one that does not read is folded anew from the log, and a line
+//! of the log that is no patch is passed over and said. What a line or the
+//! checkpoint says of anything else is let go: of her energy, what she was
+//! doing and how much she wanted company, which the state kept before her
+//! body in her world did.
 
 use std::sync::Arc;
 
@@ -30,8 +33,7 @@ const CHECKPOINT: &str = "checkpoint.json";
 const CHECKPOINT_VERSION: u64 = 1;
 
 const DESCRIPTION: &str = "Note how you feel now, when something in you has really changed: \
-     your mood, your energy, where your attention is, what you are doing, how much you want \
-     company.";
+     your mood, or where your attention is.";
 
 /// One aspect of the state: its field in a patch and in the files, what
 /// the model is told of it, the values it takes, each with the sentence
@@ -44,7 +46,7 @@ struct Aspect {
 }
 
 /// The aspects, in the order the note says them.
-const ASPECTS: [Aspect; 5] = [
+const ASPECTS: [Aspect; 2] = [
     Aspect {
         field: "mood",
         description: "Your mood.",
@@ -58,16 +60,6 @@ const ASPECTS: [Aspect; 5] = [
         initial: "steady",
     },
     Aspect {
-        field: "energy",
-        description: "Your energy.",
-        values: &[
-            ("low", "Your energy is low."),
-            ("medium", "Your energy is middling."),
-            ("high", "You have plenty of energy."),
-        ],
-        initial: "medium",
-    },
-    Aspect {
         field: "attention",
         description: "Where your attention is.",
         values: &[
@@ -76,26 +68,6 @@ const ASPECTS: [Aspect; 5] = [
             ("distracted", "Your mind keeps wandering."),
         ],
         initial: "present",
-    },
-    Aspect {
-        field: "currentActivity",
-        description: "What you are doing.",
-        values: &[
-            ("idle", "You are not in the middle of anything."),
-            ("chatting", "You are in the middle of talking."),
-            ("reflecting", "You are turning something over in your mind."),
-        ],
-        initial: "idle",
-    },
-    Aspect {
-        field: "socialOrientation",
-        description: "How much you want company.",
-        values: &[
-            ("open", "You feel like company."),
-            ("supportive", "You want to be there for someone."),
-            ("reserved", "You would rather keep to yourself."),
-        ],
-        initial: "open",
     },
 ];
 
@@ -137,11 +109,11 @@ struct CharacterStatePlugin {
 
 /// One value of each aspect, in the order of [`ASPECTS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct State([&'static str; 5]);
+struct State([&'static str; 2]);
 
 /// What a patch sets: a value for some of the aspects.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Patch([Option<&'static str>; 5]);
+struct Patch([Option<&'static str>; 2]);
 
 /// Where folding the log ends: the state, and how many of its lines were
 /// no patch.
@@ -412,7 +384,8 @@ impl State {
         )
     }
 
-    /// A state as the checkpoint keeps it: every aspect at a value it takes.
+    /// A state as the checkpoint keeps it: every aspect at a value it
+    /// takes, and anything else it holds let go.
     fn from_value(value: &Value) -> Option<Self> {
         let fields = value.as_object()?;
         let mut state = Self::initial();
@@ -426,20 +399,21 @@ impl State {
 }
 
 impl Patch {
-    /// The patch `input` spells, each field an aspect's at a value it
-    /// takes; else the sentence the model is told.
+    /// The patch `input` spells, each aspect's field in it at a value the
+    /// aspect takes, else the sentence the model is told; any other field
+    /// is let go.
     fn from_input(input: &Map<String, Value>) -> Result<Self, String> {
         let mut patch = Self::default();
 
-        for (field, value) in input {
-            let at = ASPECTS
-                .iter()
-                .position(|aspect| aspect.field == field)
-                .ok_or_else(|| format!("{TOOL} field \"{field}\" is not one of your state."))?;
-
-            patch.0[at] = Some(ASPECTS[at].value(value).ok_or_else(|| {
-                format!("{TOOL} field \"{field}\" has unsupported value {value}.")
-            })?);
+        for (set, aspect) in patch.0.iter_mut().zip(&ASPECTS) {
+            if let Some(value) = input.get(aspect.field) {
+                *set = Some(aspect.value(value).ok_or_else(|| {
+                    format!(
+                        "{TOOL} field \"{}\" has unsupported value {value}.",
+                        aspect.field
+                    )
+                })?);
+            }
         }
 
         Ok(patch)

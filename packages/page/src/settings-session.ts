@@ -9,7 +9,9 @@ import type {
   ConfigChangeOutcome,
   ConfigTarget,
   ConfigView,
+  GatewayEvent,
   JsonValue,
+  NeedsOutcome,
 } from '@project02/wire/contract';
 import type {GatewayClient} from '@project02/wire/client';
 import {
@@ -23,6 +25,13 @@ import {
   catalogRead,
   herPhoneRead,
 } from './her-apps.ts';
+import {
+  needsAgain,
+  needsChanged,
+  needsCharacterOf,
+  needsRead,
+  type NeedsChange,
+} from './needs.ts';
 import {welcomeKey} from './settings-model.ts';
 import {
   advancedSet,
@@ -124,6 +133,14 @@ export type SettingsVerbs = {
   readonly cancelChatgptSignIn: () => Promise<void>;
   /** Signs the home out of its ChatGPT plan: its tokens leave the home. */
   readonly signOutOfChatgpt: () => Promise<void>;
+  /** The person's switch for her needs. */
+  readonly switchNeeds: (characterId: string, on: boolean) => Promise<void>;
+  /** The speed the person chose for one of her needs, by the ids of the need and of the speed. */
+  readonly setNeedSpeed: (
+    characterId: string,
+    needId: string,
+    speed: string,
+  ) => Promise<void>;
 };
 
 /** An address that can never work has no settings to change. */
@@ -151,6 +168,8 @@ export const noSettingsVerbs: SettingsVerbs = {
   startChatgptSignIn: () => Promise.resolve(),
   cancelChatgptSignIn: () => Promise.resolve(),
   signOutOfChatgpt: () => Promise.resolve(),
+  switchNeeds: () => Promise.resolve(),
+  setNeedSpeed: () => Promise.resolve(),
 };
 
 const advancedKey = 'project02.advanced';
@@ -296,20 +315,48 @@ function characterVerbs({
   };
 }
 
+/** What a page of the window reads of hers beside the views. */
+type PageReads = {
+  /** A page the window came to reads what it shows of hers. */
+  readonly opened: (page: SettingsPage) => void;
+  /** What the page open shows of hers read again, when what the stream says calls for it; with nothing said, whatever it shows. */
+  readonly reread: (event?: GatewayEvent) => Promise<void>;
+};
+
+/** The tab's own apply, after which a page the window came to reads what it shows of hers; and every such read again. */
+function pagesReading(
+  tab: Tab,
+  reads: readonly PageReads[],
+): {readonly apply: Tab['apply']; readonly reread: PageReads['reread']} {
+  return {
+    apply: reduce => {
+      const before = windowPage(tab.getState());
+
+      tab.apply(reduce);
+
+      const after = windowPage(tab.getState());
+
+      if (after !== undefined && after !== before) {
+        for (const read of reads) {
+          read.opened(after);
+        }
+      }
+    },
+    reread: async event => {
+      await Promise.all(reads.map(read => read.reread(event)));
+    },
+  };
+}
+
 /**
  * Her apps as the window's pages read them. Every page the window comes
  * to reads what it shows of them: her phone, for a page about her apps,
- * and the App Store's apps for her, for Get More Apps and an app's page.
- * Each kind of read is numbered per character as it begins, and only her
- * newest lands, so one begun before her phone changed never shows it as
- * it was.
+ * and the App Store's apps for her, for Get More Apps and an app's page;
+ * and her phone again while health or her phone changes. Each kind of
+ * read is numbered per character as it begins, and only her newest lands,
+ * so one begun before her phone changed never shows it as it was.
  */
-function herAppReads(tab: Tab): {
-  /** The tab's own, after which a page the window came to reads what it shows of her apps. */
-  readonly apply: Tab['apply'];
-  /** Her phone read again while a page about her apps is open: given a character, only while the page is about hers. */
-  readonly reread: (characterId?: string) => Promise<void>;
-} {
+function herAppReads(tab: Tab): PageReads {
   const {client, getState} = tab;
   let reads = 0;
   const phones = new Map<string, number>();
@@ -338,19 +385,9 @@ function herAppReads(tab: Tab): {
   };
 
   return {
-    apply: reduce => {
-      const before = windowPage(getState());
-
-      tab.apply(reduce);
-
-      const after = windowPage(getState());
-
-      if (after === undefined || after === before) {
-        return;
-      }
-
-      const hers = appsCharacterOf(after);
-      const shown = catalogCharacterOf(after);
+    opened: page => {
+      const hers = appsCharacterOf(page);
+      const shown = catalogCharacterOf(page);
 
       if (hers !== undefined) {
         void phone(hers);
@@ -360,12 +397,95 @@ function herAppReads(tab: Tab): {
         void catalog(shown);
       }
     },
-    reread: async characterId => {
+    reread: async event => {
       const hers = appsCharacterOf(windowPage(getState()));
 
-      if (hers !== undefined && (characterId ?? hers) === hers) {
+      if (
+        hers !== undefined &&
+        (event === undefined ||
+          event.kind === 'health_changed' ||
+          (event.kind === 'phone_changed' && event.characterId === hers))
+      ) {
         await phone(hers);
       }
+    },
+  };
+}
+
+/**
+ * Her needs as her page and her Needs page read them: when one opens, and
+ * again while one is open whenever the stream says what calls for it. The
+ * person's switch and speeds show at once, and what the daemon answers
+ * lands as a read does; one it did not take is said, and her needs are
+ * read again. Reads and answers are numbered per character as they begin,
+ * and only her newest lands.
+ */
+function herNeedsReads(tab: Tab): PageReads & {
+  readonly verbs: Pick<SettingsVerbs, 'switchNeeds' | 'setNeedSpeed'>;
+} {
+  const {client, getState, apply} = tab;
+  let asks = 0;
+  const newest = new Map<string, number>();
+  /** An ask of her needs, numbered as it begins: whether it is still her newest. */
+  const begun = (characterId: string): (() => boolean) => {
+    const mine = (asks += 1);
+
+    newest.set(characterId, mine);
+
+    return () => newest.get(characterId) === mine;
+  };
+  const read = async (characterId: string): Promise<void> => {
+    const newestYet = begun(characterId);
+    const outcome = await client.needs(characterId).catch(unanswered);
+
+    if (newestYet()) {
+      apply(current => needsRead(current, characterId, outcome));
+    }
+  };
+  const change = async (
+    characterId: string,
+    shown: NeedsChange,
+    call: () => Promise<NeedsOutcome>,
+  ): Promise<void> => {
+    const newestYet = begun(characterId);
+
+    apply(current => needsChanged(noticeSpent(current), characterId, shown));
+
+    const outcome = await call().catch(unanswered);
+
+    if (outcome.status !== 'ok') {
+      apply(current => noticed(current, outcome.message));
+      await read(characterId);
+    } else if (newestYet()) {
+      apply(current => needsRead(current, characterId, outcome));
+    }
+  };
+
+  return {
+    opened: page => {
+      const hers = needsCharacterOf(page);
+
+      if (hers !== undefined) {
+        void read(hers);
+      }
+    },
+    reread: async event => {
+      const hers = needsCharacterOf(windowPage(getState()));
+
+      if (
+        hers !== undefined &&
+        (event === undefined || needsAgain(hers, event))
+      ) {
+        await read(hers);
+      }
+    },
+    verbs: {
+      switchNeeds: (characterId, on) =>
+        change(characterId, {on}, () => client.switchNeeds(characterId, on)),
+      setNeedSpeed: (characterId, needId, speed) =>
+        change(characterId, {need: needId, speed}, () =>
+          client.setNeedSpeed(characterId, needId, speed),
+        ),
     },
   };
 }
@@ -587,16 +707,20 @@ function welcomeVerbs(
 
 export function createSettingsVerbs(tab: Tab): {
   readonly verbs: SettingsVerbs;
-  /** Config moved, on this tab or another surface: what is open reads its views again, with what is typed kept. */
-  readonly changed: () => Promise<void>;
   /** Every `ready`: what is open reads again; the first one judges the welcome, once per tab. */
   readonly ready: () => Promise<void>;
-  /** The stream says her phone changed: a page about her apps reads it again. */
-  readonly phoneChanged: (characterId: string) => Promise<void>;
+  /**
+   * What the stream says: health changes as config moves, on this tab or
+   * another surface, and what is open reads its views again, with what is
+   * typed kept; and what a page shows of hers is read again when what is
+   * said calls for it.
+   */
+  readonly heard: (event: GatewayEvent) => Promise<void>;
 } {
   const {client, getState} = tab;
-  const herApps = herAppReads(tab);
-  const {apply} = herApps;
+  const herNeeds = herNeedsReads(tab);
+  const pages = pagesReading(tab, [herAppReads(tab), herNeeds]);
+  const {apply} = pages;
   // The verbs move the window through the apply that reads what each page shows.
   const reading: Tab = {...tab, apply};
   /** Reads, numbered as they begin, and the newest whose views have landed. */
@@ -817,15 +941,11 @@ export function createSettingsVerbs(tab: Tab): {
       ...characterVerbs(reading),
       ...appVerbs(reading),
       ...chatgptVerbs(reading),
-    },
-    async changed() {
-      if (getState().settings !== undefined) {
-        await Promise.all([refresh(), herApps.reread()]);
-      }
+      ...herNeeds.verbs,
     },
     async ready() {
       if (getState().settings !== undefined) {
-        await Promise.all([refresh(), herApps.reread()]);
+        await Promise.all([refresh(), pages.reread()]);
 
         return;
       }
@@ -846,6 +966,11 @@ export function createSettingsVerbs(tab: Tab): {
       welcomeJudged = true;
       apply(current => welcomeOpened(current, view));
     },
-    phoneChanged: herApps.reread,
+    async heard(event) {
+      const views =
+        event.kind === 'health_changed' && getState().settings !== undefined;
+
+      await Promise.all([views ? refresh() : undefined, pages.reread(event)]);
+    },
   };
 }

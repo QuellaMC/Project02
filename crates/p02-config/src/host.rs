@@ -420,11 +420,11 @@ const ENABLED: HostSetting<bool> = HostSetting {
 /// minutes apart her moments come, none when it is off.
 const RHYTHMS: [(&str, &str, Option<NonZeroU32>); 6] = [
     ("off", "Off", None),
+    ("5m", "5 min", NonZeroU32::new(5)),
+    ("10m", "10 min", NonZeroU32::new(10)),
     ("15m", "15 min", NonZeroU32::new(15)),
     ("30m", "30 min", NonZeroU32::new(30)),
     ("1h", "1 hour", NonZeroU32::new(60)),
-    ("2h", "2 hours", NonZeroU32::new(120)),
-    ("4h", "4 hours", NonZeroU32::new(240)),
 ];
 
 const HEARTBEAT: HostSetting<Option<NonZeroU32>> = HostSetting {
@@ -433,7 +433,8 @@ const HEARTBEAT: HostSetting<Option<NonZeroU32>> = HostSetting {
         json!({
             "label": "A Moment to Herself",
             "description": "How often she gets a moment of her own while you are quiet, to \
-                think, use what she has, or write to you. Each moment uses your AI model.",
+                think, use what she has, or write to you. Asleep, she gets one an hour. Each \
+                moment uses your AI model.",
             "scope": "character_only",
             "secret": false,
             "valueType": "enum",
@@ -442,7 +443,7 @@ const HEARTBEAT: HostSetting<Option<NonZeroU32>> = HostSetting {
                 .iter()
                 .map(|(choice, words, _)| ((*choice).to_owned(), Value::from(*words)))
                 .collect::<Map<String, Value>>(),
-            "defaultValue": "30m",
+            "defaultValue": "5m",
             "redactionLabels": [],
         })
     },
@@ -944,7 +945,8 @@ pub struct HostSettings {
     /// Whether the character is switched on.
     pub enabled: bool,
     /// How many minutes apart her moments of her own come while the person
-    /// is quiet; none when her heartbeat is off.
+    /// is quiet and she is not asleep in her world; none when her heartbeat
+    /// is off.
     pub heartbeat: Option<NonZeroU32>,
     /// The language she speaks, which her package brings or the person
     /// chooses her; with none she answers in the language the person

@@ -97,7 +97,7 @@ async fn the_listed_plugins_activate_together() {
         .unwrap()
         .iter()
         .fold(
-            builder(Storage::new()).world(world, Arc::new(Files::default())),
+            builder(Storage::new()).world(world, None, Arc::new(Files::default())),
             |builder, (manifest, _, factory)| {
                 builder.plugin(manifest.clone(), set_up.clone(), *factory)
             },
@@ -142,7 +142,9 @@ async fn the_listed_plugins_activate_together() {
             "sessions.read",
             "world.go",
             "world.make",
-            "world.use"
+            "world.use",
+            "world.do",
+            "world.sleep"
         ]
     );
 

@@ -1,17 +1,22 @@
-// The Clock: alarms, timers, a stopwatch and the time in other places.
+// The Clock: alarms, timers, a stopwatch and the time in other places, and
+// her sleep times.
 //
 // It keeps, in phone.storage: `alarms`, `timers`, `stopwatch` and `cities`;
-// `recents`, the lengths of the last timers started, newest first; and
-// `issued`, how many ids of each kind it has given, so that none is given
-// twice. An alarm that is on, and a timer that is running, has one ring,
-// under its own id.
+// `sleep`, once it has her sleep times, when she winds down and when she
+// wakes up, each an hour and a minute; `recents`, the lengths of the last
+// timers started, newest first; and `issued`, how many ids of each kind it
+// has given, so that none is given twice. An alarm that is on, and a timer
+// that is running, has one ring, under its own id, and each sleep time one
+// every day, under the name it is kept by. While it keeps no `sleep`, her
+// phone hands it the sleep times her package gives through
+// set_sleep_times, as nobody's deed.
 
 export const manifest = {
   format: 'project02.app.v1',
   id: 'clock',
   name: 'Clock',
   summary: 'Alarms, timers, and the time anywhere',
-  version: '1.0.0',
+  version: '1.1.0',
   icon: 'clock',
   tint: 'graphite',
   wakes: true,
@@ -108,6 +113,50 @@ export const manifest = {
           },
         },
         required: ['id'],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: 'set_sleep_times',
+      description:
+        'Set when you wind down for bed, when you wake up, or both: each rings every day.',
+      did: 'Set her sleep times',
+      view: 'alarms',
+      input: {
+        type: 'object',
+        properties: {
+          windDown: {
+            type: 'object',
+            description: 'When you wind down for bed.',
+            properties: {
+              hour: {
+                type: 'integer',
+                minimum: 0,
+                maximum: 23,
+                description: 'On a 24-hour clock.',
+              },
+              minute: {type: 'integer', minimum: 0, maximum: 59},
+            },
+            required: ['hour', 'minute'],
+            additionalProperties: false,
+          },
+          wakeUp: {
+            type: 'object',
+            description: 'When you wake up.',
+            properties: {
+              hour: {
+                type: 'integer',
+                minimum: 0,
+                maximum: 23,
+                description: 'On a 24-hour clock.',
+              },
+              minute: {type: 'integer', minimum: 0, maximum: 59},
+            },
+            required: ['hour', 'minute'],
+            additionalProperties: false,
+          },
+        },
+        minProperties: 1,
         additionalProperties: false,
       },
     },
@@ -232,6 +281,12 @@ const REPEATS = {
   '6,7': 'weekends',
   '1,2,3,4,5,6,7': 'every day',
 };
+// Her sleep times, by the name each is kept and rings under: what it is
+// called, and its tile.
+const SLEEP_TIMES = {
+  windDown: {name: 'Wind Down', tile: {icon: 'moon', tint: 'indigo'}},
+  wakeUp: {name: 'Wake Up', tile: {icon: 'sun', tint: 'orange'}},
+};
 const RECENTS = 5;
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -246,12 +301,15 @@ export function screen(view) {
   return {items: views[view]()};
 }
 
-// A ring of the Clock's was told to her: an alarm that repeats sets its next
-// ring, one that rings once switches itself off, and a timer is over.
+// A ring of the Clock's was told to her: a sleep time sets its ring for the
+// next day, an alarm that repeats sets its next ring, one that rings once
+// switches itself off, and a timer is over.
 export function rang({id}) {
   const alarm = items('alarms').find(kept => kept.id === id);
 
-  if (alarm === undefined) {
+  if (Object.hasOwn(SLEEP_TIMES, id)) {
+    setSleepRing(id, phone.storage.get('sleep')[id]);
+  } else if (alarm === undefined) {
     drop('timers', id);
   } else if (alarm.days.length === 0) {
     keep('alarms', {...alarm, on: false});
@@ -297,6 +355,26 @@ export function delete_alarm({id}) {
   drop('alarms', id);
   phone.rings.cancel(id);
   return {...aboutAlarm(alarm), deleted: true};
+}
+
+export function set_sleep_times(given) {
+  const kept = phone.storage.get('sleep');
+
+  if (kept === null && Object.keys(given).length < 2) {
+    throw new Error(
+      'There are no sleep times yet: give both, when you wind down and when you wake up.',
+    );
+  }
+
+  const sleep = {...kept, ...given};
+
+  phone.storage.set('sleep', sleep);
+  for (const [key, time] of Object.entries(given)) {
+    setSleepRing(key, time);
+  }
+  return Object.fromEntries(
+    Object.keys(SLEEP_TIMES).map(key => [key, clockTime(sleep[key])]),
+  );
 }
 
 export function start_timer({hours = 0, minutes = 0, seconds = 0, label}) {
@@ -387,7 +465,10 @@ export function remove_city({id}) {
   return {...city, removed: true};
 }
 
+// Her alarms, in the order of the day; under her sleep times while it keeps
+// them.
 function alarmList() {
+  const sleep = phone.storage.get('sleep');
   const rows = items('alarms')
     .toSorted((one, other) => minuteOfDay(one) - minuteOfDay(other))
     .map(alarm => ({
@@ -397,7 +478,24 @@ function alarmList() {
       switch: alarm.on,
     }));
 
-  return rows.length > 0 ? [{kind: 'list', rows}] : nothing('No Alarms');
+  if (sleep === null) {
+    return rows.length > 0 ? [{kind: 'list', rows}] : nothing('No Alarms');
+  }
+
+  return [
+    {
+      kind: 'times',
+      header: 'Sleep',
+      times: Object.entries(SLEEP_TIMES).map(([key, {name, tile}]) => ({
+        tile,
+        name,
+        time: clockTime(sleep[key]),
+      })),
+    },
+    rows.length > 0
+      ? {kind: 'list', header: 'Other', rows}
+      : {kind: 'text', header: 'Other', text: 'No Alarms'},
+  ];
 }
 
 function worldClock() {
@@ -478,6 +576,16 @@ function setRing(alarm) {
     }),
     title: 'Alarm',
     body: alarm.label,
+  });
+}
+
+// Sets the ring of her sleep time kept as `key` for the next time the clock
+// reads `time`.
+function setSleepRing(key, time) {
+  phone.rings.set({
+    id: key,
+    at: phone.time.next(time),
+    title: SLEEP_TIMES[key].name,
   });
 }
 

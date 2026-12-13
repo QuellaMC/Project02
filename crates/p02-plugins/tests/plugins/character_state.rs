@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use p02_contracts::CharacterStorage;
+use p02_contracts::{CharacterStorage, EvidenceStatus};
 use p02_plugins::{BeforeCallOutcome, PluginHost, ToolCallReport};
 use serde_json::{Value, json};
 
@@ -38,14 +38,18 @@ async fn notes(host: &PluginHost) -> Vec<String> {
     }
 }
 
-fn state(mood: &str, energy: &str) -> Value {
-    json!({
-        "mood": mood,
-        "energy": energy,
-        "attention": "present",
-        "currentActivity": "idle",
-        "socialOrientation": "open",
-    })
+fn state(mood: &str, attention: &str) -> Value {
+    json!({"mood": mood, "attention": attention})
+}
+
+/// Appends `line` to her log, as a build wrote it.
+fn append(home: &MiraHome, line: &Value) {
+    let backend = home.data().file_store(&id(PLUGIN));
+    let mut files = backend
+        .lease(std::time::Instant::now() + Duration::from_secs(5))
+        .unwrap();
+
+    files.append_jsonl("events.jsonl", line).unwrap();
 }
 
 /// A crash can leave a line the store committed after the checkpoint it
@@ -61,36 +65,69 @@ async fn a_checkpoint_gone_or_outgrown_is_folded_anew_from_her_log() {
 
     assert_eq!(
         notes(&host).await,
-        [
-            "You feel curious. Your energy is middling. Your attention is here. You are not in the \
-             middle of anything. You feel like company."
-        ]
+        ["You feel curious. Your attention is here."]
     );
     assert!(
         text_of(&checkpoint).is_some(),
         "the rebuilt checkpoint is written"
     );
 
-    let backend = home.data().file_store(&id(PLUGIN));
-    let mut files = backend
-        .lease(std::time::Instant::now() + Duration::from_secs(5))
+    append(
+        &home,
+        &json!({
+            "eventId": "evt_2",
+            "callId": "p2",
+            "input": {"attention": "focused"},
+            "before": state("curious", "present"),
+            "after": state("curious", "focused"),
+        }),
+    );
+
+    assert_eq!(notes(&host).await, ["You feel curious. You are focused."]);
+}
+
+/// Her state once also held her energy, what she was doing and how much
+/// she wanted company: what a line kept then says of her mood and her
+/// attention stands, and the rest is let go without a word.
+#[tokio::test]
+async fn a_line_kept_while_her_state_held_more_reads_as_her_mood_and_attention() {
+    let home = MiraHome::new();
+    let host = state_host(&home);
+    let kept = |mood: &str, energy: &str, attention: &str| {
+        json!({
+            "mood": mood,
+            "energy": energy,
+            "attention": attention,
+            "currentActivity": "idle",
+            "socialOrientation": "open",
+        })
+    };
+
+    append(
+        &home,
+        &json!({
+            "eventId": "evt_1",
+            "callId": "p1",
+            "input": {"mood": "tired", "energy": "low", "attention": "distracted"},
+            "before": kept("steady", "medium", "present"),
+            "after": kept("tired", "low", "distracted"),
+        }),
+    );
+
+    let BeforeCallOutcome::Prepared(prepared) = host.before_role_model_call(&turn()).await else {
+        panic!("her state reads");
+    };
+    let noted = prepared
+        .evidence
+        .iter()
+        .find(|evidence| evidence.plugin_id().as_str() == PLUGIN)
         .unwrap();
 
-    files
-        .append_jsonl(
-            "events.jsonl",
-            &json!({
-                "eventId": "evt_2",
-                "callId": "p2",
-                "input": {"energy": "high"},
-                "before": state("curious", "medium"),
-                "after": state("curious", "high"),
-            }),
-        )
-        .unwrap();
-    drop(files);
-
-    assert!(notes(&host).await[0].starts_with("You feel curious. You have plenty of energy."));
+    assert_eq!(
+        prepared.runtime_notes[0].text(),
+        "You feel worn out. Your mind keeps wandering."
+    );
+    assert_eq!(noted.status(), EvidenceStatus::Accepted);
 }
 
 #[tokio::test]

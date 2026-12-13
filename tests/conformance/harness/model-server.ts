@@ -317,6 +317,22 @@ export function headed(text: string, app = 'Messages'): RegExp {
   );
 }
 
+/** The lines of the system messages a request showed the model. */
+export function systemLines(
+  request: ModelRequest | undefined,
+): readonly string[] {
+  return messagesOf(request)
+    .filter(message => message.role === 'system')
+    .flatMap(message => String(message.content).split('\n'));
+}
+
+/** The note just before the one on where she is in her world, which is the note of herself when her world has anything to say of her. */
+export function herself(request: ModelRequest | undefined): string | undefined {
+  const lines = systemLines(request);
+
+  return lines[lines.findIndex(line => line.startsWith('- You are in ')) - 1];
+}
+
 /** What a request told the model each tool call it made answered, in order. */
 export function toolResults(request: ModelRequest | undefined): unknown[] {
   return messagesOf(request)

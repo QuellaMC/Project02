@@ -160,6 +160,7 @@ export function wireOf(daemon: Address) {
         readonly kind: string;
         readonly place: string;
         readonly note?: string;
+        readonly enough?: number;
       },
     ) =>
       call(
@@ -173,6 +174,26 @@ export function wireOf(daemon: Address) {
         'DELETE',
         `/api/characters/${segment(characterId)}/world/things/${segment(thingId)}`,
         'RemoveThingOutcome',
+      ),
+    needs: (characterId: string) =>
+      call(
+        'GET',
+        `/api/characters/${segment(characterId)}/needs`,
+        'NeedsOutcome',
+      ),
+    switchNeeds: (characterId: string, on: boolean) =>
+      call(
+        'POST',
+        `/api/characters/${segment(characterId)}/needs`,
+        'NeedsOutcome',
+        {on},
+      ),
+    setNeedSpeed: (characterId: string, needId: string, speed: string) =>
+      call(
+        'POST',
+        `/api/characters/${segment(characterId)}/needs/${segment(needId)}`,
+        'NeedsOutcome',
+        {speed},
       ),
     open: async (characterId: string) =>
       (await call('POST', '/api/conversations/open', 'OpenOutcome', {

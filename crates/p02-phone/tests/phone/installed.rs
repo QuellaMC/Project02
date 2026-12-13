@@ -75,7 +75,7 @@ fn an_app_installed_is_on_her_phone_by_name_opens_and_is_updated_keeping_what_it
         on_phone(&files),
         [
             "messages 1.0.0 None",
-            "clock 1.0.0 None",
+            "clock 1.1.0 None",
             "lists 1.0.0 Some(Catalog)",
             "notes 1.0.0 Some(File)",
             "store 1.0.0 None"
@@ -104,7 +104,7 @@ fn an_app_installed_is_on_her_phone_by_name_opens_and_is_updated_keeping_what_it
         on_phone(&files),
         [
             "messages 1.0.0 None",
-            "clock 1.0.0 None",
+            "clock 1.1.0 None",
             "lists 1.0.0 Some(Catalog)",
             "notes 1.1.0 Some(Catalog)",
             "store 1.0.0 None"
@@ -178,7 +178,7 @@ fn an_app_removed_takes_its_file_its_place_what_it_keeps_and_its_rings_from_in_f
         on_phone(&files),
         [
             "messages 1.0.0 None",
-            "clock 1.0.0 None",
+            "clock 1.1.0 None",
             "store 1.0.0 None"
         ]
     );
@@ -225,7 +225,7 @@ fn her_phone_is_hers_and_an_app_whose_file_is_gone_cannot_run_while_the_rest_of_
         on_phone(&another),
         [
             "messages 1.0.0 None",
-            "clock 1.0.0 None",
+            "clock 1.1.0 None",
             "store 1.0.0 None"
         ]
     );
@@ -245,7 +245,7 @@ fn her_phone_is_hers_and_an_app_whose_file_is_gone_cannot_run_while_the_rest_of_
         on_phone(&hers),
         [
             "messages 1.0.0 None",
-            "clock 1.0.0 None",
+            "clock 1.1.0 None",
             "notes 1.0.0 Some(File)",
             "store 1.0.0 None"
         ]

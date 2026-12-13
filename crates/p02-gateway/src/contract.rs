@@ -29,18 +29,19 @@ use p02_wire::{
     ConnectorBotsOutcome, ConnectorBotsRefusal, ConnectorConfigView, ConnectorPresence,
     ConnectorRefusal, ErrorBody, Event, GatewayMessage, Health, HistoryMessage, HistoryOutcome,
     HistoryRefusal, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, LiveReading,
-    MaintenanceFailure, OpenConversationBody, OpenOutcome, OpenRefusal, PackageReport,
-    PackagesHealth, PairingAnswer, PairingDecision, PairingOutcome, PairingRefusal, PairingRequest,
-    PairingRequestBody, PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid,
-    PhoneFront, PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlanAccount, ProtocolVersion,
-    ReadBody, ReadOutcome, ReadRefusal, Ready, Refusal, RemoveCharacterOutcome,
-    RemoveCharacterRefusal, RemoveThingOutcome, RemoveThingRefusal, RoleModelProvider, RosterState,
-    RunningTurn, Screen, ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal,
-    ScreenRow, ScreenTile, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
-    StoreAppStatus, StoreOutcome, SubmitOutcome, ToolCallStatus, TurnProgress, TurnRefusal,
-    TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldEntry, WorldHand,
-    WorldKind, WorldNamed, WorldOutcome, WorldPlace, WorldRefusal, WorldThing, WorldView,
-    WorldWords,
+    MaintenanceFailure, Need, NeedSpeed, NeedStep, NeedsOutcome, NeedsRefusal, NeedsView,
+    OpenConversationBody, OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer,
+    PairingDecision, PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody,
+    PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront,
+    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlanAccount, ProtocolVersion, ReadBody,
+    ReadOutcome, ReadRefusal, Ready, Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal,
+    RemoveThingOutcome, RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen,
+    ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile,
+    ScreenTime, SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
+    StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
+    TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
+    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace,
+    WorldRefusal, WorldThing, WorldView, WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -88,6 +89,7 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<WorldOutcome>();
     wire.written::<LeaveThingOutcome>();
     wire.written::<RemoveThingOutcome>();
+    wire.written::<NeedsOutcome>();
     wire.written::<ChatgptOutcome>();
     wire.written::<ErrorBody>();
     wire.written::<Ready>();
@@ -106,6 +108,8 @@ fn walk(wire: &mut impl Wire) {
     wire.read::<AppWakeBody>();
     wire.read::<AppSignInBody>();
     wire.read::<LeaveThingBody>();
+    wire.read::<SwitchNeedsBody>();
+    wire.read::<SetNeedSpeedBody>();
 }
 
 /// Every declaration the roots reach, by name.
@@ -383,12 +387,15 @@ fn read() -> Vec<(&'static str, Value)> {
                 "kind": "food",
                 "place": "flat",
                 "note": "For your toast.",
+                "enough": 6,
             }),
         ),
         reads::<LeaveThingBody>(
             "LeaveThingBody",
             json!({"name": "Tulips", "kind": "flower", "place": "studio"}),
         ),
+        reads::<SwitchNeedsBody>("SwitchNeedsBody", json!({"on": false})),
+        reads::<SetNeedSpeedBody>("SetNeedSpeedBody", json!({"speed": "quickly"})),
     ]
 }
 
@@ -1045,6 +1052,20 @@ fn written() -> Vec<(&'static str, Value)> {
                 message: "There is no thing \"teapot\" in The Port.".to_owned(),
             },
         ),
+        value("NeedsOutcome", &NeedsOutcome::Ok(Box::new(needs()))),
+        value(
+            "NeedsOutcome",
+            &NeedsOutcome::Refused {
+                reason: NeedsRefusal::UnknownSpeed,
+                message: "There is no speed \"at once\".".to_owned(),
+            },
+        ),
+        value(
+            "NeedsOutcome",
+            &NeedsOutcome::Failed {
+                message: "Her world could not be reached: the disk is gone.".to_owned(),
+            },
+        ),
         read_back(
             "ChatgptOutcome",
             &ChatgptOutcome::Ok {
@@ -1176,7 +1197,8 @@ fn phone() -> (PhoneApp, Screen) {
                     live: Some(LiveReading::Up { from: then }),
                 },
                 ScreenItem::Text {
-                    text: "No World Clocks".to_owned(),
+                    header: words("Other"),
+                    text: "No Alarms".to_owned(),
                 },
                 ScreenItem::Glance {
                     title: "Seattle".to_owned(),
@@ -1205,6 +1227,27 @@ fn phone() -> (PhoneApp, Screen) {
                         to: 100,
                     }],
                 },
+                ScreenItem::Times {
+                    header: words("Sleep"),
+                    times: vec![
+                        ScreenTime {
+                            tile: ScreenTile {
+                                icon: "moon".to_owned(),
+                                tint: "indigo".to_owned(),
+                            },
+                            name: "Wind Down".to_owned(),
+                            time: "11:30 PM".to_owned(),
+                        },
+                        ScreenTime {
+                            tile: ScreenTile {
+                                icon: "sun".to_owned(),
+                                tint: "orange".to_owned(),
+                            },
+                            name: "Wake Up".to_owned(),
+                            time: "7:10 AM".to_owned(),
+                        },
+                    ],
+                },
                 ScreenItem::Field {
                     text: "how long to steep green tea".to_owned(),
                     icon: words("magnifier"),
@@ -1228,10 +1271,12 @@ fn phone() -> (PhoneApp, Screen) {
 
 /// Mira's world as a person sees it, she speaking Japanese and the person
 /// reading English: a thing from each hand, the person's with their note,
-/// each in her words with what they wrote, and seen by her, the others with
-/// the person's words for their names, but one that is the same in both;
-/// where she is, a line of the journal about a thing and one about a place
-/// alone, and a kind; and the thing the person left.
+/// each in her words with what they wrote, enough for a number of times
+/// and seen by her, the others with the person's words for their names, but
+/// one that is the same in both; where she is and what she is doing, a line
+/// of the journal about a thing and one that says what she started, each
+/// with the person's words, and a kind, which runs out; and the thing the
+/// person left.
 fn world() -> (WorldView, WorldThing) {
     let id = |text: &str| Identifier::new(text).unwrap();
     let at = Timestamp::new("2026-11-26T09:00:00.000Z").unwrap();
@@ -1245,6 +1290,7 @@ fn world() -> (WorldView, WorldThing) {
         name,
         icon: "cup".to_owned(),
         tint: "brown".to_owned(),
+        enough: None,
         from,
         came: at.clone(),
         note: None,
@@ -1253,6 +1299,7 @@ fn world() -> (WorldView, WorldThing) {
     let honey = WorldThing {
         icon: "fork".to_owned(),
         tint: "orange".to_owned(),
+        enough: Some(WorldEnough { left: 5, of: 6 }),
         note: Some(words("トーストにどうぞ。", Some("For your toast."), None)),
         seen: vec![id("mira")],
         ..thing(
@@ -1262,6 +1309,7 @@ fn world() -> (WorldView, WorldThing) {
         )
     };
     let flat = words("部屋", None, Some("The Flat"));
+    let tea = words("お茶を淹れる", None, Some("Making tea"));
     let named = |id: &str, name: &WorldWords| WorldNamed {
         id: id.to_owned(),
         name: name.clone(),
@@ -1295,6 +1343,11 @@ fn world() -> (WorldView, WorldThing) {
                 display_name: SpeakerName::new("Mira").unwrap(),
                 place: id("flat"),
                 since: at.clone(),
+                doing: Some(WorldDoing {
+                    what: tea.clone(),
+                    since: at.clone(),
+                }),
+                asleep_since: None,
             }],
             journal: vec![
                 WorldEntry {
@@ -1303,13 +1356,15 @@ fn world() -> (WorldView, WorldThing) {
                     what: WorldDeed::Left,
                     place: named("flat", &flat),
                     thing: Some(named(&honey.id, &honey.name)),
+                    doing: None,
                 },
                 WorldEntry {
                     when: at.clone(),
                     who: WorldHand::Character { id: id("mira") },
-                    what: WorldDeed::Went,
+                    what: WorldDeed::Started,
                     place: named("flat", &flat),
                     thing: None,
+                    doing: Some(tea),
                 },
             ],
             kinds: vec![WorldKind {
@@ -1317,10 +1372,88 @@ fn world() -> (WorldView, WorldThing) {
                 name: "Food".to_owned(),
                 icon: "fork".to_owned(),
                 tint: "orange".to_owned(),
+                runs_out: true,
             }],
         },
         honey,
     )
+}
+
+/// Mira's needs as the person reads them, she asleep at the flat, which
+/// they read in English: one of the four every character with needs has,
+/// and her own sweet tooth, with the steps and the speeds.
+fn needs() -> NeedsView {
+    let id = |text: &str| Identifier::new(text).unwrap();
+    let at = Timestamp::new("2026-11-26T23:00:00.000Z").unwrap();
+    let need =
+        |need: &str, name: &str, grows: &str, look: (&str, &str), strength, speed: &str| Need {
+            id: id(need),
+            name: name.to_owned(),
+            grows: grows.to_owned(),
+            icon: look.0.to_owned(),
+            tint: look.1.to_owned(),
+            strength,
+            step: id("a_little"),
+            speed: id(speed),
+        };
+
+    NeedsView {
+        on: true,
+        her: WorldCharacter {
+            id: id("mira"),
+            display_name: SpeakerName::new("Mira").unwrap(),
+            place: id("flat"),
+            since: at.clone(),
+            doing: None,
+            asleep_since: Some(at),
+        },
+        r#where: WorldWords {
+            text: "部屋".to_owned(),
+            written: None,
+            translation: Some("The Flat".to_owned()),
+        },
+        needs: vec![
+            need(
+                "hunger",
+                "Hunger",
+                "Gets Hungry",
+                ("fork", "orange"),
+                47,
+                "quickly",
+            ),
+            need(
+                "sweet-tooth",
+                "Sweet Tooth",
+                "Craves Sweets",
+                ("heart", "pink"),
+                55,
+                "very_quickly",
+            ),
+        ],
+        steps: [
+            ("quiet", "Quiet", 0),
+            ("a_little", "A Little", 40),
+            ("strong", "Strong", 65),
+            ("very_strong", "Very Strong", 85),
+        ]
+        .map(|(step, name, from)| NeedStep {
+            id: id(step),
+            name: name.to_owned(),
+            from,
+        })
+        .to_vec(),
+        speeds: [
+            ("slowly", "Slowly"),
+            ("normally", "Normally"),
+            ("quickly", "Quickly"),
+            ("very_quickly", "Very Quickly"),
+        ]
+        .map(|(speed, name)| NeedSpeed {
+            id: id(speed),
+            name: name.to_owned(),
+        })
+        .to_vec(),
+    }
 }
 
 /// The settings of a home whose documents each name a connector this build

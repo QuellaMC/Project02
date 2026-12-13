@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use p02_core::{CharacterProfile, LanguageTag, SpeakerName};
+use p02_core::{CharacterProfile, LanguageTag, SleepTimes, SpeakerName, time_of_day};
 use p02_shared::Identifier;
-use p02_world::{WORLD_PLUGIN, WorldDefinition, WorldDefinitionError};
+use p02_world::{
+    NeedsDefinition, NeedsDefinitionError, WORLD_PLUGIN, WorldDefinition, WorldDefinitionError,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -15,8 +17,9 @@ pub(crate) const MAX_DESCRIPTOR_BYTES: usize = 64 * 1024;
 /// A character as her package defines her: who she is, one line about her
 /// when it gives one, the language she speaks when it names one, the
 /// persona the model is given, the version of that content, the plugins
-/// she expects, her translation notes, and the world she comes from when
-/// it brings one.
+/// she expects, her translation notes, the world she comes from when it
+/// brings one, her needs when it says she has any, and when she sleeps
+/// when it says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterDefinition {
     pub profile: CharacterProfile,
@@ -34,6 +37,12 @@ pub struct CharacterDefinition {
     /// The world she comes from: the home makes its living world from it
     /// the first time it is read, and keeps it from then on.
     pub world: Option<WorldDefinition>,
+    /// What her package says of her needs: only a package that brings a
+    /// world says she has any.
+    pub needs: Option<NeedsDefinition>,
+    /// When she winds down and when she gets up: her phone's Clock takes
+    /// them as its own once, and from then on they are hers.
+    pub sleep: Option<SleepTimes>,
 }
 
 /// A character's persona: one section or more, in order, none blank.
@@ -179,6 +188,15 @@ pub enum ParseDescriptorError {
     ConfigEntryNotAnObject(Identifier),
     #[error("character package {0}")]
     World(WorldDefinitionError),
+    #[error("character package needs must come with a world")]
+    NeedsWithoutWorld,
+    #[error("character package {0}")]
+    Needs(NeedsDefinitionError),
+    #[error(
+        "character package sleep.{0} must be a time of day on a 24-hour clock, written HH:MM, \
+         such as \"07:00\""
+    )]
+    InvalidSleepTime(&'static str),
 }
 
 impl ParseDescriptorError {
@@ -211,6 +229,9 @@ impl ParseDescriptorError {
             Self::NotAnObject("translation") => {
                 "This file gives the character's translation notes in a way the app cannot read."
             }
+            Self::NotAnObject("sleep") | Self::InvalidSleepTime(_) => {
+                "This file gives the character's sleep times in a way the app cannot read."
+            }
             Self::NotAnObject(_)
             | Self::InvalidPluginList(_)
             | Self::ConfigNotAnObject
@@ -219,6 +240,10 @@ impl ParseDescriptorError {
                 "This file lists the character's features in a way the app cannot read."
             }
             Self::World(refusal) => refusal.plainly(),
+            Self::NeedsWithoutWorld => {
+                "This file says the character has needs, but gives her no world to have them in."
+            }
+            Self::Needs(refusal) => refusal.plainly(),
         }
     }
 }
@@ -242,15 +267,28 @@ impl CharacterDefinition {
             return Err(ParseDescriptorError::UnsupportedFormat);
         }
 
+        let profile = profile(descriptor)?;
+        let about = about(descriptor)?;
+        let language = language(descriptor)?;
+        let persona = persona(descriptor)?;
+        let version = version(descriptor)?;
+        let plugins = plugins(descriptor)?;
+        let translation = translation(descriptor)?;
+        let world = world(descriptor)?;
+        let needs = needs(descriptor, world.as_ref())?;
+        let sleep = sleep(descriptor)?;
+
         Ok(Self {
-            profile: profile(descriptor)?,
-            about: about(descriptor)?,
-            language: language(descriptor)?,
-            persona: persona(descriptor)?,
-            version: version(descriptor)?,
-            plugins: plugins(descriptor)?,
-            translation: translation(descriptor)?,
-            world: world(descriptor)?,
+            profile,
+            about,
+            language,
+            persona,
+            version,
+            plugins,
+            translation,
+            world,
+            needs,
+            sleep,
         })
     }
 
@@ -442,6 +480,45 @@ fn world(descriptor: &Map<String, Value>) -> Result<Option<WorldDefinition>, Par
         .transpose()
 }
 
+/// Her needs, when her package says she has any, read by their own rules:
+/// a package that brings no `world` says nothing of them.
+fn needs(
+    descriptor: &Map<String, Value>,
+    world: Option<&WorldDefinition>,
+) -> Result<Option<NeedsDefinition>, ParseDescriptorError> {
+    let Some(needs) = descriptor.get("needs") else {
+        return Ok(None);
+    };
+
+    if world.is_none() {
+        return Err(ParseDescriptorError::NeedsWithoutWorld);
+    }
+
+    NeedsDefinition::from_value(needs)
+        .map(Some)
+        .map_err(ParseDescriptorError::Needs)
+}
+
+/// When she sleeps, when her package says: both times, each as a package
+/// writes a time of day, whether or not it brings a world.
+fn sleep(descriptor: &Map<String, Value>) -> Result<Option<SleepTimes>, ParseDescriptorError> {
+    if descriptor.get("sleep").is_none() {
+        return Ok(None);
+    }
+
+    let sleep = object(descriptor.get("sleep"), "sleep")?;
+    let time = |member: &'static str| {
+        text(sleep, member)
+            .and_then(time_of_day)
+            .ok_or(ParseDescriptorError::InvalidSleepTime(member))
+    };
+
+    Ok(Some(SleepTimes {
+        wind_down: time("windDown")?,
+        wake_up: time("wakeUp")?,
+    }))
+}
+
 /// The object `value` holds, or the refusal naming `part`.
 fn object<'a>(
     value: Option<&'a Value>,
@@ -529,6 +606,7 @@ mod tests {
                 "/world",
                 json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]}),
             ),
+            ("/needs", json!({"ratios": {"hunger": 1.5}})),
         ]);
         let definition = CharacterDefinition::from_descriptor(&bytes).unwrap();
         let config = definition.plugins.config();
@@ -558,6 +636,10 @@ mod tests {
         assert_eq!(
             definition.world.as_ref().map(|world| world.id().as_str()),
             Some("the-port")
+        );
+        assert_eq!(
+            definition.needs,
+            NeedsDefinition::from_value(&json!({"ratios": {"hunger": 1.5}})).ok()
         );
         assert_eq!(
             config.keys().map(Identifier::as_str).collect::<Vec<_>>(),
@@ -593,6 +675,7 @@ mod tests {
         assert_eq!(plain.language, None);
         assert_eq!(plain.translation, TranslationNotes::default());
         assert_eq!(plain.world, None);
+        assert_eq!(plain.needs, None);
         assert_eq!(
             ids(plain.expected_plugins()),
             ["character-state", "reply-style"]
@@ -697,6 +780,176 @@ mod tests {
                 .plainly(),
             "This file gives the character's world in a way the app cannot read."
         );
+    }
+
+    #[test]
+    fn her_needs_are_refused_without_a_world_and_by_the_first_rule_they_break_naming_the_member() {
+        let sweet_tooth = json!({
+            "id": "sweet-tooth",
+            "name": "Sweet Tooth",
+            "grows": "Craves Sweets",
+            "icon": "heart",
+            "hours": 12,
+            "feels": ["You would like some.", "You want some.", "You are craving some."],
+            "easedBy": ["cake", "chocolate"],
+        });
+        // Her package with a world, and `replacement` at `pointer` among
+        // her needs.
+        let needs = |pointer: &str, replacement: Value| {
+            let mut value = descriptor();
+
+            value["world"] = json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]});
+            value["needs"] = json!({"ratios": {"hunger": 1.5}, "own": [sweet_tooth]});
+            *value.pointer_mut(pointer).unwrap() = replacement;
+            value.to_string().into_bytes()
+        };
+        let cases = [
+            (
+                with(&[("/needs", json!({}))]),
+                "character package needs must come with a world",
+            ),
+            (
+                needs("/needs", json!([])),
+                "character package needs must be an object",
+            ),
+            (
+                needs("/needs/own", Value::Array(vec![sweet_tooth.clone(); 9])),
+                "needs.own must be an array of 8 needs at most",
+            ),
+            (
+                needs("/needs/own/0", json!("sweet-tooth")),
+                "needs.own[0] must be an object",
+            ),
+            (
+                needs("/needs/own/0/id", json!("9sweet")),
+                "needs.own[0].id must be an identifier",
+            ),
+            (
+                needs("/needs/own/0/id", json!("hunger")),
+                "needs.own[0].id \"hunger\" is the id of a need she has already",
+            ),
+            (
+                needs("/needs/own", json!([sweet_tooth, sweet_tooth])),
+                "needs.own[1].id \"sweet-tooth\" is the id of a need she has already",
+            ),
+            (
+                needs("/needs/own/0/name", json!("Sweet\nTooth")),
+                "needs.own[0].name must be one line of 1 to 40 characters",
+            ),
+            (
+                needs("/needs/own/0/grows", json!("c".repeat(41))),
+                "needs.own[0].grows must be one line of 1 to 40 characters",
+            ),
+            (
+                needs("/needs/own/0/icon", json!(" ")),
+                "needs.own[0].icon must be a name that is not blank",
+            ),
+            (
+                needs("/needs/own/0/hours", json!(721)),
+                "needs.own[0].hours must be a whole number from 1 to 720",
+            ),
+            (
+                needs("/needs/own/0/feels", json!(["Sweet.", "Sweeter."])),
+                "needs.own[0].feels must be three sentences",
+            ),
+            (
+                needs("/needs/own/0/easedBy", json!([])),
+                "needs.own[0].easedBy must be an array of 1 to 16 words",
+            ),
+            (
+                needs("/needs/ratios", json!([1.5])),
+                "needs.ratios must be an object keyed by need id",
+            ),
+            (
+                needs("/needs/ratios", json!({"thirst": 1})),
+                "needs.ratios key \"thirst\" names no need she has",
+            ),
+            (
+                needs("/needs/ratios", json!({"sweet-tooth": 4.5})),
+                "needs.ratios[\"sweet-tooth\"] must be a number from 0.25 to 4",
+            ),
+        ];
+
+        for (bytes, fragment) in cases {
+            let refusal = CharacterDefinition::from_descriptor(&bytes).unwrap_err();
+
+            assert!(
+                refusal.to_string().contains(fragment),
+                "{refusal} lacks {fragment}"
+            );
+        }
+
+        assert_eq!(
+            CharacterDefinition::from_descriptor(&with(&[("/needs", json!({}))]))
+                .unwrap_err()
+                .plainly(),
+            "This file says the character has needs, but gives her no world to have them in."
+        );
+    }
+
+    #[test]
+    fn her_sleep_times_are_read_with_or_without_a_world_and_refused_naming_the_member() {
+        let times = |bytes: &[u8]| {
+            CharacterDefinition::from_descriptor(bytes)
+                .unwrap()
+                .sleep
+                .map(|sleep| (sleep.wind_down.to_string(), sleep.wake_up.to_string()))
+        };
+        let sleep = |given: Value| with(&[("/sleep", given)]);
+        let mut in_a_world = descriptor();
+
+        in_a_world["world"] = json!({"id": "the-port", "name": "The Port", "places": [{"id": "flat", "name": "The Flat"}]});
+        in_a_world["sleep"] = json!({"windDown": "00:05", "wakeUp": "09:45"});
+
+        assert_eq!(
+            times(&sleep(
+                json!({"windDown": "23:30", "wakeUp": "07:00", "nap": "14:00"})
+            )),
+            Some(("23:30:00".to_owned(), "07:00:00".to_owned()))
+        );
+        assert_eq!(
+            times(in_a_world.to_string().as_bytes()),
+            Some(("00:05:00".to_owned(), "09:45:00".to_owned()))
+        );
+        assert_eq!(times(descriptor().to_string().as_bytes()), None);
+
+        for (given, fragment) in [
+            (json!("23:30"), "character package sleep must be an object"),
+            (
+                json!({"wakeUp": "07:00"}),
+                "character package sleep.windDown must be a time of day on a 24-hour clock, \
+                 written HH:MM, such as \"07:00\"",
+            ),
+            (
+                json!({"windDown": "24:00", "wakeUp": "07:00"}),
+                "sleep.windDown",
+            ),
+            (
+                json!({"windDown": "23:60", "wakeUp": "07:00"}),
+                "sleep.windDown",
+            ),
+            (json!({"windDown": "23:30"}), "sleep.wakeUp"),
+            (
+                json!({"windDown": "23:30", "wakeUp": "7:00"}),
+                "sleep.wakeUp",
+            ),
+            (
+                json!({"windDown": "23:30", "wakeUp": "07:00:00"}),
+                "sleep.wakeUp",
+            ),
+            (json!({"windDown": "23:30", "wakeUp": 700}), "sleep.wakeUp"),
+        ] {
+            let refusal = CharacterDefinition::from_descriptor(&sleep(given)).unwrap_err();
+
+            assert!(
+                refusal.to_string().contains(fragment),
+                "{refusal} lacks {fragment}"
+            );
+            assert_eq!(
+                refusal.plainly(),
+                "This file gives the character's sleep times in a way the app cannot read."
+            );
+        }
     }
 
     #[test]

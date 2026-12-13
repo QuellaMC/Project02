@@ -178,6 +178,7 @@ function settingsOf(
     problems: new Map(),
     phones: new Map(),
     catalogs: new Map(),
+    needs: new Map(),
   };
 }
 

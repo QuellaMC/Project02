@@ -44,6 +44,7 @@ import {
   featureValue,
   featuresPlaced,
   labelOf,
+  menuChoices,
   ownModelExtras,
   ownModelRows,
   serviceChoice,
@@ -53,6 +54,7 @@ import {
   valueNow,
   type BotWords,
 } from './settings-model.ts';
+import {HerNeedsRow} from './settings-needs.tsx';
 import {
   characterTarget,
   fieldAt,
@@ -330,6 +332,7 @@ function CharacterCards({
             section={section}
           />
         ))}
+        <HerNeedsRow ctx={ctx} characterId={character.id} />
       </Group>
       <HerHeartbeat ctx={ctx} characterId={character.id} view={view} />
       <HerLanguage ctx={ctx} characterId={character.id} />
@@ -498,7 +501,7 @@ function SectionSwitch({
   );
 }
 
-/** How often she gets a moment of her own while the person is quiet: her row of choices. */
+/** How often she gets a moment of her own while the person is quiet: a menu of the choices, saved at the choice. */
 function HerHeartbeat({
   ctx,
   characterId,
@@ -511,12 +514,27 @@ function HerHeartbeat({
   const row = hostRow(characterTarget(characterId), 'heartbeat');
   const field = fieldAt(view, row.place);
 
-  return field === undefined ? null : (
+  if (field === undefined) {
+    return null;
+  }
+
+  const value = valueNow(ctx.settings, row, field);
+
+  return (
     <Group
       title="Heartbeat"
-      footer="While you're quiet, she gets a moment this often to think, use what she has, or write to you. Each one uses your AI model."
+      footer="How often she gets a moment of her own while you are quiet, to think, use what she has, or write to you. Asleep, she gets one an hour. Each moment uses your AI model."
     >
-      <FieldRow ctx={ctx} row={row} field={field} />
+      <MenuRow
+        ctx={ctx}
+        row={row}
+        field={field}
+        value={value}
+        options={menuChoices(field, value)}
+        onChoose={chosen => {
+          void ctx.session.choose(row, chosen);
+        }}
+      />
     </Group>
   );
 }

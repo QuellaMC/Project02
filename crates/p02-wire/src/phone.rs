@@ -282,8 +282,13 @@ pub enum ScreenItem {
         live: Option<LiveReading>,
     },
     /// Plain words: a line alone on a view with nothing in it yet, or a
-    /// paragraph among other pieces.
-    Text { text: String },
+    /// paragraph among other pieces, under a header when it has one, as a
+    /// part of a view that holds nothing yet.
+    Text {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        header: Option<String>,
+        text: String,
+    },
     /// An app's header: its tile, its name, a small line under it and its
     /// status, as a store's page of the app shows them.
     App {
@@ -314,6 +319,13 @@ pub enum ScreenItem {
     /// 1 to 10 rows on one card, each a bar between its low and its high on
     /// a scale the rows share, as the days ahead.
     Ranges { rows: Vec<ScreenRange> },
+    /// Two times of day side by side on one card, under a header if it has
+    /// one, as when she winds down and when she gets up.
+    Times {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        header: Option<String>,
+        times: Vec<ScreenTime>,
+    },
     /// What was typed into a box, such as a search's words, with an icon at
     /// its start when it names one: a name of the page's own set, which
     /// falls back for one it does not know.
@@ -391,6 +403,16 @@ pub struct ScreenRange {
     pub high: String,
     pub from: u32,
     pub to: u32,
+}
+
+/// A time of day of a times piece: its tile, its name beside it, and its
+/// clock reading under them, large.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenTime {
+    pub tile: ScreenTile,
+    pub name: String,
+    pub time: String,
 }
 
 /// An app's tile as a screen draws it: its icon and its tint, names of the

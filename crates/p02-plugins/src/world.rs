@@ -1,14 +1,19 @@
 //! The world package: the world she lives in, which her package brings and
-//! the home keeps. Its store is that world's files in the home, which her
-//! host hands it in the place of a store of her own. Before each model call
-//! she is told where she is, what is there and where else she can go, and
-//! her tools let her go somewhere, make something where she is and use
-//! something there, each read and written under the lease of the hook that
-//! calls it. A thing the person left she is told of as new the first time
+//! the home keeps, and her body there. Its store is that world's files in
+//! the home, which her host hands it in the place of a store of her own,
+//! beside what her package says of her needs. Before each model call she is
+//! told how she is, when there is anything to say, and then where she is,
+//! what is there and where else she can go; before that, a turn with a line
+//! of the person's tells her world that they wrote, and nothing else of the
+//! line. Her tools let her go somewhere, make something where she is, use
+//! something there, say what she starts doing and go to sleep, each read and
+//! written under the lease of the hook that calls it; any but going to sleep
+//! wakes her. A thing the person left she is told of as new the first time
 //! she is told what is where it is, with their note; nobody tells her who
 //! left it, and nothing tells her when it is left or taken away.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use p02_contracts::{
@@ -16,9 +21,12 @@ use p02_contracts::{
     EvidenceStatus, FactoryInput, FileStore, HookContext, LeasedStore, PluginError, ProvidedTool,
     RuntimePlugin, ToolCall, ToolCallOutcome,
 };
-use p02_core::Timestamp;
+use p02_core::{Timestamp, ago};
 use p02_shared::{Identifier, error_chain, sentence};
-use p02_world::{Here, Kind, LivingWorld, Place, Thing, WORLD_PLUGIN, WorldDefinition, WorldError};
+use p02_world::{
+    Here, Kind, LivingWorld, NeedsDefinition, NeedsNow, Place, Resident, Thing, WORLD_PLUGIN,
+    WorldDefinition, WorldError,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -28,19 +36,24 @@ use crate::package::{admitted, leased, rejected, tool};
 const GO: &str = "world.go";
 const MAKE: &str = "world.make";
 const USE: &str = "world.use";
+const DO: &str = "world.do";
+const SLEEP: &str = "world.sleep";
 
 const GO_DESCRIPTION: &str =
     "Go somewhere in your world: a place by its id, or a name for somewhere new.";
 const MAKE_DESCRIPTION: &str = "Make something where you are. It stays there.";
-const USE_DESCRIPTION: &str = "Use something that is where you are.";
+const USE_DESCRIPTION: &str =
+    "Use something that is where you are. Eating or drinking something is using it.";
+const DO_DESCRIPTION: &str = "Say what you start doing, in a few words.";
+const SLEEP_DESCRIPTION: &str = "Go to sleep where you are.";
 const NAMED: &str = "What it is called.";
 
 /// What she reads when her world's files fail.
 const UNAVAILABLE: &str = "Your world could not be reached just now.";
 
 /// The list's factory of the world, which a host builds itself, handing it
-/// the world her package brings and that world's files: built anywhere
-/// else, it is refused.
+/// the world her package brings, what it says of her needs and that world's
+/// files: built anywhere else, it is refused.
 pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> {
     Err(PluginError::new(format!(
         "{WORLD_PLUGIN} is built by the plugin host, which hands it the world her package brings \
@@ -48,13 +61,15 @@ pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>
     )))
 }
 
-/// How a host builds the world her package brings, `world`.
-pub(crate) fn factory(world: WorldDefinition) -> Box<Factory> {
+/// How a host builds the world her package brings, `world`, for her, whose
+/// package says `needs` of her needs, none when it says she has none.
+pub(crate) fn factory(world: WorldDefinition, needs: Option<NeedsDefinition>) -> Box<Factory> {
     Box::new(move |_input: &FactoryInput<'_>| {
         let kinds: Vec<&str> = Kind::ALL.iter().map(|kind| kind.name()).collect();
 
         Ok(Arc::new(WorldPlugin {
             world: world.clone(),
+            needs: needs.clone(),
             tools: vec![
                 tool(
                     GO,
@@ -84,6 +99,11 @@ pub(crate) fn factory(world: WorldDefinition) -> Box<Factory> {
                                                 none.",
                                 "enum": kinds,
                             },
+                            "enough": {
+                                "type": "integer",
+                                "description": "How many times it is enough for, when it is food \
+                                                or drink: 1 to 12, once when you give none.",
+                            },
                         },
                         "required": ["name"],
                         "additionalProperties": false,
@@ -99,6 +119,28 @@ pub(crate) fn factory(world: WorldDefinition) -> Box<Factory> {
                         "additionalProperties": false,
                     }),
                 )?,
+                tool(
+                    DO,
+                    DO_DESCRIPTION,
+                    json!({
+                        "type": "object",
+                        "properties": {
+                            "what": {"type": "string", "description": "What you start doing."},
+                        },
+                        "required": ["what"],
+                        "additionalProperties": false,
+                    }),
+                )?,
+                tool(
+                    SLEEP,
+                    SLEEP_DESCRIPTION,
+                    json!({
+                        "type": "object",
+                        "properties": {},
+                        "required": [],
+                        "additionalProperties": false,
+                    }),
+                )?,
             ],
         }) as Arc<dyn RuntimePlugin>)
     })
@@ -109,6 +151,8 @@ struct WorldPlugin {
     /// The world her package brings, which the home's is made from the
     /// first time it is read.
     world: WorldDefinition,
+    /// What her package says of her needs: none when it says she has none.
+    needs: Option<NeedsDefinition>,
     tools: Vec<ProvidedTool>,
 }
 
@@ -117,6 +161,8 @@ enum Request {
     Go(Going),
     Make(Making),
     Use(Using),
+    Do(Starting),
+    Sleep,
 }
 
 #[derive(Deserialize)]
@@ -128,11 +174,17 @@ struct Going {
 struct Making {
     name: String,
     kind: Option<String>,
+    enough: Option<u32>,
 }
 
 #[derive(Deserialize)]
 struct Using {
     thing: String,
+}
+
+#[derive(Deserialize)]
+struct Starting {
+    what: String,
 }
 
 /// What a call of hers came to: what she reads, its record, and what of
@@ -149,41 +201,61 @@ impl RuntimePlugin for WorldPlugin {
         &self.tools
     }
 
-    /// Says where she is, what is there, where else she can go and how she
-    /// goes, makes and uses; telling her is what puts her at the world's
-    /// first place while she has none there yet, and what makes a thing new
-    /// to her there seen.
+    /// Says how she is, when there is anything to say, then where she is,
+    /// what is there, where else she can go and how she goes, makes, uses,
+    /// starts something and sleeps; a turn with a line of the person's tells
+    /// her world first that they wrote. Telling her is what puts her at the
+    /// world's first place while she has none there yet, and what makes a
+    /// thing new to her there seen.
     async fn before_role_model_call(
         &self,
         context: &HookContext,
     ) -> Result<BeforeRoleModelCallOutput, PluginError> {
-        let (world, her, now) = (
+        let wrote = context
+            .turn_text()
+            .is_some_and(|text| text.current_user_message.is_some());
+        let (world, needs, her, now) = (
             self.world.clone(),
+            self.needs.clone(),
             context.turn()?.character.id.clone(),
             Timestamp::now(),
         );
         let told = her.clone();
-        let (here, passed_over) = leased(store(context)?, move |files| {
-            let mut living = LivingWorld::read(files, &world, &now)?;
-            let here = living.here(files, &told, &now)?;
+        let (herself, here, asleep, passed_over) = leased(store(context)?, move |files| {
+            let mut living = LivingWorld::read(files, &world, &told, needs.as_ref(), &now)?;
 
-            Ok((here, living.passed_over().to_vec()))
+            if wrote {
+                living.person_wrote(files, &now)?;
+            }
+
+            let needs = living.needs(files, &now)?;
+            let herself = how_she_is(living.her(), needs, &now);
+            let here = living.here(files, &now)?;
+
+            Ok((
+                herself,
+                here,
+                living.is_asleep(),
+                living.passed_over().to_vec(),
+            ))
         })
         .await?;
-        let note = Identifier::new("here").map_err(|error| {
-            PluginError::with_source("the note of where she is needs an id", error)
-        })?;
+        let summary = match herself {
+            Some(_) => "Told her how she is and where she is in her world.",
+            None => "Told her where she is in her world.",
+        };
+        let context_items = herself
+            .map(|herself| note("herself", herself))
+            .into_iter()
+            .chain([note("here", noted(&here, &her, asleep))])
+            .collect::<Result<_, _>>()?;
 
         Ok(BeforeRoleModelCallOutput {
-            context_items: vec![ContextItem::new(
-                note,
-                ContextItemKind::RuntimeNote,
-                noted(&here, &her),
-            )],
+            context_items,
             curated_sections: Vec::new(),
             evidence: vec![evidence(
                 EvidenceKind::BeforeRoleModelCall,
-                "Told her where she is in her world.".to_owned(),
+                summary.to_owned(),
                 &passed_over,
             )],
         })
@@ -197,13 +269,14 @@ impl RuntimePlugin for WorldPlugin {
         context: &HookContext,
     ) -> Result<ToolCallOutcome, PluginError> {
         let request = Request::of(call)?;
-        let (world, her, now) = (
+        let (world, needs, her, now) = (
             self.world.clone(),
+            self.needs.clone(),
             context.turn()?.character.id.clone(),
             Timestamp::now(),
         );
         let ran = leased(store(context)?, move |files| {
-            Ok(request.run(files, &world, &her, &now))
+            Ok(request.run(files, &world, needs.as_ref(), &her, &now))
         })
         .await;
 
@@ -232,6 +305,8 @@ impl Request {
             GO => admitted(call).map(Self::Go),
             MAKE => admitted(call).map(Self::Make),
             USE => admitted(call).map(Self::Use),
+            DO => admitted(call).map(Self::Do),
+            SLEEP => Ok(Self::Sleep),
             other => Err(PluginError::new(format!(
                 "the world answers no tool \"{other}\""
             ))),
@@ -239,18 +314,21 @@ impl Request {
     }
 
     /// What the call comes to in the world `world` makes, as `files` keep
-    /// it, for `her`, at `now`.
+    /// it, for `her`, whose package says `needs` of her needs, at `now`:
+    /// what she reads, which says so when it woke her, and its record.
     fn run(
         self,
         files: &mut LeasedStore<'_>,
         world: &WorldDefinition,
+        needs: Option<&NeedsDefinition>,
         her: &Identifier,
         now: &Timestamp,
     ) -> Result<Answered, WorldError> {
-        let mut living = LivingWorld::read(files, world, now)?;
-        let (output, summary) = match self {
+        let mut living = LivingWorld::read(files, world, her, needs, now)?;
+        let asleep = living.is_asleep();
+        let (mut output, deed) = match self {
             Self::Go(Going { place }) => {
-                let here = living.go(files, her, &place, now)?;
+                let here = living.go(files, &place, now)?;
 
                 (
                     json!({
@@ -261,42 +339,88 @@ impl Request {
                             .map(|thing| found(thing, her))
                             .collect::<Vec<_>>(),
                     }),
-                    format!("Went to \"{}\" in her world.", here.place.id()),
+                    format!("went to \"{}\"", here.place.id()),
                 )
             }
-            Self::Make(Making { name, kind }) => {
+            Self::Make(Making { name, kind, enough }) => {
                 let kind = kind.as_deref().and_then(Kind::named).unwrap_or(Kind::OTHER);
-                let made = living.make(files, her, &name, kind, now)?;
+                let made = living.make(files, &name, kind, enough, now)?;
+                let mut thing = json!({"name": made.thing.name(), "kind": kind.name()});
+
+                if let Some(enough) = made.thing.enough() {
+                    thing["enough"] = json!(enough.of);
+                }
 
                 (
-                    json!({
-                        "made": {"name": made.thing.name(), "kind": kind.name()},
-                        "place": named(&made.place),
-                    }),
-                    format!(
-                        "Made \"{}\" in \"{}\" in her world.",
-                        made.thing.name(),
-                        made.place.id()
-                    ),
+                    json!({"made": thing, "place": named(&made.place)}),
+                    format!("made \"{}\" in \"{}\"", made.thing.name(), made.place.id()),
                 )
             }
             Self::Use(Using { thing }) => {
-                let used = living.use_thing(files, her, &thing, now)?;
+                let used = living.use_thing(files, &thing, now)?;
+                let mut thing = with_note(&used.thing);
+                let mut deed = "used";
+
+                if let Some(enough) = used.thing.enough() {
+                    thing["left"] = json!(enough.left);
+
+                    if enough.left == 0 {
+                        deed = "finished";
+                    }
+                }
 
                 (
-                    json!({"used": with_note(&used.thing)}),
+                    json!({"used": thing}),
                     format!(
-                        "Used \"{}\" in \"{}\" in her world.",
+                        "{deed} \"{}\" in \"{}\"",
                         used.thing.name(),
                         used.place.id()
                     ),
                 )
             }
+            Self::Do(Starting { what }) => {
+                living.start(files, &what, now)?;
+
+                let Resident { place, doing, .. } = living.her();
+                let doing = doing
+                    .as_ref()
+                    .expect("she is doing what she has just started");
+
+                (
+                    json!({"doing": doing.what}),
+                    format!("started \"{}\" in \"{place}\"", doing.what),
+                )
+            }
+            Self::Sleep => {
+                living.go_to_sleep(files, now)?;
+
+                let deed = if asleep {
+                    "was asleep already"
+                } else {
+                    "went to sleep"
+                };
+
+                (
+                    json!({"asleep": true}),
+                    format!("{deed} in \"{}\"", living.her().place),
+                )
+            }
+        };
+        let woke = asleep && !living.is_asleep();
+
+        if woke {
+            output["woke"] = json!(true);
+        }
+
+        let summary = if woke {
+            format!("woke and {deed} in her world")
+        } else {
+            format!("{deed} in her world")
         };
 
         Ok(Answered {
             output,
-            summary,
+            summary: sentence(&summary),
             passed_over: living.passed_over().to_vec(),
         })
     }
@@ -338,10 +462,56 @@ fn found(thing: &Thing, her: &Identifier) -> Value {
     said
 }
 
+/// One of the world's notes to her, by `id`.
+fn note(id: &str, text: String) -> Result<ContextItem, PluginError> {
+    let id = Identifier::new(id)
+        .map_err(|error| PluginError::with_source("a note of her world's needs an id", error))?;
+
+    Ok(ContextItem::new(id, ContextItemKind::RuntimeNote, text))
+}
+
+/// What she knows of herself at `now`, each only when it is true: that she
+/// is asleep, and since when; awake, what she said she is doing, and since
+/// when, then how each need of hers at a little or more feels, in their
+/// order, while the person has them on. None when there is nothing to say.
+fn how_she_is(her: &Resident, needs: Option<NeedsNow>, now: &Timestamp) -> Option<String> {
+    if let Some(sleep) = her.sleep.as_ref().filter(|sleep| sleep.asleep) {
+        return Some(format!(
+            "You are asleep. You fell asleep {}.",
+            since(&sleep.since, now)
+        ));
+    }
+
+    let doing = her.doing.iter().map(|doing| {
+        format!(
+            "{} You started {}.",
+            sentence(&format!("What you are doing: {}", doing.what)),
+            since(&doing.since, now)
+        )
+    });
+    let feels = needs
+        .filter(|needs| needs.on)
+        .into_iter()
+        .flat_map(|needs| needs.needs)
+        .filter_map(|need| need.feels);
+    let said: Vec<String> = doing.chain(feels).collect();
+
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
+/// How long before `now` it was `then`, as a person says it: just now when
+/// a clock went back.
+fn since(then: &Timestamp, now: &Timestamp) -> String {
+    let elapsed = u64::try_from(now.unix_millis() - then.unix_millis()).unwrap_or(0);
+
+    ago(Duration::from_millis(elapsed))
+}
+
 /// What she knows of where she is: the place, what is there, a thing new to
 /// `her` said so, the other places, each by its name and its id, and how
-/// she goes, makes and uses.
-fn noted(here: &Here, her: &Identifier) -> String {
+/// she goes, makes, uses and starts something, and, awake, goes to sleep;
+/// `asleep`, that any of them wakes her.
+fn noted(here: &Here, her: &Identifier, asleep: bool) -> String {
     let mut note = vec![format!("You are in {}.", here.place.name())];
 
     if !here.things.is_empty() {
@@ -360,24 +530,37 @@ fn noted(here: &Here, her: &Identifier) -> String {
         None => "You can go somewhere else from here.".to_owned(),
         Some(places) => format!("From here you can go to {places}, or somewhere else."),
     });
-    note.push(format!(
+
+    let how = format!(
         "To go, {GO}; to make something where you are, {MAKE}; to use something that is here, \
-         {USE}."
-    ));
+         {USE}; to say what you start doing, {DO}"
+    );
+
+    note.push(if asleep {
+        format!("{how}. Any of them wakes you.")
+    } else {
+        format!("{how}; to go to sleep, {SLEEP}.")
+    });
     note.join(" ")
 }
 
-/// A thing where she is, as her note says it: by its name, and, the first
-/// time she is told of a thing new to `her`, as something that was not
-/// there before, with the person's note when they wrote one.
+/// A thing where she is, as her note says it: by its name, with its kind
+/// when she can eat or drink it and how many times are left of it when it
+/// runs out, and, the first time she is told of a thing new to `her`, as
+/// something that was not there before, with the person's note when they
+/// wrote one.
 fn said(thing: &Thing, her: &Identifier) -> String {
+    let kind = thing.kind();
+    let name = match thing.enough() {
+        Some(enough) => format!("{} ({}, {} left)", thing.name(), kind.name(), enough.left),
+        None if kind.runs_out() => format!("{} ({})", thing.name(), kind.name()),
+        None => thing.name().to_owned(),
+    };
+
     match (thing.is_new_to(her), thing.note()) {
-        (false, _) => thing.name().to_owned(),
-        (true, None) => format!("{}, which was not here before", thing.name()),
-        (true, Some(note)) => format!(
-            "{}, which was not here before, with a note: \"{note}\"",
-            thing.name()
-        ),
+        (false, _) => name,
+        (true, None) => format!("{name}, which was not here before"),
+        (true, Some(note)) => format!("{name}, which was not here before, with a note: \"{note}\""),
     }
 }
 
@@ -414,6 +597,8 @@ fn evidence(kind: EvidenceKind, summary: String, passed_over: &[String]) -> Evid
 fn refused(refusal: &WorldError) -> ToolCallOutcome {
     let reason = match refusal {
         WorldError::Name => "invalid_name",
+        WorldError::Doing => "invalid_doing",
+        WorldError::Times(_) => "invalid_times",
         WorldError::NoRoomForPlace | WorldError::NoRoomForThing { .. } => "no_room",
         WorldError::NotHere { .. } => "thing_not_found",
         WorldError::Store(error) => return unavailable(error),

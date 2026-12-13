@@ -531,7 +531,7 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
 
   model.answer(
     calling(['character_state_patch', {mood: 'curious'}]),
-    calling(['character_state_patch', {energy: 'high'}]),
+    calling(['character_state_patch', {attention: 'focused'}]),
     calling([
       'memory_update',
       {operations: [{action: 'add', target: 'notes', text: 'Likes tea.'}]},
@@ -600,9 +600,8 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
     expect(
       messagesOf(model.requests.at(-1)).some(
         message =>
-          message.content?.includes(
-            'You feel curious. You have plenty of energy.',
-          ) === true,
+          message.content?.includes('You feel curious. You are focused.') ===
+          true,
       ),
       damage,
     ).toBe(true);

@@ -15,6 +15,8 @@ use crate::net::URL_CHARS;
 const CELLS: RangeInclusive<usize> = 2..=8;
 /// How many rows ranges hold.
 const RANGES: RangeInclusive<usize> = 1..=10;
+/// How many times of day a times piece holds: one each side.
+const TIMES: usize = 2;
 /// The top of the scale the bars of ranges share.
 const SCALE: u32 = 100;
 
@@ -42,6 +44,9 @@ fn broken(item: &ScreenItem) -> Option<&'static str> {
             Some("ranges have no row or more than 10")
         }
         ScreenItem::Ranges { rows } => rows.iter().find_map(broken_range),
+        ScreenItem::Times { times, .. } => {
+            (times.len() != TIMES).then_some("times hold other than 2 times of day")
+        }
         ScreenItem::Bubble { text, .. } => is_blank(text).then_some("a bubble's `text` is blank"),
         ScreenItem::Readout { .. }
         | ScreenItem::Text { .. }

@@ -93,6 +93,7 @@ pub(crate) fn screen(kept: &Kept, on_phone: &[Listed]) -> Screen {
     let Some(apps) = read(kept) else {
         return Screen {
             items: vec![ScreenItem::Text {
+                header: None,
                 text: UNREAD.to_owned(),
             }],
             page: None,
@@ -199,6 +200,7 @@ fn page(app: &CatalogApp, status: StoreAppStatus) -> Vec<ScreenItem> {
             status: words(status).to_owned(),
         },
         ScreenItem::Text {
+            header: None,
             text: app.summary().to_owned(),
         },
         ScreenItem::List {

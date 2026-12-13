@@ -548,10 +548,12 @@ export type LayoutWhen = { field: Identifier, is: ReadonlyArray<string>, };
 /**
  * A thing the person leaves her in a place of her world: its name, one
  * line of 128 characters at most; its kind, by the id of one of the
- * world's kinds; the place, by its id; and their note, when they write
- * one, not blank and 280 characters at most, which may have several lines.
+ * world's kinds; the place, by its id; their note, when they write one,
+ * not blank and 280 characters at most, which may have several lines; and,
+ * for a kind that runs out, how many times it is enough for, from 1 to 12,
+ * once when they say nothing.
  */
-export type LeaveThingBody = { name: string, kind: string, place: string, note?: string, };
+export type LeaveThingBody = { name: string, kind: string, place: string, note?: string, enough?: number, };
 
 /**
  * What came of leaving her a thing: the thing as her world now holds it,
@@ -559,7 +561,7 @@ export type LeaveThingBody = { name: string, kind: string, place: string, note?:
  */
 export type LeaveThingOutcome = { "status": "ok", thing: WorldThing, } | { "status": "refused", reason: LeaveThingRefusal, message: string, } | { "status": "failed", message: string, };
 
-export type LeaveThingRefusal = "unknown_character" | "no_world" | "unknown_place" | "unknown_kind" | "invalid_name" | "invalid_note" | "no_room" | "not_translated";
+export type LeaveThingRefusal = "unknown_character" | "no_world" | "unknown_place" | "unknown_kind" | "invalid_name" | "invalid_note" | "invalid_enough" | "no_room" | "not_translated";
 
 /**
  * How a readout's reading moves, in milliseconds since the epoch.
@@ -619,6 +621,44 @@ model: Identifier,
  * Its own fields, in the order a page shows them.
  */
 fields: ReadonlyArray<Identifier>, };
+
+/**
+ * A need of hers as it stands: its id, its name and how it grows, which
+ * the person reads, the icon and the tint it is drawn with, names of the
+ * page's own set, its strength, a whole number from 0, nothing, to 100, as
+ * strong as it gets, the id of the step that is, and the id of the speed
+ * it grows at for her.
+ */
+export type Need = { id: Identifier, name: string, grows: string, icon: string, tint: string, strength: number, step: Identifier, speed: Identifier, };
+
+/**
+ * How quickly a need grows for her, in words: its id, and the name a
+ * person reads.
+ */
+export type NeedSpeed = { id: Identifier, name: string, };
+
+/**
+ * How strong a need is, in words: its id, the name a person reads, and the
+ * strength it begins at, from 0 to 100.
+ */
+export type NeedStep = { id: Identifier, name: string, from: number, };
+
+/**
+ * Her needs as they stand now, after the person's change when they made
+ * one; or why they were not read, or not changed.
+ */
+export type NeedsOutcome = { "status": "ok" } & NeedsView | { "status": "refused", reason: NeedsRefusal, message: string, } | { "status": "failed", message: string, };
+
+export type NeedsRefusal = "unknown_character" | "no_needs" | "unknown_need" | "unknown_speed";
+
+/**
+ * Her needs as the person reads them: whether they are on; she, as her
+ * world's window has her, and the name of the place she is in; each need
+ * she has, the four every character with needs has and then her own; and
+ * the steps a need's strength reads as and the speeds it can grow at, each
+ * in order, from the weakest and the slowest.
+ */
+export type NeedsView = { on: boolean, her: WorldCharacter, where: WorldWords, needs: ReadonlyArray<Need>, steps: ReadonlyArray<NeedStep>, speeds: ReadonlyArray<NeedSpeed>, };
 
 /**
  * The character whose thread with the person to open.
@@ -1013,7 +1053,7 @@ text: string, caption?: string,
 /**
  * How the reading moves, when it does.
  */
-live?: LiveReading, } | { "kind": "text", text: string, } | { "kind": "app", 
+live?: LiveReading, } | { "kind": "text", header?: string, text: string, } | { "kind": "app", 
 /**
  * The app's own id, which she passes to an action.
  */
@@ -1029,7 +1069,7 @@ caption?: string,
 /**
  * A quieter line under the caption.
  */
-detail?: string, } | { "kind": "strip", cells: ReadonlyArray<ScreenCell>, } | { "kind": "ranges", rows: ReadonlyArray<ScreenRange>, } | { "kind": "field", text: string, icon?: string, } | { "kind": "note", text: string, } | { "kind": "bubble", from: BubbleFrom, text: string, };
+detail?: string, } | { "kind": "strip", cells: ReadonlyArray<ScreenCell>, } | { "kind": "ranges", rows: ReadonlyArray<ScreenRange>, } | { "kind": "times", header?: string, times: ReadonlyArray<ScreenTime>, } | { "kind": "field", text: string, icon?: string, } | { "kind": "note", text: string, } | { "kind": "bubble", from: BubbleFrom, text: string, };
 
 /**
  * One view of an app on her phone, as a person looking around it sees it:
@@ -1089,6 +1129,17 @@ url?: string, };
  * page's own set, as an app's on her home screen are.
  */
 export type ScreenTile = { icon: string, tint: string, };
+
+/**
+ * A time of day of a times piece: its tile, its name beside it, and its
+ * clock reading under them, large.
+ */
+export type ScreenTime = { tile: ScreenTile, name: string, time: string, };
+
+/**
+ * The speed the person chooses for one of her needs, by its id.
+ */
+export type SetNeedSpeedBody = { speed: string, };
 
 /**
  * Whether settings are enough for what they set up, a plugin or a
@@ -1164,6 +1215,12 @@ export type StoreOutcome = { "status": "ok", apps: ReadonlyArray<StoreApp>, } | 
  * refused at once.
  */
 export type SubmitOutcome = { "status": "queued" } | { "status": "already_queued" } | { "status": "refused", reason: GatewayRefusalReason, message: string, } | { "status": "failed" } & StorageFailure;
+
+/**
+ * The person's switch for her needs: on, they grow and are eased; off,
+ * they stand still where they are.
+ */
+export type SwitchNeedsBody = { on: boolean, };
 
 /**
  * A line's text, as long as a line may be.
@@ -1247,21 +1304,38 @@ export type VisibleText = string;
 
 /**
  * A character living in a world: her id and display name, the place she
- * is in, by its id, and since when.
+ * is in, by its id, and since when; what she said she started doing, while
+ * she does it, and since when she has been asleep, while she is. She is
+ * never doing something while asleep.
  */
-export type WorldCharacter = { id: Identifier, displayName: SpeakerName, place: Identifier, since: Timestamp, };
+export type WorldCharacter = { id: Identifier, displayName: SpeakerName, place: Identifier, since: Timestamp, doing?: WorldDoing, asleepSince?: Timestamp, };
 
 /**
  * What a line of the journal says happened: she went somewhere, made a
- * thing or used one, or the person left a thing or removed one.
+ * thing, used one or finished it, using the last of it, started doing
+ * something, went to sleep, fell asleep or woke up; or the person left a
+ * thing or removed one.
  */
-export type WorldDeed = "went" | "made" | "used" | "left" | "removed";
+export type WorldDeed = "went" | "made" | "used" | "left" | "removed" | "started" | "went_to_sleep" | "fell_asleep" | "woke_up" | "finished";
+
+/**
+ * What a character said she started doing, in her words, and since when.
+ */
+export type WorldDoing = { what: WorldWords, since: Timestamp, };
+
+/**
+ * How many times a thing that runs out is enough for: how many of them
+ * are left, of how many it was. Each use takes one, and the last takes the
+ * thing.
+ */
+export type WorldEnough = { left: number, of: number, };
 
 /**
  * A line of a world's journal: when, whose deed it was, what happened,
- * and the place and the thing it was about.
+ * the place and the thing it was about, and, on a line that says she
+ * started doing something, what she started, in her words.
  */
-export type WorldEntry = { when: Timestamp, who: WorldHand, what: WorldDeed, place: WorldNamed, thing?: WorldNamed, };
+export type WorldEntry = { when: Timestamp, who: WorldHand, what: WorldDeed, place: WorldNamed, thing?: WorldNamed, doing?: WorldWords, };
 
 /**
  * A hand that changes a world: the world itself, the person, or a
@@ -1271,10 +1345,11 @@ export type WorldEntry = { when: Timestamp, who: WorldHand, what: WorldDeed, pla
 export type WorldHand = { "kind": "world" } | { "kind": "person" } | { "kind": "character", id: Identifier, };
 
 /**
- * A kind a thing can be left as: its id, the name a person reads, and the
- * icon and the tint a thing of it is drawn with.
+ * A kind a thing can be left as: its id, the name a person reads, the
+ * icon and the tint a thing of it is drawn with, and whether a thing of it
+ * runs out, being enough for a number of times.
  */
-export type WorldKind = { id: Identifier, name: string, icon: string, tint: string, };
+export type WorldKind = { id: Identifier, name: string, icon: string, tint: string, runsOut: boolean, };
 
 /**
  * A place or a thing as a line of the journal names it: by its id, and by
@@ -1300,12 +1375,13 @@ export type WorldRefusal = "unknown_character" | "no_world";
 
 /**
  * A thing in a place: the id the world gave it, its name, icon and tint,
- * whom it is from, when it came, the note the person left with it when
- * they wrote one, and, for a thing the person left, the characters who
- * have been told of it where it is. Until a character has, it is new to
- * her; what the world itself brought and what she made never are.
+ * how many times it is enough for when it runs out, whom it is from, when
+ * it came, the note the person left with it when they wrote one, and, for
+ * a thing the person left, the characters who have been told of it where
+ * it is. Until a character has, it is new to her; what the world itself
+ * brought and what she made never are.
  */
-export type WorldThing = { id: string, name: WorldWords, icon: string, tint: string, from: WorldHand, came: Timestamp, note?: WorldWords, seen: ReadonlyArray<Identifier>, };
+export type WorldThing = { id: string, name: WorldWords, icon: string, tint: string, enough?: WorldEnough, from: WorldHand, came: Timestamp, note?: WorldWords, seen: ReadonlyArray<Identifier>, };
 
 /**
  * Everything a person sees of a world: its id and name; its places in

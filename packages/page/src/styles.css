@@ -33,6 +33,8 @@
   --warn-tint: rgba(255, 141, 40, 0.14);
   --indigo-tile: rgba(97, 85, 245, 0.14);
   --indigo-glyph: #564ade;
+  --sleep-tint: rgba(86, 74, 222, 0.14);
+  --sleep-ink: #4a3fd0;
   --blue-tile: rgba(0, 136, 255, 0.14);
   --blue-glyph: #1e6ef4;
   --brown-tile: rgba(172, 127, 94, 0.14);
@@ -133,6 +135,8 @@
     --warn-tint: rgba(255, 146, 48, 0.22);
     --indigo-tile: rgba(109, 124, 255, 0.22);
     --indigo-glyph: #6d7cff;
+    --sleep-tint: rgba(124, 114, 255, 0.26);
+    --sleep-ink: #b3adff;
     --blue-tile: rgba(0, 145, 255, 0.22);
     --blue-glyph: #0091ff;
     --brown-tile: rgba(183, 138, 102, 0.22);
@@ -2024,6 +2028,49 @@ button.bubble {
   font-size: 14px;
 }
 
+/*
+ * A need on her Needs page: a bar as long as its strength, in its tint on
+ * the fill, broken by a thin line of the card's colour where each step but
+ * the first begins, and narrower on a narrow page; then its step's word,
+ * in the label's colour while it is felt.
+ */
+.need-bar {
+  position: relative;
+  flex: 0 1 170px;
+  min-width: 48px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--fill);
+}
+
+.need-fill {
+  display: block;
+  height: 100%;
+  background: var(--tint);
+}
+
+.need-break {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  margin-left: -1px;
+  background: var(--card);
+}
+
+.need-word {
+  flex: none;
+  width: 86px;
+  text-align: right;
+  font-size: 14px;
+  color: var(--secondary);
+}
+
+.need-felt {
+  color: var(--label);
+}
+
 .button-setup,
 .button-small {
   flex: none;
@@ -3621,6 +3668,55 @@ body:has(> #root > :is(.phone-window, .world-window)) {
 }
 
 /*
+ * Times: two times of day side by side on one card, a hairline between,
+ * each its tile with its name beside it, and its reading under them, large
+ * and thin, its AM or PM after it. The tile's corner is a quarter of its
+ * size, as a larger tile's is.
+ */
+.phone-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.phone-time {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px var(--text-inset) 13px;
+}
+
+.phone-time + .phone-time {
+  box-shadow: inset 1px 0 0 var(--divider);
+}
+
+.phone-time-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.phone-time-name > .tile {
+  border-radius: 5.5px;
+}
+
+.phone-time-reading {
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 300;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-time-reading .phone-period {
+  font-size: 15px;
+}
+
+/*
  * Ranges: rows on one card, 42 tall, each its label, its low, a bar and its
  * high. The rows share the card's columns, each as wide as its widest
  * words, so every bar is drawn on the same track and the rows' scale reads
@@ -4075,8 +4171,35 @@ body:has(> #root > :is(.phone-window, .world-window)) {
   margin: 0 8px;
 }
 
+/* Her name whole up to half the row; what follows it keeps to the row's end. */
 .world-living > .world-name {
+  flex: none;
+  max-width: 50%;
   font-weight: 600;
+}
+
+.world-living > .world-name + * {
+  margin-left: auto;
+}
+
+/* What she is doing, quiet in the fill and cut short where it must, giving way before her name does; and her sleep, in indigo after a moon. */
+.world-doing {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--fill);
+  color: var(--label);
+  font-weight: 500;
+}
+
+.world-asleep {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--sleep-tint);
+  color: var(--sleep-ink);
 }
 
 .world-tokens {
@@ -4250,7 +4373,11 @@ body:has(> #root > :is(.phone-window, .world-window)) {
   flex: 1 1 0;
 }
 
-/* Leaving something: the name's box, then Kind and Where 18 apart, the note 20 under them. */
+/*
+ * Leaving something: the name's box, then Kind and Where 18 apart, and
+ * between them, 10 under Kind, how many times it is enough for while its
+ * kind runs out; the note 20 under them, 84 tall beside how many times.
+ */
 .world-what {
   margin-top: 14px;
 }
@@ -4299,6 +4426,31 @@ body:has(> #root > :is(.phone-window, .world-window)) {
   white-space: nowrap;
 }
 
+.world-enough {
+  margin-top: 10px;
+}
+
+/* How many times, between Less and More, whose glyphs are in the label's colour: as wide whatever it says. */
+.world-step {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.world-step > .ui-round {
+  width: 30px;
+  height: 30px;
+  color: var(--label);
+}
+
+.world-step > b {
+  min-width: 72px;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .world-wheres {
   padding: 0 var(--text-inset);
 }
@@ -4306,6 +4458,10 @@ body:has(> #root > :is(.phone-window, .world-window)) {
 .world-note-box {
   min-height: 68px;
   margin-top: 20px;
+}
+
+.world-enough ~ .world-note-box {
+  min-height: 84px;
 }
 
 /* A person who asked for less motion gets none: the card that asks is simply there, and simply gone. */

@@ -249,6 +249,86 @@ test('page.world-leave: the person leaves her a thing where she is, as a gift at
   ).toHaveCount(0);
 });
 
+test("page.world-enough: food the person leaves is enough for once, or for as many times as the sheet's stepper counts, back at once when a kind that does not run out is chosen; its card says how many times it is enough for", async ({
+  page,
+}) => {
+  const model = await startModelServer();
+  const daemon = await startDaemon(portHome(model));
+  const sheet = page.getByRole('dialog', {name: 'Leave Something'});
+  const enough = sheet.getByRole('group', {name: 'Enough For'});
+  const less = enough.getByRole('button', {name: 'Less'});
+  const more = enough.getByRole('button', {name: 'More'});
+  const times = enough.locator('b');
+
+  await page.goto(worldOf(daemon, 'mira'));
+  await page.getByRole('button', {name: 'Leave Something'}).click();
+  await sheet.getByRole('textbox', {name: 'What it is'}).fill('Soup');
+  await expect(enough).toHaveCount(0);
+  await sheet.getByRole('button', {name: 'Food'}).click();
+  await expect(times).toHaveText('Once');
+  await expect(less).toBeDisabled();
+  await more.click();
+  await more.click();
+  await more.click();
+  await expect(times).toHaveText('4 Times');
+
+  await sheet.getByRole('button', {name: 'Gift'}).click();
+  await expect(enough).toHaveCount(0);
+  await sheet.getByRole('button', {name: 'Food'}).click();
+  await expect(times).toHaveText('Once');
+  await more.click();
+  await more.click();
+  await less.click();
+  await expect(times).toHaveText('2 Times');
+  await sheet.getByRole('button', {name: 'Leave It in The Flat'}).click();
+  await expect(sheet).toHaveCount(0);
+
+  await page.getByRole('button', {name: 'Soup Not seen yet'}).click();
+  await expect(
+    page.getByRole('dialog', {name: 'Soup'}).locator('.world-fact'),
+  ).toHaveText([
+    'WhereThe Flat',
+    /^Left byYou, \d/u,
+    'Seen by MiraNot yet',
+    'Enough For2 times',
+  ]);
+});
+
+test("page.world-busy: her row says in a badge what she started, its first letter a capital, then that she sleeps, on Now and on her place's page, and the journal has each", async ({
+  page,
+}) => {
+  const model = await startModelServer();
+  const daemon = await startDaemon(portHome(model));
+  const say = await converse(wireOf(daemon), 'mira');
+  const badge = page.locator('.world-living .ui-badge');
+
+  await page.goto(worldOf(daemon, 'mira'));
+  await expect(page.locator('.world-living .world-name')).toHaveText(['Mira']);
+  await expect(badge).toHaveCount(0);
+
+  model.answer(
+    calling(['world_do', {what: 'drawing by the window'}]),
+    reply('Drawing.'),
+  );
+  await say('What are you up to?', 'up');
+  await expect(badge).toHaveText(['Drawing by the window']);
+  await expect(linesUnder(page, 'Lately')).toHaveText([
+    'Mira: Started drawing by the window',
+  ]);
+
+  model.answer(calling(['world_sleep', {}]), reply('Night.'));
+  await say('Tired?', 'tired');
+  await expect(badge).toHaveText(['Asleep']);
+  await expect(linesUnder(page, 'Lately')).toHaveText([
+    'Mira: Went to sleep',
+    'Mira: Started drawing by the window',
+  ]);
+
+  await tab(page, 'Places').click();
+  await page.getByRole('button', {name: /^The Flat/u}).click();
+  await expect(badge).toHaveText(['Asleep']);
+});
+
 test("page.world-thing: a thing's card says what it is, its note, where it is, whom it is from and whether she has seen it, or the world it came with; removing it takes two presses, Cancel keeping it, and it is gone", async ({
   page,
 }) => {
@@ -270,6 +350,7 @@ test("page.world-thing: a thing's card says what it is, its note, where it is, w
     'WhereThe Flat',
     /^Left byYou, \d/u,
     'Seen by MiraNot yet',
+    'Enough For1 time',
   ]);
 
   await remove.click();

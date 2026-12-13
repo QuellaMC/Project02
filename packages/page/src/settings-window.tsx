@@ -24,6 +24,7 @@ import {
 } from './settings-controls.tsx';
 import type {Ctx} from './settings-fields.tsx';
 import {findings, marks, sidebarOf} from './settings-model.ts';
+import {NeedsPage} from './settings-needs.tsx';
 import {
   AccountPage,
   AdvancedPage,
@@ -88,16 +89,6 @@ function PageShown({
   switch (page.kind) {
     case 'you':
       return <YouPage ctx={ctx} />;
-    case 'character':
-      return <CharacterPage ctx={ctx} characterId={page.characterId} />;
-    case 'remove':
-      return (
-        <CharacterPage
-          ctx={ctx}
-          characterId={page.characterId}
-          removing={page}
-        />
-      );
     case 'model':
       return <ModelPage ctx={ctx} />;
     case 'service':
@@ -110,6 +101,38 @@ function PageShown({
       return <AccountPage ctx={ctx} page={page} />;
     case 'advanced':
       return <AdvancedPage ctx={ctx} />;
+    case 'translator':
+      return <TranslatorPage ctx={ctx} />;
+    case 'bot':
+      return <BotPage ctx={ctx} page={page} />;
+    case 'plugin':
+      return <PluginPage ctx={ctx} namespace={page.namespace} id={page.id} />;
+    case 'add':
+      return <AddPage ctx={ctx} page={page} />;
+    default:
+      return <HerPageShown ctx={ctx} page={page} />;
+  }
+}
+
+/** A character's page, or one that opens from it. */
+function HerPageShown({
+  ctx,
+  page,
+}: {
+  readonly ctx: Ctx;
+  readonly page: Extract<SettingsPage, {readonly characterId: string}>;
+}) {
+  switch (page.kind) {
+    case 'character':
+      return <CharacterPage ctx={ctx} characterId={page.characterId} />;
+    case 'remove':
+      return (
+        <CharacterPage
+          ctx={ctx}
+          characterId={page.characterId}
+          removing={page}
+        />
+      );
     case 'feature':
       return (
         <FeaturePage
@@ -122,14 +145,8 @@ function PageShown({
       return <CharacterModelPage ctx={ctx} characterId={page.characterId} />;
     case 'translation-notes':
       return <TranslationNotesPage ctx={ctx} characterId={page.characterId} />;
-    case 'translator':
-      return <TranslatorPage ctx={ctx} />;
-    case 'bot':
-      return <BotPage ctx={ctx} page={page} />;
-    case 'plugin':
-      return <PluginPage ctx={ctx} namespace={page.namespace} id={page.id} />;
-    case 'add':
-      return <AddPage ctx={ctx} page={page} />;
+    case 'needs':
+      return <NeedsPage ctx={ctx} characterId={page.characterId} />;
     case 'app':
       return <AppPage ctx={ctx} page={page} />;
     case 'get-apps':

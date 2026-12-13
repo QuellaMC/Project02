@@ -210,7 +210,7 @@ test("page.apps-page: on her app's page, Can Wake Her Up off is what the daemon 
   await herPage(page);
   await strip(page).filter({hasText: 'Clock'}).click();
   await expect(
-    page.getByText("On Mira's phone. Version 1.0.0, built in."),
+    page.getByText("On Mira's phone. Version 1.1.0, built in."),
   ).toBeVisible();
   await expect(
     page.getByText('Her alarms and timers can start a moment of her own.'),
