@@ -96,11 +96,11 @@ fn her_first_start_writes_only_her_packages_settings_for_the_plugins_this_build_
     );
 }
 
-/// The world's plugin runs for Mira, whose package brings a world, and for
-/// no character whose package brings none, whatever her package or her
+/// The world's plugin runs for Mira, whose world comes with the app, and
+/// for no character whose package names none, whatever her package or her
 /// settings say: she starts without it, warned of it.
 #[test]
-fn the_worlds_plugin_runs_exactly_for_a_character_whose_package_brings_a_world() {
+fn the_worlds_plugin_runs_exactly_for_a_character_whose_world_is_here() {
     let world = World::new();
     let runs = |character: &str| {
         world
@@ -241,6 +241,37 @@ fn a_change_on_her_screen_before_she_starts_is_made_in_her_settings_as_her_start
         overlay_of(&world, "nova"),
         document(json!({"plugins": {"reply-style": {"config": {"signoff": "Yours."}}}}))
     );
+}
+
+/// A package that says she starts off leaves her switched off until the
+/// person switches her on, and no later version of it switches her off
+/// again; a character whose package says nothing starts on.
+#[test]
+fn a_character_whose_package_says_she_starts_off_is_off_until_the_person_switches_her_on() {
+    let world = World::new();
+    let enabled = |character: &str| world.resolve(&of(character)).settings().host().enabled;
+    let package = |version: &str| {
+        world.package(
+            "nova",
+            &json!({"meta": {"version": version, "startsOff": true}}),
+            version,
+        );
+    };
+
+    package("1.0.0");
+
+    assert!(!enabled("nova"));
+    assert!(enabled("mira"));
+
+    world.save(
+        &of("nova"),
+        json!({"kind": "set", "path": "project02.enabled", "value": true}),
+    );
+    start(&world, "nova").unwrap();
+    package("2.0.0");
+    start(&world, "nova").unwrap();
+
+    assert!(enabled("nova"));
 }
 
 #[test]

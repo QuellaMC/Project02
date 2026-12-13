@@ -1,8 +1,8 @@
 import type {CharacterSummary} from '@project02/wire/contract';
 import {hasWindow, herWindows, type HerWindow} from './her-windows.ts';
-import {avatarColor, initialOf, type IconName} from './look.ts';
+import type {IconName} from './look.ts';
 import type {Session} from './session.ts';
-import {Icon} from './settings-controls.tsx';
+import {Face, Icon} from './settings-controls.tsx';
 import {
   characterName,
   composerText,
@@ -61,25 +61,6 @@ function stateWords(state: CharacterSummary['state']): string {
     : state.replace('_', ' ');
 }
 
-/** Her initial on her colour, as the settings window shows her. */
-export function Avatar({
-  id,
-  name,
-}: {
-  readonly id: string;
-  readonly name: string;
-}) {
-  return (
-    <span
-      className="avatar"
-      style={{background: avatarColor(id)}}
-      aria-hidden="true"
-    >
-      {initialOf(name)}
-    </span>
-  );
-}
-
 export function ThreadPane({
   state,
   thread,
@@ -116,7 +97,7 @@ export function ThreadPane({
   return (
     <section className="thread">
       <header className="thread-header">
-        <Avatar id={thread.characterId} name={name} />
+        <Face id={thread.characterId} name={name} size="chat" />
         <h2 className="thread-name">{name}</h2>
         {character === undefined ? null : <StatePill character={character} />}
         <span className="thread-windows">

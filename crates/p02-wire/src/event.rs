@@ -72,8 +72,9 @@ pub enum Event {
     StateChanged {
         character_id: Identifier,
         state: CharacterState,
-        /// Present when a failure caused the change, or when she needs a
-        /// model: what to do about it.
+        /// Present when a failure caused the change, when she needs a
+        /// model, or when she is ready with a warning: what to do about
+        /// it.
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<String>,
     },

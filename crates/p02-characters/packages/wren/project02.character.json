@@ -1,0 +1,55 @@
+{
+  "format": "project02.character.v1",
+  "identity": {
+    "id": "wren",
+    "displayName": "Wren",
+    "about": "Twenty-four, keeps the post room in Sevenlock, a canal town in a world of her own, and has never seen the sea."
+  },
+  "meta": {
+    "version": "1.0.0",
+    "startsOff": true
+  },
+  "plugins": {
+    "required": [
+      "character-state"
+    ],
+    "config": {
+      "phone": {
+        "gift": true
+      }
+    }
+  },
+  "world": "sevenlock",
+  "needs": {
+    "ratios": {
+      "boredom": 1.5
+    },
+    "own": [
+      {
+        "id": "restless-feet",
+        "name": "Restless Feet",
+        "grows": "Gets Restless",
+        "icon": "mappin",
+        "tint": "green",
+        "hours": 30,
+        "feels": [
+          "You could do with a walk.",
+          "Your legs want a walk.",
+          "You need to get out and walk."
+        ],
+        "easedBy": [
+          "walk",
+          "round",
+          "climb",
+          "path",
+          "errand",
+          "stroll"
+        ]
+      }
+    ]
+  },
+  "sleep": {
+    "windDown": "21:30",
+    "wakeUp": "06:00"
+  }
+}

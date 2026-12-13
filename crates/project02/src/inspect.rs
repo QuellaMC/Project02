@@ -8,7 +8,7 @@
 use std::process::ExitCode;
 
 use p02_app::{kept_sign_in, package_report};
-use p02_characters::{CharacterDefinition, Discovery, discover};
+use p02_characters::{CharacterDefinition, Discovery, discover, discover_worlds};
 use p02_config::{ConfigReport, Resolution, Sections};
 use p02_core::{Conversation, SessionId, select_character};
 use p02_shared::{Identifier, error_sentence};
@@ -85,7 +85,11 @@ fn inspected(flags: InspectFlags, console: &mut Console) -> Result<String, Strin
 
     let discovery = discover(home.root());
 
-    for diagnostic in &discovery.diagnostics {
+    for diagnostic in discovery
+        .diagnostics
+        .iter()
+        .chain(&discover_worlds(home.root()).diagnostics)
+    {
         console.warn(&format!(
             "Warning: {}",
             package_problem(&package_report(diagnostic))

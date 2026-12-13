@@ -10,29 +10,29 @@ use p02_contracts::{
     ChatFunctionCall, ChatMessage, ChatToolCall, ConversationToolCall, ConversationTurn,
     ToolCallResult, ToolRound,
 };
-use p02_core::AppNames;
+use p02_core::{AppNames, Calendar, WallClock};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::prompt::{line, past_moment};
+use crate::prompt::{line, outside, past_moment};
 
 /// An earlier turn as the model replays it: the person's line under its
 /// heading, the app it came in by the name `apps` gives it and when it was
 /// sent, or the note of a moment of the character's own, telling when it
-/// was and what rang when her phone's ringing began it, each time in
-/// `zone`; each tool round as the assistant's calls and their results; then
-/// the character's replies as plain assistant text. `send_message` itself
-/// is never replayed.
+/// was and what rang when her phone's ringing began it, each time as
+/// `clock` tells it; each tool round as the assistant's calls and their
+/// results; then the character's replies as plain assistant text.
+/// `send_message` itself is never replayed.
 pub(crate) fn turn_messages(
     turn: &ConversationTurn,
     apps: &AppNames,
-    zone: &TimeZone,
+    clock: &WallClock,
 ) -> Vec<ChatMessage> {
     let opening = match &turn.user_message {
-        Some(message) => line(message, turn.source.as_ref(), apps, zone),
+        Some(message) => line(message, turn.source.as_ref(), apps, clock),
         None => past_moment(
-            &turn.identity.created_at().in_zone(zone.clone()),
-            &turn.rang,
+            &clock.told(turn.identity.created_at()),
+            &outside(&turn.rang, clock),
         ),
     };
 
@@ -127,12 +127,14 @@ fn estimated_tokens(chars: u64) -> u64 {
     chars.div_ceil(4)
 }
 
-/// What `turn` costs replayed, its times told in UTC and its app by no name
-/// but Messages, which its length hardly feels.
+/// What `turn` costs replayed, its times told in UTC in the person's
+/// calendar and its app by no name but Messages, which its length hardly
+/// feels.
 fn turn_tokens(turn: &ConversationTurn) -> u64 {
     static UNNAMED: LazyLock<AppNames> = LazyLock::new(|| AppNames::new([]));
+    let utc = WallClock::new(TimeZone::UTC, Calendar::THEIRS);
 
-    turn_messages(turn, &UNNAMED, &TimeZone::UTC)
+    turn_messages(turn, &UNNAMED, &utc)
         .iter()
         .map(|message| estimated_tokens(wire_chars(message)))
         .sum()
@@ -272,10 +274,10 @@ mod tests {
             }],
         }))
         .unwrap();
-        let zone = TimeZone::fixed(jiff::tz::offset(-5));
+        let clock = WallClock::new(TimeZone::fixed(jiff::tz::offset(-5)), Calendar::THEIRS);
 
         assert_eq!(
-            serde_json::to_value(turn_messages(&moment, &apps(), &zone)).unwrap(),
+            serde_json::to_value(turn_messages(&moment, &apps(), &clock)).unwrap(),
             json!([
                 {
                     "role": "user",
@@ -318,10 +320,10 @@ mod tests {
             }],
         }))
         .unwrap();
-        let zone = TimeZone::fixed(jiff::tz::offset(-5));
+        let clock = WallClock::new(TimeZone::fixed(jiff::tz::offset(-5)), Calendar::THEIRS);
 
         assert_eq!(
-            serde_json::to_value(turn_messages(&moment, &apps(), &zone)).unwrap(),
+            serde_json::to_value(turn_messages(&moment, &apps(), &clock)).unwrap(),
             json!([
                 {
                     "role": "user",
@@ -366,8 +368,10 @@ mod tests {
             .unwrap(),
         ];
 
+        let utc = WallClock::new(TimeZone::UTC, Calendar::THEIRS);
+
         assert_eq!(
-            serde_json::to_value(turn_messages(&replayed, &apps(), &TimeZone::UTC)).unwrap(),
+            serde_json::to_value(turn_messages(&replayed, &apps(), &utc)).unwrap(),
             json!([
                 {
                     "role": "user",
@@ -391,7 +395,7 @@ mod tests {
             ])
         );
         assert!(
-            !serde_json::to_string(&turn_messages(&replayed, &apps(), &TimeZone::UTC))
+            !serde_json::to_string(&turn_messages(&replayed, &apps(), &utc))
                 .unwrap()
                 .contains("send_message")
         );

@@ -472,7 +472,10 @@ it('chatgpt.needs-sign-in: the plan chosen while the home is signed out leaves a
 
   await wire.start('mira');
   expect(await wire.health()).toMatchObject({
-    characters: [{id: 'mira', state: 'needs_model', diagnostic: signInNeeded}],
+    characters: [
+      {id: 'mira', state: 'needs_model', diagnostic: signInNeeded},
+      {id: 'wren'},
+    ],
   });
   expect(await view()).toMatchObject({
     model: {ready: false, message: signInNeeded},

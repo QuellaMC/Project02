@@ -28,6 +28,7 @@ import type {
 } from '@project02/wire/contract';
 import {installAskOf} from './ask-words.ts';
 import type {Frame} from './her-windows.ts';
+import {noPortraits, type Portraits} from './portraits.ts';
 import {
   committed,
   setAside,
@@ -78,7 +79,8 @@ type ShownView = {
   readonly message?: string | undefined;
 };
 
-export type PhoneState = {
+/** The window's value: each character's portrait, whose rules are portraits.ts's, and everything else it shows. */
+export type PhoneState = Portraits & {
   /** Whose phone the window shows: the address names her. */
   readonly characterId: string;
   readonly connection: Connection;
@@ -164,6 +166,7 @@ export function initialPhoneState(characterId: string): PhoneState {
     shows: hers,
     fresh: noRows,
     asks: noAsks,
+    ...noPortraits,
   };
 }
 

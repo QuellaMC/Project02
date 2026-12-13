@@ -33,6 +33,7 @@ import type {
   SubmitOutcome,
   TurnStatus,
   VisibleMessageRole,
+  WorldOutcome,
 } from '@project02/wire/contract';
 import type {HistoryPage} from '@project02/wire/client';
 import {
@@ -46,6 +47,7 @@ import {
   type Asking,
 } from './dock.ts';
 import {noWindows, type HerWindows} from './her-windows.ts';
+import {noPortraits, type Portraits} from './portraits.ts';
 
 export type Connection =
   | {readonly status: 'connecting'}
@@ -176,9 +178,11 @@ export type SettingsPage =
       readonly kind: 'add';
       /** The file's name on the person's computer. */
       readonly fileName: string;
-      /** The file's text as it was read, sent again to add her; none when it holds no character. */
-      readonly text?: string;
+      /** The file's bytes as they were read, sent again to add her; none when it holds no character. */
+      readonly bytes?: Uint8Array<ArrayBuffer>;
       readonly preview: CharacterPreviewOutcome;
+      /** Her picture as the file holds it, made once, as an `<img>` draws it; none when it holds none. */
+      readonly picture?: string;
       /** What the daemon said when adding her did not land. */
       readonly problem?: string;
       /** The page the file was chosen from, which Cancel goes back to. */
@@ -278,15 +282,19 @@ export type Settings = {
   readonly catalogs: ReadonlyMap<string, StoreOutcome>;
   /** Character id → her needs as last read, or as the person's change left them, by her page or her Needs page. */
   readonly needs: ReadonlyMap<string, NeedsOutcome>;
+  /** Character id → her world as last read, by her page. */
+  readonly worlds: ReadonlyMap<string, WorldOutcome>;
 };
 
 /**
  * The tab's value: what waits for the person's answer, whose rules are
  * dock.ts's, the windows of hers beside the chat, whose rules are
- * her-windows.ts's, and everything else it shows.
+ * her-windows.ts's, each character's portrait, whose rules are
+ * portraits.ts's, and everything else it shows.
  */
 export type WebState = Asking &
-  HerWindows & {
+  HerWindows &
+  Portraits & {
     readonly connection: Connection;
     readonly health?: GatewayHealth;
     /** The one open DM. */
@@ -365,6 +373,7 @@ export const initialState: WebState = {
   turns: new Map(),
   phoning: new Set(),
   ...noWindows,
+  ...noPortraits,
   unseen: new Set(),
   notices: [],
 };
@@ -375,6 +384,21 @@ export function characterName(state: WebState, characterId: string): string {
     state.health?.characters.find(character => character.id === characterId)
       ?.displayName ?? characterId
   );
+}
+
+/** The character the page takes when it takes one: the first who is on, else the first. */
+export function firstCharacter(state: WebState): CharacterSummary | undefined {
+  const characters = state.health?.characters ?? [];
+
+  return characters.find(character => character.enabled) ?? characters[0];
+}
+
+/** The character who is on when exactly one is: her chat opens by itself. */
+export function onlyCharacterOn(state: WebState): CharacterSummary | undefined {
+  const on =
+    state.health?.characters.filter(character => character.enabled) ?? [];
+
+  return on.length === 1 ? on[0] : undefined;
 }
 
 /** What the person has typed in the thread on screen. */
@@ -1385,6 +1409,7 @@ function summaryOf(
   return {
     id: character.id,
     displayName: character.displayName,
+    ...(character.portrait === undefined ? {} : {portrait: character.portrait}),
     ...(character.language === undefined ? {} : {language: character.language}),
     enabled: character.enabled,
     builtIn: character.builtIn,

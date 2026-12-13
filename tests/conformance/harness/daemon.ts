@@ -81,7 +81,7 @@ const inherited = Object.fromEntries(
  * time of her day, her sleep times among them, is then hours from any run,
  * and begins no moment of hers that a test did not ask for.
  */
-const afternoon = ((): string => {
+export const afternoon = ((): string => {
   const ahead = ((15 - new Date().getUTCHours() + 36) % 24) - 12;
 
   return ahead === 0

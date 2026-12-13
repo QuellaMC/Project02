@@ -1,8 +1,11 @@
 /**
- * A character file the person chose: who she is and what adding her would
- * do, as the daemon previews it, or why she cannot be added from it. Adding
- * her opens her page; Cancel goes back where the file was chosen from.
+ * A character file the person chose: who she is, with her face as her file
+ * draws it, and what adding her would do, as the daemon previews it, or why
+ * she cannot be added from it. Adding her opens her page; Cancel goes back
+ * where the file was chosen from.
  */
+import type {WorldPreview} from '@project02/wire/contract';
+import {worldOffered} from './her-world.ts';
 import {
   Cell,
   Face,
@@ -10,6 +13,8 @@ import {
   Group,
   Label,
   PageHeader,
+  Pictures,
+  SolidTile,
   Tile,
 } from './settings-controls.tsx';
 import type {Ctx} from './settings-fields.tsx';
@@ -77,10 +82,12 @@ export function AddPage({
 
   return (
     <>
-      <div className="preview-top">
+      <div className="preview-top preview-her">
         <PageHeader
           art={
-            <Face id={preview.id} name={preview.displayName} size="welcome" />
+            <Pictures value={() => page.picture}>
+              <Face id={preview.id} name={preview.displayName} size="preview" />
+            </Pictures>
           }
           title={preview.displayName}
           subtitle={`Version ${preview.version} · ${page.fileName}`}
@@ -90,6 +97,7 @@ export function AddPage({
         )}
       </div>
       <ComesWith ctx={ctx} preview={preview} />
+      {preview.world === undefined ? null : <LivesIn world={preview.world} />}
       <Readiness ctx={ctx} />
       <div className="preview-end">
         {offer.line === undefined ? null : (
@@ -157,10 +165,47 @@ function ComesWith({
         ))}
       </div>
       {lacking === undefined ? null : <p className="group-footer">{lacking}</p>}
-      <p className="group-footer">
-        You can change these on her page after she arrives.
-      </p>
     </section>
+  );
+}
+
+/**
+ * Where she would live: her world, with how it stands, and its places as
+ * tiles with how many there are; for a world that is not here, what her
+ * file names, and why she would live in none under it.
+ */
+function LivesIn({world}: {readonly world: WorldPreview}) {
+  const {name, standing, places, note} = worldOffered(world);
+
+  return (
+    <Group title="She Lives In" footer={note}>
+      <Cell>
+        <SolidTile icon="globe" tint="teal" size={30} />
+        <Label name={name} />
+        {standing === undefined ? null : (
+          <span className="ui-badge ui-badge-good">{standing}</span>
+        )}
+      </Cell>
+      {places === undefined ? null : (
+        <Cell>
+          <span
+            className="label preview-places"
+            role="img"
+            aria-label={places.tiles.map(place => place.name).join(', ')}
+          >
+            {places.tiles.map((place, at) => (
+              <SolidTile
+                key={at}
+                icon={place.icon}
+                tint={place.tint}
+                size={26}
+              />
+            ))}
+          </span>
+          <span className="value">{places.count}</span>
+        </Cell>
+      )}
+    </Group>
   );
 }
 
@@ -169,7 +214,7 @@ function Readiness({ctx}: {readonly ctx: Ctx}) {
   const rows = readinessOf(ctx.settings);
 
   return rows.length === 0 ? null : (
-    <Group footer="She thinks with your AI model. Long-term memory works once it is set up.">
+    <Group footer="She thinks with your AI model. You can change what she comes with on her page.">
       {rows.map(row => (
         <Cell key={row.label}>
           <Label name={row.label} />

@@ -63,6 +63,7 @@ tower-service = "0.3.3"
 ts-rs = { version = "=12.0.1", features = ["no-serde-warnings", "serde-json-impl"] }
 url = "2.5.9"
 uuid = { version = "1.28.0", features = ["v4"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
 missing_debug_implementations = "warn"

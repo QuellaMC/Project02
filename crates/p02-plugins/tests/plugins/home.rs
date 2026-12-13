@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 
-use crate::support::{Quiet, Unconnected, builder, id, nowhere, offline};
+use crate::support::{Alone, Quiet, Unconnected, builder, id, nowhere, offline};
 
 /// How long a test waits for a settings document's lock.
 const SETTINGS_WAIT: Duration = Duration::from_secs(5);
@@ -125,8 +125,8 @@ impl MiraHome {
     /// Mira's host as her daemon builds it once her start merged her
     /// package's settings into hers: every listed plugin her settings run,
     /// with the values they give it, `asking` asking the person, her
-    /// settings handed to the host's own plugin, the world her package
-    /// brings, with what it says of her needs, to the world's, and when it
+    /// settings handed to the host's own plugin, the world she lives in,
+    /// with what her package says of her needs, to the world's, and when it
     /// says she sleeps to her phone.
     pub(crate) fn mira(&self, asking: Arc<dyn Confirmer>) -> PluginHost {
         let discovery = discover(self.home.root());
@@ -135,8 +135,8 @@ impl MiraHome {
         let settings = Resolution::character(&self.home, &self.sections, mira)
             .unwrap()
             .settings();
-        let world = mira.world.clone().unwrap();
-        let files = self.home.world_files(world.id());
+        let world = settings.world().unwrap();
+        let files = self.home.world_files(&world.id);
 
         settings
             .plugins()
@@ -153,7 +153,12 @@ impl MiraHome {
                     Arc::new(Unconnected),
                     Arc::new(Quiet),
                 )
-                .world(world, mira.needs.clone(), files)
+                .world(
+                    world.package.clone(),
+                    mira.needs.clone(),
+                    files,
+                    Arc::new(Alone),
+                )
                 .sleep(mira.sleep),
                 |builder, (plugin, values)| {
                     let (manifest, _, factory) = bundled(plugin.as_str());

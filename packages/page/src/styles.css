@@ -329,7 +329,7 @@ code {
   text-align: left;
 }
 
-.roster-open .avatar {
+.roster-open .face {
   grid-row: 1 / 3;
 }
 
@@ -400,17 +400,6 @@ code {
   background: transparent;
   color: var(--link);
   text-align: left;
-}
-
-.avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  color: #ffffff;
-  font-weight: 600;
-  font-size: 14px;
 }
 
 /* A character's state: a dot in its colour, then its word. */
@@ -1554,6 +1543,19 @@ button.bubble {
   color: var(--link);
 }
 
+/* Who else lives in her world, each face beside her name. */
+.lives-with {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lives-with > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* A value that is no setting but what something is, read as plainly as a row's name. */
 .value-label {
   color: var(--label);
@@ -1681,6 +1683,12 @@ button.bubble {
   color: var(--green-ink);
 }
 
+.tint-red {
+  --tint: #d70015;
+  background: var(--red-tint);
+  color: var(--red-ink);
+}
+
 /* The tints of the apps messages come in, as the approved design draws their tiles. */
 .tint-messages {
   --tint: #248a3d;
@@ -1711,6 +1719,12 @@ button.bubble {
   place-items: center;
   color: #ffffff;
   font-weight: 600;
+}
+
+/* Her picture fills her circle, cropped to it and never stretched, inside a hairline. */
+img.face {
+  object-fit: cover;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
 }
 
 .face-person {
@@ -1752,6 +1766,13 @@ button.bubble {
   font-size: 13px;
 }
 
+/* Among the characters beside the chat, and at the head of hers. */
+.face-chat {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+
 .face-you {
   width: 36px;
   height: 36px;
@@ -1768,6 +1789,13 @@ button.bubble {
   width: 64px;
   height: 64px;
   font-size: 28px;
+}
+
+/* At the head of a character file's preview. */
+.face-preview {
+  width: 84px;
+  height: 84px;
+  font-size: 36px;
 }
 
 /* Controls. */
@@ -2238,6 +2266,13 @@ a.button-pill {
   gap: 14px;
 }
 
+/* Her face above her name. */
+.preview-her .page-header {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
 .preview-top .page-title,
 .preview-top .page-subtitle {
   overflow-wrap: anywhere;
@@ -2280,8 +2315,11 @@ a.button-pill {
   margin-top: 10px;
 }
 
-.chips-group .group-footer + .group-footer {
-  margin-top: 2px;
+/* Her world's places in the preview, their tiles side by side. */
+.preview-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .preview-end {
@@ -2708,7 +2746,9 @@ a.button-pill {
 /* An icon's tile at each size a window draws one, its corner a quarter of its size; one of 22, among words, is round. In dark, a hairline keeps a dark tile's shape. */
 .ui-tile-22,
 .ui-tile-24,
+.ui-tile-26,
 .ui-tile-28,
+.ui-tile-30,
 .ui-tile-40,
 .ui-tile-44,
 .ui-tile-56,
@@ -2728,10 +2768,22 @@ a.button-pill {
   border-radius: 6px;
 }
 
+.ui-tile-26 {
+  width: 26px;
+  height: 26px;
+  border-radius: 6.5px;
+}
+
 .ui-tile-28 {
   width: 28px;
   height: 28px;
   border-radius: 7px;
+}
+
+.ui-tile-30 {
+  width: 30px;
+  height: 30px;
+  border-radius: 7.5px;
 }
 
 .ui-tile-40 {
@@ -2758,7 +2810,7 @@ a.button-pill {
   border-radius: 17px;
 }
 
-/* A state said in a word: in the warning's tint and ink, quiet in the fill, or filled in the page's blue. */
+/* A state said in a word: in the warning's tint and ink, quiet in the fill, good in green, or filled in the page's blue. */
 .ui-badge {
   flex: none;
   display: inline-block;
@@ -2778,6 +2830,11 @@ a.button-pill {
 .ui-badge-quiet {
   background: var(--fill);
   color: var(--secondary);
+}
+
+.ui-badge-good {
+  background: var(--green-tile);
+  color: var(--green-ink);
 }
 
 .ui-badge-filled {
@@ -2983,7 +3040,8 @@ a.button-pill {
   color: #ffffff;
 }
 
-.ui-chip[aria-pressed='true'] > .tile {
+.ui-chip[aria-pressed='true'] > .tile,
+.ui-chip[aria-pressed='true'] > .face {
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
 }
 
@@ -3138,7 +3196,9 @@ a.button-pill {
   }
 
   .ui-tile-24,
+  .ui-tile-26,
   .ui-tile-28,
+  .ui-tile-30,
   .ui-tile-40,
   .ui-tile-44,
   .ui-tile-56,
@@ -3716,6 +3776,70 @@ body:has(> #root > :is(.phone-window, .world-window)) {
   font-size: 15px;
 }
 
+/* A month's year after its name, at the head of its view. */
+.phone-month-year {
+  font-weight: 400;
+  color: var(--secondary);
+}
+
+/*
+ * A month on one card, in seven columns, Monday first: the weekdays'
+ * letters over them, 24 tall, then its days, 42 tall, each its number on a
+ * disc of 32, today's red, and a dot 3 above its foot under a day that
+ * holds something.
+ */
+.phone-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding: 10px 6px 4px;
+}
+
+.phone-month-head {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--secondary);
+}
+
+.phone-month-day {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  height: 42px;
+  font-size: 16px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-month-number {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.phone-month-today > .phone-month-number {
+  background: var(--red);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.phone-month-dot {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--secondary);
+}
+
 /*
  * Ranges: rows on one card, 42 tall, each its label, its low, a bar and its
  * high. The rows share the card's columns, each as wide as its widest
@@ -4073,6 +4197,11 @@ body:has(> #root > :is(.phone-window, .world-window)) {
 
 .world-scroll > .ui-section {
   margin-top: 22px;
+}
+
+/* Whose lines the journal keeps, 16 under the top line. */
+.world-whose {
+  margin-top: 16px;
 }
 
 /* The tabs: a capsule as wide as its tabs, each 84 at least, in the panel's middle. */

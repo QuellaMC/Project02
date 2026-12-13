@@ -78,6 +78,10 @@ pub struct PersonAccount {
 pub struct CharacterSummary {
     pub id: Identifier,
     pub display_name: SpeakerName,
+    /// When she has a portrait, a text that changes when her package's
+    /// version does, which the page keeps her picture by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub portrait: Option<String>,
     /// The language she speaks, when her settings say one: she and the
     /// person read each other through a translator.
     #[serde(skip_serializing_if = "Option::is_none")]

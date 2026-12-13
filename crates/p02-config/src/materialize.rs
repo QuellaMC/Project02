@@ -121,12 +121,12 @@ pub(crate) fn merged_overlay(
 
 /// What her package contributes to her settings, as an overlay holding
 /// only that: each plugin of this build it switches on, the world's among
-/// them when it brings a world, the values it gives, the language she
-/// speaks and her translation notes, each made as a change on her own
-/// screen would make it. A plugin this build lacks configures nothing. A
-/// value her screen could not set is skipped, as is a credential, a server
-/// or a path: a package may come from a stranger, and those are the
-/// person's to choose.
+/// them when it names a world, the values it gives, her switch off when
+/// she starts off, the language she speaks and her translation notes, each
+/// made as a change on her own screen would make it. A plugin this build
+/// lacks configures nothing. A value her screen could not set is skipped,
+/// as is a credential, a server or a path: a package may come from a
+/// stranger, and those are the person's to choose.
 pub(crate) fn package_document(
     sections: &Sections,
     character: &CharacterDefinition,
@@ -190,6 +190,11 @@ pub(crate) fn package_document(
     }
 
     let hers = [
+        (
+            "meta.startsOff",
+            "enabled",
+            character.starts_off.then_some(Value::Bool(false)),
+        ),
         (
             "identity.language",
             "language",

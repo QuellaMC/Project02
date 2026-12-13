@@ -99,9 +99,10 @@ pub(crate) fn home_of(store: Option<PathBuf>) -> Result<Home, ResolvePathError> 
     canonical_path(&path, DanglingLinks::Follow).map(Home::new)
 }
 
-/// A package discovery could not publish, where and why.
+/// A package discovery could not publish, a character's or a world's,
+/// where and why.
 pub(crate) fn package_problem(package: &PackageReport) -> String {
-    format!("Character package {}: {}", package.path, package.message)
+    format!("Package {}: {}", package.path, package.message)
 }
 
 /// Where a command speaks: `out` carries the address and what a person

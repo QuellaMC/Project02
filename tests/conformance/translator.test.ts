@@ -385,6 +385,7 @@ it('translator.her-language: a character whose package names no language answers
   expect(await speaking()).toEqual([
     ['kana', 'ja'],
     ['mira', undefined],
+    ['wren', undefined],
   ]);
   model.answer(reply('Yes, please.'));
   await say(written, 'tea');
@@ -399,6 +400,7 @@ it('translator.her-language: a character whose package names no language answers
   expect(await speaking()).toEqual([
     ['kana', undefined],
     ['mira', 'ja'],
+    ['wren', undefined],
   ]);
 
   model.answer(completion('もう一杯？'), reply('うん。'), completion('Yes.'));

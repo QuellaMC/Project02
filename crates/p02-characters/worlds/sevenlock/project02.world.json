@@ -1,0 +1,42 @@
+{
+  "format": "project02.world.v1",
+  "id": "sevenlock",
+  "name": "Sevenlock",
+  "begins": {"month": 3, "day": 21, "year": 212},
+  "places": [
+    {"id": "loft", "name": "The Loft", "icon": "bed", "tint": "indigo", "things": [
+      {"name": "Bed", "icon": "bed", "tint": "indigo"},
+      {"name": "Stove", "icon": "pot", "tint": "orange"},
+      {"name": "Kettle", "kind": "drink"},
+      {"name": "Yesterday's bread", "icon": "bread", "kind": "food"},
+      {"name": "Old almanacs", "kind": "book"}
+    ]},
+    {"id": "post-room", "name": "The Post Room", "icon": "envelope", "tint": "teal", "things": [
+      {"name": "Sorting table", "icon": "table", "tint": "brown"},
+      {"name": "Pigeonholes", "icon": "grid", "tint": "gray"},
+      {"name": "The dead drawer", "icon": "archive", "tint": "brown"},
+      {"name": "Satchel", "icon": "bag", "tint": "brown"},
+      {"name": "Map of the canal", "icon": "mappin", "tint": "blue"}
+    ]},
+    {"id": "quay", "name": "The Quay", "icon": "waves", "tint": "blue", "things": [
+      {"name": "Mail sacks", "icon": "bag", "tint": "gray"},
+      {"name": "Bench by the lock", "icon": "table", "tint": "brown"}
+    ]},
+    {"id": "market", "name": "The Market", "icon": "bread", "tint": "orange", "things": [
+      {"name": "Maren's stall", "icon": "bag", "tint": "orange"},
+      {"name": "Plum cake", "icon": "bread", "kind": "food"},
+      {"name": "Hot cider", "kind": "drink"}
+    ]},
+    {"id": "capstan", "name": "The Capstan", "icon": "fork", "tint": "brown", "things": [
+      {"name": "Stew", "icon": "pot", "kind": "food"},
+      {"name": "Table by the fire", "icon": "table", "tint": "brown"}
+    ]},
+    {"id": "hill-path", "name": "The Hill Path", "icon": "leaf", "tint": "green", "things": [
+      {"name": "Signal post", "icon": "mappin", "tint": "gray"},
+      {"name": "Spring", "icon": "waves", "kind": "drink"}
+    ]},
+    {"id": "top-lock", "name": "The Top Lock", "icon": "alarm", "tint": "graphite", "things": [
+      {"name": "The hour bell", "icon": "alarm", "tint": "graphite"}
+    ]}
+  ]
+}

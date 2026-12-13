@@ -13,7 +13,7 @@ use p02_gateway::{Claim, ClaimOutcome, Server};
 use p02_role_model::select_adapter;
 use p02_shared::{DaemonToken, error_sentence};
 use p02_store::Home;
-use p02_wire::{Event, Health};
+use p02_wire::{CharacterState, Event, Health};
 use tokio_util::sync::CancellationToken;
 
 use crate::consent::{self, Unconsented};
@@ -199,9 +199,9 @@ async fn serve(
     }
 }
 
-/// What the roster cannot carry: a character package discovery could not
-/// publish, which has no runtime to report itself and would otherwise go
-/// unsaid.
+/// What the roster cannot carry: a package discovery could not publish, a
+/// character's or a world's, which has no runtime to report itself and
+/// would otherwise go unsaid.
 fn report_startup_problems(health: &Health, console: &mut Console) {
     for package in &health.packages.diagnostics {
         console.warn(&package_problem(package));
@@ -209,14 +209,15 @@ fn report_startup_problems(health: &Health, console: &mut Console) {
 }
 
 /// Says what a character's failure, or her work behind the conversation,
-/// came to; true for a failure of hers.
+/// came to; true for a failure of hers. What she warns of as she becomes
+/// ready is no failure, and her page says it.
 fn report(event: &Event, console: &mut Console) -> bool {
     match event {
         Event::StateChanged {
             character_id,
+            state,
             message: Some(message),
-            ..
-        } => {
+        } if !matches!(state, CharacterState::Ready) => {
             console.warn(&format!("{character_id}: {message}"));
             true
         }

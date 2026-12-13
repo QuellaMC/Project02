@@ -50,9 +50,13 @@ type ReadoutItem = Extract<ScreenItem, {kind: 'readout'}>;
 type AppItem = Extract<ScreenItem, {kind: 'app'}>;
 type GlanceItem = Extract<ScreenItem, {kind: 'glance'}>;
 type FieldItem = Extract<ScreenItem, {kind: 'field'}>;
+type MonthItem = Extract<ScreenItem, {kind: 'month'}>;
 
 /** The length of the ring a timer's readout is drawn in, whose radius is 100. */
 const ringLength = 2 * Math.PI * 100;
+
+/** The letters over a month's columns, Monday first. */
+const weekdayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 export function PhoneDevice({
   state,
@@ -166,16 +170,20 @@ function AppView({
 
   // A glance at the head of a screen names what the view shows, as the
   // design heads a place's weather: the view's own title over it would
-  // say it twice.
-  const headed =
-    view.message === undefined && view.screen?.items[0]?.kind === 'glance';
+  // say it twice. A month at its head is the view's title, as the design
+  // heads a calendar: its name, and its year after it, quieter.
+  const head = view.message === undefined ? view.screen?.items[0] : undefined;
 
   useConversationEnd(pieces, view.screen);
 
   return (
     <>
       <div className="phone-view">
-        {headed ? null : <h2 className="ui-large phone-view-title">{title}</h2>}
+        {head?.kind === 'glance' ? null : (
+          <h2 className="ui-large phone-view-title">
+            {head?.kind === 'month' ? <MonthName month={head} /> : title}
+          </h2>
+        )}
         <div
           ref={pieces}
           className={`ui-scroll phone-pieces${tabbed ? ' phone-pieces-tabbed' : ''}`}
@@ -369,6 +377,8 @@ function Piece({
       return (
         <p className={`phone-bubble phone-bubble-${item.from}`}>{item.text}</p>
       );
+    case 'month':
+      return <Month month={item} />;
   }
 }
 
@@ -622,6 +632,50 @@ function Ranges({rows}: {readonly rows: readonly ScreenRange[]}) {
           </span>
           <span className="phone-range-high">{range.high}</span>
         </div>
+      ))}
+    </div>
+  );
+}
+
+/** A month's name, and its year after it, quieter, when it has one. */
+function MonthName({month}: {readonly month: MonthItem}) {
+  return (
+    <>
+      {month.name}
+      {month.year === undefined ? null : (
+        <span className="phone-month-year">{` ${month.year}`}</span>
+      )}
+    </>
+  );
+}
+
+/**
+ * A month on one card, as the design draws a calendar: the weekdays'
+ * letters over seven columns, Monday first, and its days laid into weeks
+ * from the weekday it begins on; today on a red disc, and a dot under each
+ * day that holds something.
+ */
+function Month({month}: {readonly month: MonthItem}) {
+  const marked = new Set(month.marked);
+  const days = Array.from({length: month.days}, (_, at) => at + 1);
+
+  return (
+    <div className="ui-card phone-month">
+      {weekdayLetters.map((letter, at) => (
+        <span key={at} className="phone-month-head" aria-hidden="true">
+          {letter}
+        </span>
+      ))}
+      {days.map(day => (
+        <span
+          key={day}
+          className={`phone-month-day${day === month.today ? ' phone-month-today' : ''}`}
+          style={day === 1 ? {gridColumnStart: month.begins} : undefined}
+          aria-current={day === month.today ? 'date' : undefined}
+        >
+          <span className="phone-month-number">{day}</span>
+          {marked.has(day) ? <span className="phone-month-dot" /> : null}
+        </span>
       ))}
     </div>
   );

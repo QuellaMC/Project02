@@ -21,8 +21,8 @@ use p02_core::{
 use p02_phone::{Account, Chats};
 use p02_plugins::{
     AppCatalog, AppInternet, ConfigControl, ConfirmationDecision, ConfirmationRequest, Confirmer,
-    Connections, FieldChange, FieldChangeOutcome, PluginHost, PluginHostBuilder, PluginSettings,
-    ProposedToolCall, ReadConfigError, ToolCallReport, Turn, Unanswered, list,
+    Connections, FieldChange, FieldChangeOutcome, LivingThere, PluginHost, PluginHostBuilder,
+    PluginSettings, ProposedToolCall, ReadConfigError, ToolCallReport, Turn, Unanswered, list,
 };
 use p02_shared::{BaseUrl, Identifier};
 use p02_wire::{ActivationStatus, AppConnection, HistoryMessage};
@@ -33,6 +33,14 @@ use crate::storage::Storage;
 
 pub(crate) fn id(text: &str) -> Identifier {
     Identifier::new(text).unwrap()
+}
+
+/// Mira, whose turns these are.
+fn mira() -> CharacterProfile {
+    CharacterProfile {
+        id: id("mira"),
+        display_name: SpeakerName::new("Mira").unwrap(),
+    }
 }
 
 /// A turn of Mira's in session `chat.1`.
@@ -49,10 +57,7 @@ pub(crate) fn turn_in(session: &str, event: &str, visible: &[&str]) -> Turn {
             Timestamp::new("2026-10-18T00:00:00.000Z").unwrap(),
         )
         .unwrap(),
-        character: CharacterProfile {
-            id: id("mira"),
-            display_name: SpeakerName::new("Mira").unwrap(),
-        },
+        character: mira(),
         person: None,
     })
     .with_text(TurnText {
@@ -265,6 +270,16 @@ impl Chats for Quiet {
 
     fn newest(&self, _app: &str, _count: usize) -> Result<Vec<HistoryMessage>, String> {
         Ok(Vec::new())
+    }
+}
+
+/// Who lives in her world: Mira alone.
+#[derive(Debug)]
+pub(crate) struct Alone;
+
+impl LivingThere for Alone {
+    fn now(&self) -> Vec<CharacterProfile> {
+        vec![mira()]
     }
 }
 

@@ -1,15 +1,20 @@
 //! The wire's answers and frames as the daemon makes them from what it
 //! holds: a storage error as the failure a person is told, a package
-//! discovery could not publish as health reports it, a turn as the stream
-//! is told it, and whether the person's act changed what it acted on.
+//! discovery could not publish as health reports it, her portrait as a
+//! client draws it, a turn as the stream is told it, and whether the
+//! person's act changed what it acted on.
 
-use p02_characters::{PackageDiagnostic, PackageLocation};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use p02_characters::{PackageDiagnostic, PackageLocation, Picture};
 use p02_core::{ClientStamp, ConversationId, MessageId, app_of};
 use p02_plugins::PHONE_PLUGIN;
 use p02_runtime::Progress;
 use p02_shared::{Identifier, error_sentence};
 use p02_store::{QueuedLine, StorageError};
-use p02_wire::{Event, PackageReport, RunningTurn, StorageFailure, ToolCallStatus, TurnProgress};
+use p02_wire::{
+    Event, PackageReport, Portrait, RunningTurn, StorageFailure, ToolCallStatus, TurnProgress,
+};
 use p02_world::WORLD_PLUGIN;
 
 /// An outcome of the person's act on what is hers, her phone or her world,
@@ -32,6 +37,15 @@ pub(crate) fn storage_failure(error: &StorageError) -> StorageFailure {
     StorageFailure {
         code: error.code().to_owned(),
         message: error_sentence(error),
+    }
+}
+
+/// Her portrait `picture` as a client draws it: its media type, and its
+/// bytes in base64.
+pub(crate) fn wire_portrait(picture: Picture) -> Portrait {
+    Portrait {
+        media_type: picture.media_type.to_owned(),
+        data: STANDARD.encode(picture.bytes),
     }
 }
 

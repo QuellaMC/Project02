@@ -3,6 +3,9 @@
 //! in Los Angeles on a Wednesday morning, each place she looks up answered
 //! as Open-Meteo's pages show its answers.
 
+use jiff::civil::date;
+use jiff::tz::TimeZone;
+use p02_core::{Begins, Calendar, Timestamp, WallClock};
 use p02_phone::{Acting, Ask, Exchange, Fetch, Fetched, Method, Now, Phone, Source};
 use serde_json::{Value, json};
 
@@ -30,6 +33,18 @@ fn installed() -> Files {
 /// `moment` in Los Angeles.
 fn at(moment: &str) -> Now {
     in_zone(moment, "America/Los_Angeles")
+}
+
+/// `moment` in Los Angeles, in the calendar of a world that counts no years,
+/// its dates the person's.
+fn yearless(moment: &str) -> Now {
+    Now::new(
+        Timestamp::new(moment).unwrap(),
+        WallClock::new(
+            TimeZone::get("America/Los_Angeles").unwrap(),
+            Calendar::begun(Begins::new(11, 11, None).unwrap(), date(2026, 11, 11)),
+        ),
+    )
 }
 
 /// Her look-up of `given` in the morning, each request it asks for answered
@@ -74,11 +89,11 @@ fn look_up(
     (asked, came)
 }
 
-/// What Weather shows at `moment`.
-fn look(files: &Files, moment: &str) -> Value {
+/// What Weather shows `now`.
+fn look(files: &Files, now: &Now) -> Value {
     serde_json::to_value(
         phone()
-            .look(files, &quiet(), "weather", "weather", &at(moment))
+            .look(files, &quiet(), "weather", "weather", now)
             .unwrap(),
     )
     .unwrap()
@@ -243,7 +258,7 @@ fn a_look_up_finds_the_place_reads_its_forecast_and_keeps_and_shows_that_reading
     // Each bar between 5°, the lowest low of the six days, and 14°, the
     // highest high.
     assert_eq!(
-        look(&files, MORNING),
+        look(&files, &at(MORNING)),
         json!({"items": [
             {"kind": "glance", "title": "Seattle", "text": "12°", "caption": "Light Rain",
              "detail": "H: 14°  L: 8°"},
@@ -319,7 +334,7 @@ fn a_look_up_in_fahrenheit_says_its_degrees_and_the_next_one_reads_in_them_too()
         json!({"at": "1 PM", "temperature": "46°F"})
     );
     assert_eq!(
-        look(&files, MORNING)["items"][0],
+        look(&files, &at(MORNING))["items"][0],
         json!({"kind": "glance", "title": "Portland", "text": "45°", "detail": "H: 48°  L: 36°"})
     );
 
@@ -404,15 +419,15 @@ fn a_look_up_that_finds_no_place_or_no_forecast_is_refused_and_keeps_nothing() {
     }
 
     assert_eq!(files.writes, written);
-    assert_eq!(look(&files, MORNING), no_place());
+    assert_eq!(look(&files, &at(MORNING)), no_place());
 }
 
 #[test]
 fn before_any_look_up_its_screen_says_so_and_a_reading_of_another_day_says_its_day() {
     let mut files = installed();
-    let note = |files: &Files, moment: &str| look(files, moment)["items"][3]["text"].clone();
+    let note = |files: &Files, now: &Now| look(files, now)["items"][3]["text"].clone();
 
-    assert_eq!(look(&files, MORNING), no_place());
+    assert_eq!(look(&files, &at(MORNING)), no_place());
 
     look_up(
         &mut files,
@@ -420,16 +435,17 @@ fn before_any_look_up_its_screen_says_so_and_a_reading_of_another_day_says_its_d
         &answered(&[seattle(), seattle_forecast()]),
     );
 
-    for (moment, read) in [
+    for (now, read) in [
         // A minute before midnight on her phone's clock, and at midnight.
-        ("2026-11-12T07:59:00.000Z", "9:41 AM"),
-        ("2026-11-12T08:00:00.000Z", "November 11, 9:41 AM"),
-        ("2027-01-04T17:00:00.000Z", "November 11, 2026, 9:41 AM"),
+        (at("2026-11-12T07:59:00.000Z"), "9:41 AM"),
+        (at("2026-11-12T08:00:00.000Z"), "November 11, 9:41 AM"),
+        (at("2027-01-04T17:00:00.000Z"), "November 11, 2026, 9:41 AM"),
+        (yearless("2027-01-04T17:00:00.000Z"), "November 11, 9:41 AM"),
     ] {
         assert_eq!(
-            note(&files, moment),
+            note(&files, &now),
             format!("Updated {read} · Weather data by Open-Meteo.com"),
-            "{moment}"
+            "{now:?}"
         );
     }
 }

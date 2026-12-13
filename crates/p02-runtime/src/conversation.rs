@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use p02_characters::Persona;
 use p02_contracts::{ConversationTurn, Rang, RoleModelAdapter};
 use p02_core::{
-    AppNames, CharacterProfile, ClientStamp, ConversationId, EventId, EventIdentity, MessageId,
-    Participant, SessionId, SpeakerName, Timestamp, VisibleMessageRole, VisibleText,
+    AppNames, Calendar, CharacterProfile, ClientStamp, ConversationId, EventId, EventIdentity,
+    MessageId, Participant, SessionId, SpeakerName, Timestamp, VisibleMessageRole, VisibleText,
 };
 use p02_plugins::PluginHost;
 use p02_shared::{Identifier, error_chain};
@@ -85,9 +85,9 @@ pub enum Delivery {
 /// What a turn is answered with: the name the person goes by, the names of
 /// the apps they write in, the apps her messages go in now, the
 /// character's model, her plugins, the size of her model's window in
-/// tokens, as her settings say, and her translator. Its keeper brings it up
-/// to date before her turn, and the turn before each request to the model
-/// after its first.
+/// tokens, as her settings say, her translator, and the calendar of her
+/// world. Its keeper brings it up to date before her turn, and the turn
+/// before each request to the model after its first.
 #[async_trait]
 pub trait Mind: Send + Sync {
     fn person(&self) -> &SpeakerName;
@@ -106,6 +106,10 @@ pub trait Mind: Send + Sync {
     /// Who reads the person and her to each other, each in their own
     /// language; none when nobody translates for her.
     fn translator(&self) -> Option<&dyn Translator>;
+
+    /// The calendar her dates are told in: her world's, or the person's
+    /// when she lives in none.
+    fn calendar(&self) -> Calendar;
 
     /// Built again from her settings when they changed since it was
     /// built: true when it was.

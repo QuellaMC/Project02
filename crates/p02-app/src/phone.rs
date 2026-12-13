@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use p02_characters::discover;
 use p02_contracts::{CharacterStorage, FileStoreBackend, LeasedFiles, StoreError};
-use p02_core::AppNames;
+use p02_core::{AppNames, Calendar};
 use p02_phone::{
     Account, AccountKind, Chats, Listed, Now, OnPhone, Phone, PhoneError, Read, Source, it_may,
 };
@@ -28,6 +28,7 @@ use crate::connections::Linked;
 use crate::daemon::{Daemon, WeakDaemon, World, blocking};
 use crate::history;
 use crate::reconcile::{runs, settings_now};
+use crate::world::calendar_of;
 
 /// How long a store of hers is waited for, her phone's or her world's
 /// files, which a call of her tools holds a moment at most.
@@ -42,8 +43,9 @@ pub(crate) enum Unread {
 }
 
 /// Her phone as the daemon reaches it, whether she runs or not: whose it
-/// is, the phone every character has, its store in her data, and her
-/// conversation with the person as her phone's own apps show it.
+/// is, the phone every character has, its store in her data, her
+/// conversation with the person as her phone's own apps show it, and the
+/// calendar of her world, which it tells its dates in.
 #[derive(Clone, Debug)]
 pub(crate) struct HerPhone {
     /// Her id, as the daemon knows her.
@@ -51,6 +53,7 @@ pub(crate) struct HerPhone {
     pub(crate) phone: &'static Phone,
     store: Arc<dyn FileStoreBackend>,
     pub(crate) chats: HerChats,
+    calendar: Calendar,
 }
 
 /// Her conversation with the person as her phone's own apps show it: the
@@ -79,7 +82,9 @@ impl Daemon {
                 let linked = Linked::now(&world);
 
                 her.with(|phone, files| {
-                    shown(phone, files, &her.chats, &Now::system(), ringing, &linked)
+                    let now = Now::system(her.calendar);
+
+                    shown(phone, files, &her.chats, &now, ringing, &linked)
                 })
             })
         })
@@ -97,7 +102,9 @@ impl Daemon {
         blocking(move || {
             HerPhone::of(&world, daemon, &character).and_then(|her| {
                 her.with(|phone, files| {
-                    looked(phone.look(files, &her.chats, &app, &view, &Now::system()))
+                    let now = Now::system(her.calendar);
+
+                    looked(phone.look(files, &her.chats, &app, &view, &now))
                 })
             })
         })
@@ -128,21 +135,23 @@ impl Daemon {
 
 impl HerPhone {
     /// The phone of `character` in `world`, her data made if she has none
-    /// yet, whose apps that carry her messages `daemon` says. The daemon
-    /// must know her, and her settings switch her phone on; settings that
-    /// cannot be read do not take it from her, since her start says what is
-    /// wrong with them.
+    /// yet, whose apps that carry her messages `daemon` says, in the
+    /// calendar of the world her settings say she lives in. The daemon must
+    /// know her, and her settings switch her phone on; settings that cannot
+    /// be read do not take it from her, since her start says what is wrong
+    /// with them, and give it the person's calendar.
     pub(crate) fn of(world: &World, daemon: WeakDaemon, character: &str) -> Result<Self, Unread> {
         let discovery = discover(world.home.root());
         let definition = discovery
             .find(character)
             .map_err(|error| Unread::UnknownCharacter(error_sentence(&error)))?;
+        let settings = settings_now(world, definition);
         let plugin = world
             .plugins
             .iter()
             .map(|plugin| plugin.manifest().id())
             .find(|id| id.as_str() == PHONE_PLUGIN)
-            .filter(|_| runs(settings_now(world, definition).as_ref(), PHONE_PLUGIN))
+            .filter(|_| runs(settings.as_ref(), PHONE_PLUGIN))
             .ok_or_else(|| {
                 Unread::NoPhone(format!(
                     "{} has no phone: her settings switch it off.",
@@ -152,12 +161,14 @@ impl HerPhone {
         let phone = Phone::bundled().map_err(|error| Unread::Failed(unread(error)))?;
         let data = CharacterData::ensure(&world.home, &definition.profile.id)
             .map_err(|error| Unread::Failed(unread(&error)))?;
+        let calendar = calendar_of(world, settings.as_ref()).map_err(Unread::Failed)?;
 
         Ok(Self {
             id: definition.profile.id.clone(),
             phone,
             store: data.file_store(plugin),
             chats: HerChats::new(world.home.clone(), daemon, definition.profile.id.clone()),
+            calendar,
         })
     }
 

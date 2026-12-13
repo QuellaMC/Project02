@@ -8,7 +8,10 @@ use crate::phone::Phone;
 
 /// Each app every phone comes with, by its file's name in `apps/`, and the
 /// text of that file.
-const BUNDLED: [(&str, &str); 1] = [("clock.js", include_str!("../apps/clock.js"))];
+const BUNDLED: [(&str, &str); 2] = [
+    ("clock.js", include_str!("../apps/clock.js")),
+    ("calendar.js", include_str!("../apps/calendar.js")),
+];
 
 static BUNDLED_PHONE: LazyLock<Result<Phone, BundledAppError>> = LazyLock::new(|| {
     BUNDLED

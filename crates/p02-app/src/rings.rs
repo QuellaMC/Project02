@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use p02_contracts::{FileStoreBackend, Rang};
-use p02_core::Timestamp;
+use p02_core::{Calendar, Timestamp};
 use p02_phone::{Now, Phone, SetRing};
 use p02_shared::{error_chain, sentence};
 use p02_wire::PhoneRing;
@@ -68,9 +68,13 @@ impl Rings {
         self.held.extend(told);
     }
 
-    /// Reads the rings set on her phone from `phone`, its store, none while
-    /// she runs no phone. What failed, a sentence each.
-    pub(crate) async fn read(&mut self, phone: Option<Arc<dyn FileStoreBackend>>) -> Vec<String> {
+    /// Reads the rings set on her phone from `phone`, its store with the
+    /// calendar it tells its dates in, none while she runs no phone. What
+    /// failed, a sentence each.
+    pub(crate) async fn read(
+        &mut self,
+        phone: Option<(Arc<dyn FileStoreBackend>, Calendar)>,
+    ) -> Vec<String> {
         self.look(phone, Vec::new()).await.1
     }
 
@@ -81,7 +85,7 @@ impl Rings {
     /// read anew. What failed, a sentence each.
     pub(crate) async fn after_turn(
         &mut self,
-        phone: Option<Arc<dyn FileStoreBackend>>,
+        phone: Option<(Arc<dyn FileStoreBackend>, Calendar)>,
         told: Vec<SetRing>,
         completed: bool,
     ) -> Vec<String> {
@@ -103,18 +107,19 @@ impl Rings {
 
     /// Hands `told` to their apps on her phone, when there are any, then
     /// reads the rings set on it, all under one lease of `phone`, its store,
-    /// on the blocking pool: whether the rings told left it, and what
-    /// failed, a sentence each. She who runs no phone has no rings.
+    /// on the blocking pool, in the calendar it comes with: whether the
+    /// rings told left it, and what failed, a sentence each. She who runs no
+    /// phone has no rings.
     async fn look(
         &mut self,
-        phone: Option<Arc<dyn FileStoreBackend>>,
+        phone: Option<(Arc<dyn FileStoreBackend>, Calendar)>,
         told: Vec<SetRing>,
     ) -> (bool, Vec<String>) {
-        let Some(store) = phone else {
+        let Some((store, calendar)) = phone else {
             self.set.clear();
             return (told.is_empty(), Vec::new());
         };
-        let looked = blocking(move || look(store.as_ref(), &told)).await;
+        let looked = blocking(move || look(store.as_ref(), calendar, &told)).await;
 
         self.set = looked.set;
         (looked.let_go, looked.failures)
@@ -153,9 +158,9 @@ pub(crate) fn ringing(rings: &[SetRing]) -> Vec<PhoneRing> {
         .collect()
 }
 
-/// Her phone under one lease of `store`: `told` handed to their apps, when
-/// there are any, then the rings set on it.
-fn look(store: &dyn FileStoreBackend, told: &[SetRing]) -> Looked {
+/// Her phone under one lease of `store`, in her `calendar`: `told` handed
+/// to their apps, when there are any, then the rings set on it.
+fn look(store: &dyn FileStoreBackend, calendar: Calendar, told: &[SetRing]) -> Looked {
     let unread = |why: String| Looked {
         set: Vec::new(),
         let_go: told.is_empty(),
@@ -173,7 +178,7 @@ fn look(store: &dyn FileStoreBackend, told: &[SetRing]) -> Looked {
     };
     let mut failures = Vec::new();
     let let_go = told.is_empty()
-        || match phone.told(files.as_mut(), told, &Now::system()) {
+        || match phone.told(files.as_mut(), told, &Now::system(calendar)) {
             Ok(rang) => {
                 failures.extend(
                     rang.iter()

@@ -1,9 +1,9 @@
 /**
  * A character's pages: hers, with her switch, what makes up her mind and
- * body, her heartbeat, the language she speaks, her apps, her bot, what
- * she may do and what is hers alone; a plugin's own page for her; her own
- * AI model; and her Translation Notes. Each draws her view, and writes
- * only what her view lists.
+ * body, her world, her heartbeat, the language she speaks, her apps, her
+ * bot, what she may do and what is hers alone; a plugin's own page for
+ * her; her own AI model; and her Translation Notes. Each draws her view,
+ * and writes only what her view lists.
  */
 import {useState} from 'react';
 
@@ -55,6 +55,7 @@ import {
   type BotWords,
 } from './settings-model.ts';
 import {HerNeedsRow} from './settings-needs.tsx';
+import {HerWorldGroup} from './settings-world.tsx';
 import {
   characterTarget,
   fieldAt,
@@ -334,6 +335,7 @@ function CharacterCards({
         ))}
         <HerNeedsRow ctx={ctx} characterId={character.id} />
       </Group>
+      <HerWorldGroup ctx={ctx} characterId={character.id} view={view} />
       <HerHeartbeat ctx={ctx} characterId={character.id} view={view} />
       <HerLanguage ctx={ctx} characterId={character.id} />
       <HerApps ctx={ctx} characterId={character.id} view={view} />

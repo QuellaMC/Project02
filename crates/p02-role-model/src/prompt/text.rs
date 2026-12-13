@@ -7,10 +7,8 @@
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
-use jiff::Zoned;
-use jiff::civil::Date;
 use p02_contracts::{PLUGIN_LIST_TOOL, Rang, RuntimeNote};
-use p02_core::{Participant, SpeakerName, ago};
+use p02_core::{Participant, SpeakerName, Told, ago};
 use p02_shared::Identifier;
 
 /// The fence around what the character remembers of its own accord.
@@ -119,9 +117,9 @@ pub(crate) fn system_protocol_tail(person: Person<'_>) -> String {
 }
 
 /// The heading above a line of the person's: `app`, the name of the app it
-/// came in, and when it was sent, `at`, where the person is.
-pub(crate) fn line_heading(app: &str, at: &Zoned) -> String {
-    format!("In {app}, {}:", at.strftime("on %A, %B %-d, %Y, at %H:%M"))
+/// came in, and when it was sent, `at`, as she is told it.
+pub(crate) fn line_heading(app: &str, at: &Told) -> String {
+    format!("In {app}, on {}:", day_and_time(at))
 }
 
 /// How the character writes to the person and does things, in a turn the
@@ -168,13 +166,13 @@ pub(crate) fn tool_protocol(person: Person<'_>, inventory: Inventory) -> String 
 
 /// The runtime's note of a moment of the character's own, which rides
 /// where the person's line would be: that nobody wrote, the time it is
-/// `at`, where the person is, how long since they last wrote and, unless
+/// `at`, as she is told it, how long since they last wrote and, unless
 /// she `answered`, that she has not, when her history can say, and what the
 /// moment is hers for. It says where her words go again, at the point she
 /// writes them: the protocol's sentence on it is a long way up.
 pub(crate) fn moment_note(
     person: Person<'_>,
-    at: &Zoned,
+    at: &Told,
     since_last_line: Option<Duration>,
     answered: bool,
 ) -> String {
@@ -189,19 +187,19 @@ pub(crate) fn moment_note(
 
 /// The runtime's note of a moment of the character's own that her phone's
 /// ringing began, in place of the heartbeat's: that it rings and nobody
-/// wrote, the time it is `at` where the person is, how long since they
-/// last wrote and, unless she `answered`, that she has not, what rang, a
-/// line each, and that what she does about it is hers, with where her
-/// words go, as the heartbeat's note says it. It does not say that nobody waits, as the
-/// heartbeat's does: she set the ring, and whether somebody waits on it is
-/// hers to know. `rang` is what the apps wrote, set apart already as text
-/// inside a fence.
+/// wrote, the time it is `at` as she is told it, how long since they last
+/// wrote and, unless she `answered`, that she has not, what rang, a line
+/// each, and that what she does about it is hers, with where her words go,
+/// as the heartbeat's note says it. It does not say that nobody waits, as
+/// the heartbeat's does: she set the ring, and whether somebody waits on it
+/// is hers to know. `rang` is what the apps wrote, set apart already as
+/// text inside a fence, each with when it was set for as she is told it.
 pub(crate) fn ringing_note(
     person: Person<'_>,
-    at: &Zoned,
+    at: &Told,
     since_last_line: Option<Duration>,
     answered: bool,
-    rang: &[Rang],
+    rang: &[(Rang, Told)],
 ) -> String {
     format!(
         "Your phone is ringing. Nobody has written to you.\n\
@@ -215,16 +213,16 @@ pub(crate) fn ringing_note(
     )
 }
 
-/// The time it is `at`, where the person is, and, when her history can say,
+/// The time it is `at`, as she is told it, and, when her history can say,
 /// how long since they last wrote and, unless she `answered`, that she has
 /// not.
 fn it_is(
     person: Person<'_>,
-    at: &Zoned,
+    at: &Told,
     since_last_line: Option<Duration>,
     answered: bool,
 ) -> String {
-    let now = format!("It is {}", at.strftime("%A, %B %-d, %Y, %H:%M"));
+    let now = format!("It is {}, {}", date(at), at.wall.strftime("%H:%M"));
     let unanswered = if answered {
         ""
     } else {
@@ -242,16 +240,15 @@ fn it_is(
 }
 
 /// What rang, a line each, in its order, soonest first: the app, the ring's
-/// title, its body when it has one, and when it was set for, the time alone
-/// on the day of `at` where the person is, and the day with it on any other.
-fn rang_lines(rang: &[Rang], at: &Zoned) -> String {
+/// title, its body when it has one, and when it was set for, as she is told
+/// it, the time alone on the day of `at` and the day with it on any other.
+fn rang_lines(rang: &[(Rang, Told)], at: &Told) -> String {
     rang.iter()
-        .map(|ring| {
-            let set_for = ring.at.in_zone(at.time_zone().clone());
-            let when = if set_for.date() == at.date() {
-                set_for.strftime("%H:%M").to_string()
+        .map(|(ring, set_for)| {
+            let when = if set_for.wall.date() == at.wall.date() {
+                set_for.wall.strftime("%H:%M").to_string()
             } else {
-                set_for.strftime("%A, %B %-d, at %H:%M").to_string()
+                set_for.wall.strftime("%A, %B %-d, at %H:%M").to_string()
             };
 
             match &ring.body {
@@ -264,23 +261,40 @@ fn rang_lines(rang: &[Rang], at: &Zoned) -> String {
 }
 
 /// The note of an earlier moment of hers, as her history replays it where
-/// a line would be: that it was one, and when, where the person is.
-pub(crate) fn past_moment_note(at: &Zoned) -> String {
+/// a line would be: that it was one, and when, as she is told it.
+pub(crate) fn past_moment_note(at: &Told) -> String {
     format!(
         "On {}, nobody had written to you, and the time was yours.",
-        at.strftime("%A, %B %-d, %Y, at %H:%M")
+        day_and_time(at)
     )
 }
 
 /// The note of an earlier moment of hers that her phone's ringing began,
 /// as her history replays it where a line would be: that it rang, and when,
-/// where the person is, then what rang, a line each.
-pub(crate) fn past_ringing_note(at: &Zoned, rang: &[Rang]) -> String {
+/// as she is told it, then what rang, a line each.
+pub(crate) fn past_ringing_note(at: &Told, rang: &[(Rang, Told)]) -> String {
     format!(
         "Your phone rang on {}. Nobody had written to you.\n{}",
-        at.strftime("%A, %B %-d, %Y, at %H:%M"),
+        day_and_time(at),
         rang_lines(rang, at)
     )
+}
+
+/// The day of `at` in words, as she is told it: Friday, November 6, 2026,
+/// its year the plain number, and no year where her world counts none.
+fn date(at: &Told) -> String {
+    let day = at.wall.strftime("%A, %B %-d");
+
+    match at.year {
+        Some(year) => format!("{day}, {year}"),
+        None => day.to_string(),
+    }
+}
+
+/// The day and the time of `at` in words, as she is told them: Friday,
+/// November 6, 2026, at 23:40.
+fn day_and_time(at: &Told) -> String {
+    format!("{}, at {}", date(at), at.wall.strftime("%H:%M"))
 }
 
 pub(crate) fn untrusted_plugin_context_preamble(person: Person<'_>) -> String {
@@ -365,17 +379,16 @@ pub fn summarizer_instructions(
     sentences.join(" ")
 }
 
-/// The runtime's note of the day it is where the person is. Day-granular
-/// on purpose: the note stays byte-stable for a whole day, so the prompt
-/// before it can be cached.
+/// The runtime's note of the day it is `today`, as she is told it.
+/// Day-granular on purpose: the note stays byte-stable for a whole day, so
+/// the prompt before it can be cached.
 #[must_use]
 #[expect(
     clippy::missing_panics_doc,
     reason = "the note's id is a constant identifier and its text is never blank"
 )]
-pub fn today_note(day: Date) -> RuntimeNote {
+pub fn today_note(today: &Told) -> RuntimeNote {
     let id = Identifier::new("today").expect("today is an identifier");
 
-    RuntimeNote::new(id, format!("Today is {}.", day.strftime("%A, %B %-d, %Y")))
-        .expect("the day note is never blank")
+    RuntimeNote::new(id, format!("Today is {}.", date(today))).expect("the day note is never blank")
 }

@@ -17,7 +17,8 @@ use p02_contracts::{
     TextCompletionRequest, ToolCall, ToolCallOutcome, ToolInputContract, WrittenCall,
 };
 use p02_core::{
-    AppNames, ClientStamp, ConversationId, SpeakerName, Timestamp, VisibleMessageRole, VisibleText,
+    AppNames, Calendar, ClientStamp, ConversationId, SpeakerName, Timestamp, VisibleMessageRole,
+    VisibleText,
 };
 use p02_phone::{Account, Chats};
 use p02_plugins::{
@@ -186,8 +187,8 @@ static APPS: LazyLock<AppNames> = LazyLock::new(|| AppNames::new([("telegram", "
 
 /// What the thread's tests answer a line with: settings never change it,
 /// her messages go in Messages alone, its turns never outgrow its window,
-/// and a translator reads the person and her to each other when there is
-/// one.
+/// she lives in no world of her own, and a translator reads the person and
+/// her to each other when there is one.
 pub(crate) struct Fixed<'c> {
     pub(crate) model: &'c Model,
     pub(crate) host: &'c PluginHost,
@@ -223,6 +224,10 @@ impl Mind for Fixed<'_> {
     fn translator(&self) -> Option<&dyn Translator> {
         self.translator
             .map(|translator| translator as &dyn Translator)
+    }
+
+    fn calendar(&self) -> Calendar {
+        Calendar::THEIRS
     }
 
     async fn refresh(&mut self) -> Result<bool, String> {

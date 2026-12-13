@@ -61,6 +61,9 @@ fn a_screen_reads_into_the_pieces_the_phone_knows_and_back() {
         {"kind": "note", "text": "Weather data by Open-Meteo.com"},
         {"kind": "bubble", "from": "her", "text": "How long do I steep green tea?"},
         {"kind": "bubble", "from": "them", "text": "Two to three minutes."},
+        {"kind": "month", "name": "April", "year": "212", "begins": 3, "days": 30, "today": 7,
+         "marked": [7, 9, 11, 15]},
+        {"kind": "month", "name": "May", "begins": 5, "days": 31, "marked": []},
     ]});
     let phone = showing(&json!({"everything": everything}));
     let screen = phone
@@ -89,7 +92,7 @@ fn a_screen_with_what_the_phone_does_not_know_is_refused_by_name() {
             "chart",
             "Notes showed a screen the phone does not take: unknown variant `chart`, expected \
              one of `list`, `readout`, `text`, `app`, `glance`, `strip`, `ranges`, `times`, \
-             `field`, `note`, `bubble`",
+             `field`, `note`, `bubble`, `month`",
         ),
         (
             "colour",
@@ -153,6 +156,10 @@ fn a_screen_whose_piece_breaks_its_rule_is_refused_by_the_rule() {
 
         json!({"items": [{"kind": "times", "times": vec![time; count]}]})
     };
+    let month = |begins: u32, days: u32, today: u32, marked: &[u32]| {
+        json!({"items": [{"kind": "month", "name": "April", "begins": begins, "days": days,
+            "today": today, "marked": marked}]})
+    };
     let phone = showing(&json!({
         "untitled": {"items": [{"kind": "list", "rows": [{"subtitle": "Weekdays"}]}]},
         "one": strip(1),
@@ -171,12 +178,21 @@ fn a_screen_whose_piece_breaks_its_rule_is_refused_by_the_rule() {
         "lone": times(1),
         "pair": times(2),
         "three": times(3),
+        "april": month(3, 30, 30, &[1, 30]),
+        "sunday": month(0, 30, 7, &[]),
+        "long": month(3, 32, 7, &[]),
+        "tomorrow": month(3, 30, 31, &[]),
+        "overrun": month(3, 30, 7, &[31]),
+        "twice": month(3, 30, 7, &[9, 9]),
     }));
     let strips = "a strip has fewer than 2 cells or more than 8";
     let counted = "ranges have no row or more than 10";
     let addressed =
         "a row's `url` is not an https:// or http:// address of 2,048 characters at most";
     let paired = "times hold other than 2 times of day";
+    let weekday = "a month's `begins` is not a weekday from 1 to 7";
+    let length = "a month has fewer than 28 days or more than 31";
+    let marked = "a month's `marked` days are not its own, each once and in order";
 
     for (view, rule) in [
         (
@@ -199,6 +215,12 @@ fn a_screen_whose_piece_breaks_its_rule_is_refused_by_the_rule() {
         ("lone", Some(paired)),
         ("pair", None),
         ("three", Some(paired)),
+        ("april", None),
+        ("sunday", Some(weekday)),
+        ("long", Some(length)),
+        ("tomorrow", Some("a month's `today` is not one of its days")),
+        ("overrun", Some(marked)),
+        ("twice", Some(marked)),
     ] {
         assert_eq!(
             phone

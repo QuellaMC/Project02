@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use p02_contracts::{ConfigField, ConfigScope, ConfigSection};
 use p02_core::{LanguageTag, Participant, SpeakerName};
-use p02_shared::{BASE_URL_RULE, BaseUrl};
+use p02_shared::{BASE_URL_RULE, BaseUrl, Identifier};
 use p02_wire::{
     AppConnection, AppModel, FieldView, ModelService, PlanAccount, RoleModelProvider, ValueSource,
 };
@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::declaration::{Layer, expectation, outside_scope};
 use crate::resolve::Field;
+use crate::world::LivesIn;
 
 /// One of the host's own settings. A value it cannot read is one its
 /// field refuses; a blank text is never one, since unsetting is its own
@@ -458,6 +459,22 @@ const HEARTBEAT: HostSetting<Option<NonZeroU32>> = HostSetting {
     must_be: None,
 };
 
+const LIVES_IN: HostSetting<Identifier> = HostSetting {
+    name: "livesIn",
+    field: || {
+        json!({
+            "label": "Lives In",
+            "description": "The world she lives in. Left unset, the one her package names.",
+            "scope": "character_only",
+            "secret": false,
+            "valueType": "string",
+            "redactionLabels": [],
+        })
+    },
+    read: |value| value.as_str().and_then(|id| Identifier::new(id).ok()),
+    must_be: Some("the id of a world, such as \"the-port\""),
+};
+
 const LANGUAGE: HostSetting<LanguageTag> = HostSetting {
     name: "language",
     field: || {
@@ -577,9 +594,9 @@ fn text(value: &Value) -> Option<String> {
 /// person decides first, their name and the language they read, the service
 /// and each service's own fields in the order the services are listed, the
 /// translator's service and model, then the knobs, then what is each
-/// character's own: her switch, her heartbeat, the language she speaks and
-/// her translation notes.
-static SETTINGS: [&dyn Setting; 19] = [
+/// character's own: her switch, her heartbeat, the world she lives in, the
+/// language she speaks and her translation notes.
+static SETTINGS: [&dyn Setting; 20] = [
     &USER_DISPLAY_NAME,
     &USER_LANGUAGE,
     &ROLE_MODEL_PROVIDER,
@@ -596,6 +613,7 @@ static SETTINGS: [&dyn Setting; 19] = [
     &CONTEXT_WINDOW_TOKENS,
     &ENABLED,
     &HEARTBEAT,
+    &LIVES_IN,
     &LANGUAGE,
     &TRANSLATION_WORDS,
     &TRANSLATION_TONE,
@@ -777,6 +795,47 @@ pub(crate) fn plan_shaped(mut view: FieldView, account: Option<&PlanAccount>) ->
     }
 
     view
+}
+
+/// The world her Lives In names among the host's resolved `fields`, when
+/// it names one.
+pub(crate) fn chosen_world(fields: &[Field<'_>]) -> Option<Identifier> {
+    LIVES_IN.value(fields)
+}
+
+/// A host field's view as where she lives, `lives_in`, shapes it: Lives In
+/// is hers only when her package names a world, and then offers the worlds
+/// she can be given, with their names, the world her package names in
+/// effect while none is chosen; any other field's view is its
+/// declaration's.
+pub(crate) fn world_shaped(mut view: FieldView, lives_in: Option<&LivesIn>) -> Option<FieldView> {
+    if view.name.as_str() != LIVES_IN.name {
+        return Some(view);
+    }
+
+    let lives_in = lives_in?;
+
+    view.suggested_values = Some(
+        lives_in
+            .choices
+            .iter()
+            .map(|(id, _)| id.to_string())
+            .collect(),
+    );
+    view.choices = Some(
+        lives_in
+            .choices
+            .iter()
+            .map(|(id, name)| (id.to_string(), name.clone()))
+            .collect(),
+    );
+
+    if view.effective.source == ValueSource::Missing {
+        view.effective.source = ValueSource::Default;
+        view.effective.value = Some(Value::from(lives_in.named.as_str()));
+    }
+
+    Some(view)
 }
 
 /// A host setting, whatever the type of its value.

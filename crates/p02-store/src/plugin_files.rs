@@ -137,6 +137,14 @@ impl Home {
     pub fn world_files(&self, world: &Identifier) -> Arc<dyn FileStoreBackend> {
         Arc::new(PluginFiles::of_world(self, world))
     }
+
+    /// Whether world `world` lives in the home already: its files are
+    /// there, made the first time it was read, and it stands by itself
+    /// with no package at hand. Nothing is judged or written.
+    #[must_use]
+    pub fn keeps_world(&self, world: &Identifier) -> bool {
+        !matches!(describe_entry(&self.world_root(world)), PathEntry::Absent)
+    }
 }
 
 impl FileStoreBackend for PluginFiles {

@@ -2,15 +2,15 @@
  * Everything her world's window shows, as one value, and every change to
  * it as a pure function of the previous value and one input: a read of her
  * world, the stream's coming and going, what health says of the language
- * she speaks, the person going from view to view, opening a thing's card
- * or the sheet for leaving something and typing there, what the daemon
- * answered when they left or removed a thing, and what the window it is
- * drawn in says of itself. And what each view holds, worked out from her
- * world as read, the language she speaks and the viewer's clock. Her
- * world's session applies the changes and React reads the value; a reducer
- * that changes nothing returns the value it was given. Nothing here
- * touches the DOM or reads a clock, so the window's rules are tested in
- * Node.
+ * she speaks, the person going from view to view, narrowing the journal,
+ * opening a thing's card or the sheet for leaving something and typing
+ * there, what the daemon answered when they left or removed a thing, and
+ * what the window it is drawn in says of itself. And what each view
+ * holds, worked out from her world as read, the language she speaks and
+ * the viewer's clock. Her world's session applies the changes and React
+ * reads the value; a reducer that changes nothing returns the value it
+ * was given. Nothing here touches the DOM or reads a clock, so the
+ * window's rules are tested in Node.
  */
 import type {
   GatewayEvent,
@@ -30,6 +30,7 @@ import type {
   WorldWords,
 } from '@project02/wire/contract';
 import type {Frame} from './her-windows.ts';
+import {noPortraits, type Portraits} from './portraits.ts';
 import type {Connection} from './store.ts';
 import {
   formIn,
@@ -58,6 +59,19 @@ export type Draft = {
   readonly note: string;
   /** How many times it is enough for, while the kind chosen runs out. */
   readonly enough?: number;
+  /** The one who lives there it is for, by her id; none, it is for anyone. */
+  readonly for?: string | undefined;
+};
+
+/** Whose lines the journal keeps, narrowed to one of them: the person's, or a character's by her id. */
+export type Whose =
+  {readonly kind: 'person'} | {readonly kind: 'character'; readonly id: string};
+
+/** A choice in the window, a capsule: its name, what choosing it chooses, and whether it is the one chosen. */
+export type Choice<T> = {
+  readonly name: string;
+  readonly value: T;
+  readonly on: boolean;
 };
 
 /**
@@ -76,7 +90,8 @@ export type Sheet = (
   | {readonly kind: 'leave'; readonly draft: Draft}
 ) & {readonly sending: boolean; readonly problem?: string | undefined};
 
-export type WorldState = {
+/** The window's value: each character's portrait, whose rules are portraits.ts's, and everything else it shows. */
+export type WorldState = Portraits & {
   /** Whose world the window shows: the address names her. */
   readonly characterId: string;
   readonly connection: Connection;
@@ -90,6 +105,8 @@ export type WorldState = {
   readonly frame?: Frame;
   readonly shows: Shows;
   readonly sheet?: Sheet | undefined;
+  /** Whose lines the journal keeps, while the person narrowed it to one of them. */
+  readonly whose?: Whose | undefined;
 };
 
 /** Whose deed a line is, or whom a thing is from, and the name the window gives them: the person, You; the world itself, by its name; or a character, by hers. */
@@ -180,6 +197,7 @@ export function initialWorldState(characterId: string): WorldState {
     characterId,
     connection: {status: 'connecting'},
     shows: {kind: 'now'},
+    ...noPortraits,
   };
 }
 
@@ -347,7 +365,7 @@ export function toLeave(sheet: Sheet | undefined): LeaveThingBody | undefined {
     return undefined;
   }
 
-  const {name, kind, place, note, enough} = sheet.draft;
+  const {name, kind, place, note, enough, for: whom} = sheet.draft;
 
   return {
     name,
@@ -355,7 +373,68 @@ export function toLeave(sheet: Sheet | undefined): LeaveThingBody | undefined {
     place,
     ...(note.trim() === '' ? {} : {note}),
     ...(enough === undefined ? {} : {enough}),
+    ...(whom === undefined ? {} : {for: whom}),
   };
+}
+
+/** Whom the sheet for leaving something offers it for, while more than one lives there: Anyone, then each of them, by her id; none while one does. */
+export function forChoices(
+  world: HerWorld,
+  draft: Draft,
+): readonly Choice<string | undefined>[] {
+  return shared(world)
+    ? [
+        {name: 'Anyone', value: undefined, on: draft.for === undefined},
+        ...world.characters.map(her => ({
+          name: her.displayName,
+          value: her.id,
+          on: draft.for === her.id,
+        })),
+      ]
+    : [];
+}
+
+/** Whom a thing was left for, as its row says it: `For Juno`; none for a thing left for anyone. */
+export function forWords(
+  world: HerWorld,
+  thing: WorldThing,
+): string | undefined {
+  return thing.for === undefined
+    ? undefined
+    : `For ${nameOf(world, thing.for)}`;
+}
+
+/** The person narrows the journal to one hand's lines, or, with none, widens it to everyone's. */
+export function narrowed(
+  state: WorldState,
+  whose: Whose | undefined,
+): WorldState {
+  return handKey(state.whose) === handKey(whose) ? state : {...state, whose};
+}
+
+/** Whose lines the journal can keep, while more than one lives there: All, each of them, and You; none while one does. */
+export function journalChoices(
+  world: HerWorld,
+  whose: Whose | undefined,
+): readonly Choice<Whose | undefined>[] {
+  if (!shared(world)) {
+    return [];
+  }
+
+  const kept = handKey(keptBy(world, whose));
+  const choices: readonly {name: string; value: Whose | undefined}[] = [
+    {name: 'All', value: undefined},
+    ...world.characters.map(her => ({
+      name: her.displayName,
+      value: {kind: 'character', id: her.id} as const,
+    })),
+    {name: 'You', value: {kind: 'person'}},
+  ];
+
+  return choices.map(choice => ({
+    ...choice,
+    on: handKey(choice.value) === kept,
+  }));
 }
 
 /** How many times something is enough for, as the sheet for leaving it says it: `Once`, `2 Times` … */
@@ -512,16 +591,22 @@ export function livingOf(
   };
 }
 
-/** The journal by day, newest first, each line with its time, her words marked with `language`. */
+/** The journal by day, newest first, each line with its time, her words marked with `language`: only the lines of `whose` while the window offers it. */
 export function journalOf(
   world: HerWorld,
   clock: Clock,
   language?: string,
+  whose?: Whose,
 ): readonly Day[] {
   const write = writer(clock);
   const days: {day: number; words: string; lines: Line[]}[] = [];
+  const kept = keptBy(world, whose);
+  const entries =
+    kept === undefined
+      ? world.journal
+      : world.journal.filter(entry => handKey(entry.who) === handKey(kept));
 
-  for (const entry of world.journal) {
+  for (const entry of entries) {
     const written = write(Date.parse(entry.when));
     const line = lineOf(world, entry, written.time, language);
     const last = days.at(-1);
@@ -540,7 +625,8 @@ export function journalOf(
  * The card of the thing of id `thingId`, as `characterId`'s window shows
  * it, her words marked with `language`: its name and its note; where it
  * is; whom it is from, and when, or the world it came with; and, for a
- * thing the person left, whether she has seen it. None once it is gone.
+ * thing the person left, whom it is for when it is for one of them, and
+ * whether she has seen it. None once it is gone.
  */
 export function thingCard(
   world: HerWorld,
@@ -565,6 +651,9 @@ export function thingCard(
   if (from.kind === 'person') {
     facts.push(
       {label: 'Left by', value: {text: `${from.name}, ${came}`}},
+      ...(thing.for === undefined
+        ? []
+        : [{label: 'For', value: {text: nameOf(world, thing.for)}}]),
       {
         label: `Seen by ${nameOf(world, characterId)}`,
         value: {text: thing.seen.includes(characterId) ? 'Yes' : 'Not yet'},
@@ -710,8 +799,31 @@ function nameOf(world: HerWorld, characterId: string): string {
   );
 }
 
-/** How the window says a moment where no day stands above it, at the viewer's `clock`: as the chat says when a message was read. */
-function momentsOf(clock: Clock): (at: string) => string {
+/** Whether more than one lives there: the window then offers to choose among them. */
+function shared(world: HerWorld): boolean {
+  return world.characters.length > 1;
+}
+
+/** The narrowing the journal keeps: `whose` while the window offers it, else none, everyone's. */
+function keptBy(world: HerWorld, whose: Whose | undefined): Whose | undefined {
+  return shared(world) &&
+    (whose?.kind !== 'character' ||
+      world.characters.some(her => her.id === whose.id))
+    ? whose
+    : undefined;
+}
+
+/** A hand as one word, to tell two apart; none is everyone's. */
+function handKey(hand: WorldHand | undefined): string {
+  return hand === undefined
+    ? 'all'
+    : hand.kind === 'character'
+      ? `character ${hand.id}`
+      : hand.kind;
+}
+
+/** How a moment of her world is said where no day stands above it, at the viewer's `clock`: as the chat says when a message was read. */
+export function momentsOf(clock: Clock): (at: string) => string {
   const write = writer(clock);
 
   return at => whenOf(write, clock.now, Date.parse(at));

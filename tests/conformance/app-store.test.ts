@@ -162,7 +162,7 @@ it('store.look-through: before she opens the App Store a look at it says so; her
   await say('Anything good in the App Store?', 'look');
 
   expect(systemLines(model.requests[0])).toContain(
-    '- Your phone. You and Sam write to each other on it. On it: Messages ("messages") — Your messages; Clock ("clock") — Alarms, timers, and the time anywhere; Notes ("notes") — Notes, quietly; App Store ("store") — More apps, each reviewed by Project02. To use an app, open it first with phone.open and look at its screen; then do what you want in it with phone.use.',
+    '- Your phone. You and Sam write to each other on it. On it: Messages ("messages") — Your messages; Clock ("clock") — Alarms, timers, and the time anywhere; Calendar ("calendar") — The month, and what is on each day; Notes ("notes") — Notes, quietly; App Store ("store") — More apps, each reviewed by Project02. To use an app, open it first with phone.open and look at its screen; then do what you want in it with phone.use.',
   );
   expect(toolResults(model.requests[2])).toMatchObject([
     {
@@ -296,6 +296,7 @@ it('store.install-approved: phone_install asks the person first, its preview say
   expect(appsOf(await wire.phone('mira'))).toEqual([
     'messages',
     'clock',
+    'calendar',
     'store',
   ]);
   expect(await wire.answer(confirmationId(asked), 'approved')).toEqual({
@@ -308,6 +309,7 @@ it('store.install-approved: phone_install asks the person first, its preview say
   expect(appsOf(await wire.phone('mira'))).toEqual([
     'messages',
     'clock',
+    'calendar',
     'reminders',
     'store',
   ]);
@@ -422,6 +424,7 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   expect(appsOf(await wire.phone('mira'))).toEqual([
     'messages',
     'clock',
+    'calendar',
     'notes',
     'store',
   ]);
@@ -521,6 +524,13 @@ it("store.her-apps: a client reads each of her apps with the line she knows it b
         true,
         false,
       ),
+      listed(
+        'calendar',
+        'The month, and what is on each day',
+        '1.0.0',
+        'built_in',
+        true,
+      ),
       listed('notes', 'Notes, quietly', '1.0.0', 'catalog', false),
       listed(
         'store',
@@ -563,7 +573,7 @@ it("store.her-apps: a client reads each of her apps with the line she knows it b
   expect(await wire.phoneStore('nova')).toEqual({
     status: 'refused',
     reason: 'unknown_character',
-    message: 'Character "nova" was not found; the characters are mira.',
+    message: 'Character "nova" was not found; the characters are mira, wren.',
   });
 
   catalog.away();
@@ -615,7 +625,7 @@ it('store.person-gives: the person gives her an app of the App Store and nobody 
   );
   await say('Remind me to call the dentist.', 'dentist');
   expect(systemLines(model.requests[0])).toContain(
-    '- Your phone. You and Sam write to each other on it. On it: Messages ("messages") — Your messages; Clock ("clock") — Alarms, timers, and the time anywhere; Reminders ("reminders") — Things to do, on a day and time; App Store ("store") — More apps, each reviewed by Project02. To use an app, open it first with phone.open and look at its screen; then do what you want in it with phone.use.',
+    '- Your phone. You and Sam write to each other on it. On it: Messages ("messages") — Your messages; Clock ("clock") — Alarms, timers, and the time anywhere; Calendar ("calendar") — The month, and what is on each day; Reminders ("reminders") — Things to do, on a day and time; App Store ("store") — More apps, each reviewed by Project02. To use an app, open it first with phone.open and look at its screen; then do what you want in it with phone.use.',
   );
   expect(toolResults(model.requests[1])).toMatchObject([
     {
@@ -661,6 +671,7 @@ it("store.from-a-file: the person adds an app from a file nobody read: its previ
     apps: [
       {id: 'messages'},
       {id: 'clock'},
+      {id: 'calendar'},
       {id: 'notes', version, source},
       {id: 'store'},
     ],
@@ -763,7 +774,7 @@ it('store.remove: the person removes an app installed on her phone: it is gone f
 
   const removed = await wire.phone('mira');
 
-  expect(appsOf(removed)).toEqual(['messages', 'clock', 'store']);
+  expect(appsOf(removed)).toEqual(['messages', 'clock', 'calendar', 'store']);
   expect(removed).not.toHaveProperty('front');
   expect(readdirSync(join(phone, 'apps'))).toEqual([]);
 

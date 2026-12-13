@@ -74,11 +74,14 @@ fn nothing(text: &str) -> Value {
 #[test]
 fn the_bundled_phone_holds_the_clock_which_opens_on_its_alarms() {
     let on_phone = phone().apps(&Files::default(), &quiet()).unwrap();
-    let [_, listed, store] = on_phone.apps.as_slice() else {
-        panic!("the bundled phone holds Messages, the Clock and then the App Store");
+    let [_, listed, calendar, store] = on_phone.apps.as_slice() else {
+        panic!("the bundled phone holds Messages, the Clock, the Calendar and then the App Store");
     };
 
-    assert_eq!(store.id.as_str(), "store");
+    assert_eq!(
+        (calendar.id.as_str(), store.id.as_str()),
+        ("calendar", "store")
+    );
     let clock = phone().app(&Files::default(), &quiet(), "clock").unwrap();
 
     assert_eq!(

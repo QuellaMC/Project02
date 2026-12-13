@@ -2,7 +2,12 @@ import {expect, it} from 'vitest';
 
 import {startDaemon, type Daemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
-import {characterJson, configJson, createHome} from './harness/home.ts';
+import {
+  characterJson,
+  configJson,
+  createHome,
+  worldJson,
+} from './harness/home.ts';
 import {
   calling,
   completion,
@@ -370,4 +375,55 @@ it('model.today-note: the runtime notes say the day it is in the host time zone'
       `${timeZone}: ${String(runtime)}`,
     ).toBe(true);
   }
+});
+
+it("model.world-date: in a world that begins on a date, the runtime notes say the day it is there: the host's weekday, in the world's year, within 3 days of the day it begins", async () => {
+  const model = await startModelServer();
+  const timeZone = 'Etc/GMT-14';
+  const say = await converse(
+    wireOf(
+      await startDaemon(
+        createHome({
+          'config.json': configJson({project02: model.settings}),
+          characters: {
+            juno: {
+              'project02.character.json': characterJson('juno', 'Juno', {
+                world: 'the-isle',
+              }),
+            },
+          },
+          worlds: {
+            'the-isle': {
+              'project02.world.json': worldJson({
+                id: 'the-isle',
+                name: 'The Isle',
+                begins: {month: 6, day: 15, year: 212},
+                places: [{id: 'shore', name: 'The Shore'}],
+              }),
+            },
+          },
+        }),
+        {TZ: timeZone},
+      ),
+    ),
+    'juno',
+  );
+  const weekday = () =>
+    new Intl.DateTimeFormat('en-US', {weekday: 'long', timeZone}).format(
+      new Date(),
+    );
+  const weekdays = [weekday()];
+
+  model.answer(reply('Hi.'));
+  await say('What day is it?', 'day');
+  weekdays.push(weekday());
+
+  const runtime = messagesOf(model.requests.at(-1))
+    .map(message => String(message.content))
+    .join('\n');
+  const [, told, day] =
+    /\n- Today is ([A-Z][a-z]+day), June (\d+), 212\.\n/u.exec(runtime) ?? [];
+
+  expect(weekdays, runtime).toContain(told);
+  expect(Math.abs(Number(day) - 15), runtime).toBeLessThanOrEqual(3);
 });

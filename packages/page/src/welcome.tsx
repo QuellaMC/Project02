@@ -27,7 +27,7 @@ import {
   welcomeReady,
 } from './settings-model.ts';
 import {fieldAt, home, ownText, rowKey, viewOf, type Row} from './settings.ts';
-import type {Settings, WebState} from './store.ts';
+import {firstCharacter, type Settings, type WebState} from './store.ts';
 
 const nameRow: Row = {
   target: home,
@@ -49,7 +49,7 @@ export function Welcome({
   readonly step: 1 | 2 | 3;
   readonly session: Session;
 }) {
-  const character = state.health?.characters[0];
+  const character = firstCharacter(state);
 
   return (
     <div className="welcome">

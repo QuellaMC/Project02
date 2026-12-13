@@ -3,6 +3,9 @@
 //! phone's own calls in Los Angeles, whose clocks go forward an hour on 14
 //! March 2027.
 
+use jiff::civil::date;
+use jiff::tz::TimeZone;
+use p02_core::{Begins, Calendar, Timestamp, WallClock};
 use p02_phone::{Now, Phone, SetRing, Source};
 use serde_json::{Value, json};
 
@@ -32,17 +35,29 @@ fn at(moment: &str) -> Now {
     in_zone(moment, "America/Los_Angeles")
 }
 
-/// What Reminders answers `action` on `given` at `moment`, or the sentence
-/// it is refused in.
-fn act(files: &mut Files, action: &str, given: &Value, moment: &str) -> Result<Value, String> {
-    took(phone(), files, "reminders", action, given, &at(moment))
+/// The morning in the calendar of a world that begins on April 7 and counts
+/// no years: her Wednesday, April 7.
+fn hers() -> Now {
+    Now::new(
+        Timestamp::new(MORNING).unwrap(),
+        WallClock::new(
+            TimeZone::get("America/Los_Angeles").unwrap(),
+            Calendar::begun(Begins::new(4, 7, None).unwrap(), date(2026, 11, 11)),
+        ),
+    )
+}
+
+/// What Reminders answers `action` on `given` `now`, or the sentence it is
+/// refused in.
+fn act(files: &mut Files, action: &str, given: &Value, now: &Now) -> Result<Value, String> {
+    took(phone(), files, "reminders", action, given, now)
         .map(|acted| acted.answer)
         .map_err(|refused| refused.to_string())
 }
 
 /// What adding the reminder `given` answers in the morning.
 fn add(files: &mut Files, given: &Value) -> Result<Value, String> {
-    act(files, "add_reminder", given, MORNING)
+    act(files, "add_reminder", given, &at(MORNING))
 }
 
 /// What Reminders shows at `moment`.
@@ -244,7 +259,12 @@ fn a_reminder_that_does_not_repeat_rings_once_and_stays_due_until_it_is_done() {
         ]})
     );
     assert_eq!(
-        act(&mut files, "mark_done", &json!({"id": "r1"}), next_morning),
+        act(
+            &mut files,
+            "mark_done",
+            &json!({"id": "r1"}),
+            &at(next_morning)
+        ),
         Ok(json!({
             "id": "r1", "title": "Call the dentist", "due": "November 11, 3:00 PM", "done": true,
         }))
@@ -334,6 +354,56 @@ fn a_reminder_that_repeats_from_a_time_already_past_first_rings_at_its_next_time
 }
 
 #[test]
+fn in_a_world_counting_no_years_a_reminder_is_for_the_next_time_its_day_comes_and_says_no_year() {
+    let mut files = installed();
+
+    for (given, due) in [
+        // Two days on.
+        (
+            json!({"title": "The Heron comes in", "month": 4, "day": 9, "hour": 18, "minute": 0}),
+            "Friday, 6:00 PM",
+        ),
+        // Two days gone, so in the year after.
+        (
+            json!({"title": "Mend the nets", "month": 4, "day": 5, "hour": 9, "minute": 0}),
+            "April 5, 9:00 AM",
+        ),
+        // Each day from today, whose time is already past.
+        (
+            json!({
+                "title": "Feed the gulls", "month": 4, "day": 7, "hour": 9, "minute": 0,
+                "repeats": "daily",
+            }),
+            "Every day, 9:00 AM",
+        ),
+    ] {
+        assert_eq!(
+            act(&mut files, "add_reminder", &given, &hers()).unwrap()["due"],
+            due,
+            "{given}"
+        );
+    }
+
+    assert_eq!(
+        rings(&files),
+        json!([
+            ring("r3", "2026-11-12T17:00:00.000Z", "Feed the gulls"),
+            ring("r1", "2026-11-14T02:00:00.000Z", "The Heron comes in"),
+            ring("r2", "2027-11-10T17:00:00.000Z", "Mend the nets"),
+        ])
+    );
+    assert_eq!(
+        act(
+            &mut files,
+            "add_reminder",
+            &json!({"title": "Mend the nets", "month": 2, "day": 30, "hour": 9, "minute": 0}),
+            &hers(),
+        ),
+        Err("Reminders: There is no February 30.".to_owned())
+    );
+}
+
+#[test]
 fn done_and_removed_take_a_reminder_and_its_ring_and_done_takes_nothing_from_one_that_repeats() {
     let mut files = installed();
     let sunday = ring("r2", "2026-11-15T18:00:00.000Z", "Water the fern");
@@ -348,11 +418,11 @@ fn done_and_removed_take_a_reminder_and_its_ring_and_done_takes_nothing_from_one
     }
 
     assert_eq!(
-        act(&mut files, "mark_done", &json!({"id": "r1"}), MORNING),
+        act(&mut files, "mark_done", &json!({"id": "r1"}), &at(MORNING)),
         Ok(json!({"id": "r1", "title": "Call the dentist", "due": "3:00 PM", "done": true}))
     );
     assert_eq!(
-        act(&mut files, "mark_done", &json!({"id": "r2"}), MORNING),
+        act(&mut files, "mark_done", &json!({"id": "r2"}), &at(MORNING)),
         Ok(json!({
             "id": "r2", "title": "Water the fern", "due": "Every Sunday, 10:00 AM", "done": true,
         }))
@@ -360,7 +430,12 @@ fn done_and_removed_take_a_reminder_and_its_ring_and_done_takes_nothing_from_one
     // Done or not, it rings on its Sunday.
     assert_eq!(rings(&files), json!([friday, sunday]));
     assert_eq!(
-        act(&mut files, "remove_reminder", &json!({"id": "r2"}), MORNING),
+        act(
+            &mut files,
+            "remove_reminder",
+            &json!({"id": "r2"}),
+            &at(MORNING)
+        ),
         Ok(json!({
             "id": "r2", "title": "Water the fern", "due": "Every Sunday, 10:00 AM",
             "removed": true,
@@ -376,7 +451,7 @@ fn done_and_removed_take_a_reminder_and_its_ring_and_done_takes_nothing_from_one
 
     for action in ["mark_done", "remove_reminder"] {
         assert_eq!(
-            act(&mut files, action, &json!({"id": "r1"}), MORNING),
+            act(&mut files, action, &json!({"id": "r1"}), &at(MORNING)),
             Err("Reminders: There is no reminder with the id \"r1\".".to_owned()),
             "{action}"
         );

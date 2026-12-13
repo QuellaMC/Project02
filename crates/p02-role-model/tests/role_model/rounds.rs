@@ -13,7 +13,8 @@ use p02_contracts::{
     ProviderAnswer, RoleModelAdapter, ToolCallResult, WrittenCall,
 };
 use p02_core::{
-    ClientStamp, MessageId, SessionId, SpeakerName, VisibleMessage, VisibleMessageRole, VisibleText,
+    Calendar, ClientStamp, MessageId, SessionId, SpeakerName, VisibleMessage, VisibleMessageRole,
+    VisibleText, WallClock,
 };
 use p02_role_model::{
     ModelRound, Opening, Reply, Rounds, RoutedToolCall, TurnInput, TurnOutcome, TurnSink,
@@ -176,7 +177,6 @@ async fn run(
     history: &[ConversationTurn],
 ) -> Result<TurnOutcome, &'static str> {
     let event = event();
-    let now = event.created_at().in_zone(jiff::tz::TimeZone::UTC);
     let line = VisibleMessage {
         id: MessageId::new(SessionId::parse("conv_mira.1").unwrap(), NonZeroU64::MIN),
         role: VisibleMessageRole::User,
@@ -191,7 +191,7 @@ async fn run(
             message: line,
             source: ClientStamp::new("web").unwrap(),
         },
-        now,
+        clock: WallClock::new(jiff::tz::TimeZone::UTC, Calendar::THEIRS),
         context: context(),
         plugin_tools: PluginToolDefinitions::new(vec![plugin_tool(
             "memory.fixture",

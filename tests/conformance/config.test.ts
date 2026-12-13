@@ -508,7 +508,12 @@ it('config.enabled-switch: switching a character off through a change says so at
   await enabled(false);
   await events.next(
     frameOf('health_changed', {
-      health: {characters: [{id: 'mira', enabled: false, state: 'ready'}]},
+      health: {
+        characters: [
+          {id: 'mira', enabled: false, state: 'ready'},
+          {id: 'wren'},
+        ],
+      },
     }),
   );
   await events.next(
@@ -520,7 +525,12 @@ it('config.enabled-switch: switching a character off through a change says so at
   await enabled(true);
   await events.next(
     frameOf('health_changed', {
-      health: {characters: [{id: 'mira', enabled: true, state: 'stopped'}]},
+      health: {
+        characters: [
+          {id: 'mira', enabled: true, state: 'stopped'},
+          {id: 'wren'},
+        ],
+      },
     }),
   );
   await events.next(

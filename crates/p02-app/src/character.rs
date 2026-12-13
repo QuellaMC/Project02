@@ -17,7 +17,7 @@ use p02_config::{
     CharacterSettings, HostSettings, MaterializeError, ReadSettingsError, Resolution, materialize,
 };
 use p02_contracts::{CharacterStorage, FileStoreBackend, Rang, RoleModelAdapter};
-use p02_core::{AppNames, SpeakerName, Timestamp, VisibleText};
+use p02_core::{AppNames, Calendar, SpeakerName, Timestamp, VisibleText};
 use p02_phone::SetRing;
 use p02_plugins::{PHONE_PLUGIN, PluginHost};
 use p02_role_model::{
@@ -49,7 +49,7 @@ use crate::phone::HerChats;
 use crate::reconcile::settings_now;
 use crate::rings::{Rings, rang, ringing};
 use crate::translator::Between;
-use crate::world::asleep;
+use crate::world::{Residents, asleep, calendar_of};
 
 /// What a character whose settings choose no AI service needs, which the
 /// settings page answers.
@@ -276,10 +276,10 @@ fn not_ready(id: &Identifier, health: &CharacterHealth) -> String {
 /// when she was built: who she is, her data, the name the person goes by,
 /// the model she answers with, or what she needs for one, the model her
 /// translator asks, or what it needs for one, the plugins she answers with,
-/// the world she lives in, by its id, when her package brings one, her
-/// model's window, and those settings and the home's sign-in to the plan
-/// she or her translator thinks with, if either does, which her next
-/// request compares with what they are then.
+/// her model's window, and those settings, the world she lives in among
+/// them, the calendar of that world, which her dates are told in, and the
+/// home's sign-in to the plan she or her translator thinks with, if either
+/// does, which her next request compares with what they are then.
 #[derive(Debug)]
 struct Built {
     character: Character,
@@ -289,8 +289,8 @@ struct Built {
     model: Result<Arc<dyn RoleModelAdapter>, String>,
     translator: Result<Arc<dyn RoleModelAdapter>, String>,
     host: PluginHost,
-    lives_in: Option<Identifier>,
     settings: CharacterSettings,
+    calendar: Calendar,
     signed_in: Option<PlanAccount>,
 }
 
@@ -1054,7 +1054,7 @@ impl Her {
     fn publish(&self, change: Change) {
         let (state, diagnostic, message) = match change {
             Change::Starting => (CharacterState::Starting, None, None),
-            Change::Ready { warning } => (CharacterState::Ready, warning, None),
+            Change::Ready { warning } => (CharacterState::Ready, warning.clone(), warning),
             Change::NeedsModel(needed) => (
                 CharacterState::NeedsModel,
                 Some(needed.clone()),
@@ -1307,6 +1307,10 @@ impl Mind for Current<'_> {
             .map(|translator| translator as &dyn Translator)
     }
 
+    fn calendar(&self) -> Calendar {
+        self.built.calendar
+    }
+
     /// Settings that no longer give her a model end the turn, as settings
     /// that no longer build her do.
     async fn refresh(&mut self) -> Result<bool, String> {
@@ -1324,12 +1328,13 @@ impl Built {
         self.host.shutdown().await.failures()
     }
 
-    /// Her phone's store, while her plugins include her phone.
-    fn phone(&self) -> Option<Arc<dyn FileStoreBackend>> {
+    /// Her phone's store, with the calendar it tells its dates in, while
+    /// her plugins include her phone.
+    fn phone(&self) -> Option<(Arc<dyn FileStoreBackend>, Calendar)> {
         self.host
             .plugin_ids()
             .find(|id| id.as_str() == PHONE_PLUGIN)
-            .map(|id| self.data.file_store(id))
+            .map(|id| (self.data.file_store(id), self.calendar))
     }
 }
 
@@ -1366,7 +1371,7 @@ async fn take_turn(
     let line = cause.line();
     let committed = AtomicBool::new(line.is_none());
     let running = Mutex::new(turn);
-    let lives_in = built.lives_in.clone();
+    let lives_in = built.settings.world().map(|hers| hers.id.clone());
     let listener = |progress: Progress| {
         if matches!(progress, Progress::UserMessage { .. }) {
             committed.store(true, Ordering::Relaxed);
@@ -1428,8 +1433,9 @@ async fn take_turn(
 /// catalog for her phone to read, the internet her apps reach, the
 /// person's connections they ask a model through, until `stop`, her
 /// conversation with the person as her phone's own apps show it, and the
-/// world her package brings, with what it says of her needs and the world's
-/// files in the home.
+/// world she lives in, with what her package says of her needs, the world's
+/// files in the home and who lives there now, and its calendar, which her
+/// phone and her turns tell their dates in.
 fn assemble(
     world: &Arc<World>,
     id: &Identifier,
@@ -1464,6 +1470,7 @@ fn assemble(
         world.durations.settings_lock,
     )
     .map_err(|error| unmaterialized(id, error))?;
+    let calendar = calendar_of(world, Some(&settings))?;
     let signed_in = plan_sign_in(world, settings.host());
     let translator = translator(world, &daemon, settings.host(), signed_in.as_ref());
     let model = model(world, &daemon, settings.host(), signed_in.as_ref());
@@ -1479,12 +1486,17 @@ fn assemble(
         Arc::new(connections),
         Arc::new(chats),
     )
-    .sleep(definition.sleep);
-    let builder = match &definition.world {
+    .sleep(definition.sleep)
+    .calendar(calendar);
+    let builder = match settings.world() {
         Some(hers) => builder.world(
-            hers.clone(),
+            hers.package.clone(),
             definition.needs.clone(),
-            world.home.world_files(hers.id()),
+            world.home.world_files(&hers.id),
+            Arc::new(Residents {
+                world: Arc::clone(world),
+                id: hers.id.clone(),
+            }),
         ),
         None => builder,
     };
@@ -1515,8 +1527,8 @@ fn assemble(
             model,
             translator,
             host,
-            lives_in: definition.world.as_ref().map(|hers| hers.id().clone()),
             settings,
+            calendar,
             signed_in,
         },
     })
