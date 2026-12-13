@@ -2515,7 +2515,7 @@
         {
           "type": "string",
           "const": "no_world",
-          "description": "She lives in no world here, or her settings do not run it."
+          "description": "She lives in no world here, her settings do not run it, or she is\nswitched off."
         },
         {
           "type": "string",
@@ -2822,7 +2822,7 @@
         {
           "type": "string",
           "const": "no_needs",
-          "description": "Her package says nothing of needs, or she lives in no world here,\nor her settings do not run it."
+          "description": "Her package says nothing of needs, she lives in no world here, her\nsettings do not run it, or she is switched off."
         },
         {
           "type": "string",
@@ -4040,7 +4040,7 @@
         {
           "type": "string",
           "const": "no_world",
-          "description": "She lives in no world here, or her settings do not run it."
+          "description": "She lives in no world here, her settings do not run it, or she is\nswitched off."
         },
         {
           "type": "string",
@@ -5780,7 +5780,7 @@
         {
           "type": "string",
           "const": "no_world",
-          "description": "She lives in no world here, or her settings do not run it."
+          "description": "She lives in no world here, her settings do not run it, or she is\nswitched off."
         }
       ]
     },

@@ -1213,6 +1213,58 @@ it("world.moved: Lives In offers the worlds that are here by name, her package's
   ]);
 });
 
+it('world.switched-off: switched off, she is not in her world: her world and her needs are refused in a sentence, the stream says the world changed, and the one still there shows her no more nor is told of her; switched on again, she is where she was', async () => {
+  const model = await startModelServer();
+  const daemon = await startDaemon(togetherHome(model));
+  const wire = wireOf(daemon);
+  const sayJuno = await converse(wire, 'juno');
+  const sayNell = await converse(wire, 'nell');
+  const enabled = (value: boolean) =>
+    saveConfig(
+      wire,
+      {scope: 'character', characterId: 'nell'},
+      {kind: 'set', path: 'project02.enabled', value},
+    );
+  const switchedOff = 'Nell is switched off.';
+
+  model.answer(
+    calling(['world_go', {place: 'garden'}]),
+    reply('Out in the garden.'),
+    reply('Quiet here.'),
+  );
+  await sayNell('Where are you?', 'where');
+
+  const events = await openEvents(daemon);
+
+  await enabled(false);
+  await events.next(frameOf('world_changed', {world: 'the-yard'}));
+
+  expect(await wire.world('nell')).toEqual({
+    status: 'refused',
+    reason: 'no_world',
+    message: switchedOff,
+  });
+  expect(await wire.needs('nell')).toEqual({
+    status: 'refused',
+    reason: 'no_needs',
+    message: switchedOff,
+  });
+  expect(await whoIsWhere(wire, 'juno')).toEqual(['juno in kitchen']);
+
+  await sayJuno('Anyone about?', 'about');
+
+  expect(whereShe(model.requests[2])).toBe(
+    `- You are in The Kitchen. Here: Kettle. From here you can go to The Garden ("garden"), or somewhere else. ${how}`,
+  );
+
+  await enabled(true);
+
+  expect(await whoIsWhere(wire, 'juno')).toEqual([
+    'juno in kitchen',
+    'nell in garden',
+  ]);
+});
+
 it('world.refused: what is not done in a world is refused in a sentence: a character the daemon does not know, one whose package brings no world, a place or a thing the world does not hold, a thing for someone who does not live there, and a name that is not one line', async () => {
   const wire = wireOf(
     await startDaemon(

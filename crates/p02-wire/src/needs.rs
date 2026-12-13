@@ -38,8 +38,8 @@ pub enum NeedsOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum NeedsRefusal {
     UnknownCharacter,
-    /// Her package says nothing of needs, or she lives in no world here,
-    /// or her settings do not run it.
+    /// Her package says nothing of needs, she lives in no world here, her
+    /// settings do not run it, or she is switched off.
     NoNeeds,
     /// She has no need of that id.
     UnknownNeed,

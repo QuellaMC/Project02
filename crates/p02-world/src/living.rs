@@ -9,9 +9,9 @@
 //! appended to, and every read is forgiving: what cannot be used is passed
 //! over and said, and the rest of the world works.
 //!
-//! It is read for one character, who lives there from then on, and what is
-//! done in it is done by her or by the person. Whoever reads it says who
-//! lives there now, which the world never keeps a list of: a character it
+//! It is read for one character who lives there, and what is done in it is
+//! done by her or by the person. Whoever reads it says who lives there now,
+//! she among them, which the world never keeps a list of: a character it
 //! keeps who lives there no longer is left as she is, and when she lives
 //! there again she is where she was, none of the time between counted for
 //! her. Whatever reads or changes it first brings everyone living there up
@@ -71,6 +71,11 @@ const UNREAD_WORLD: &str =
      from"
 )]
 struct Unmade;
+
+/// Why a world is not read for a character: she does not live there now.
+#[derive(Debug, thiserror::Error)]
+#[error("she does not live in this world now")]
+struct NotResident;
 
 /// A place in a world: its id, its name, the icon and the tint it is drawn
 /// with, and the person's words for its name, once they are made.
@@ -703,19 +708,19 @@ impl LivingWorld {
     /// from `package`, the world's package, the first time it is read, and
     /// from then on as they keep it, with or without a package at hand. A
     /// world whose own file does not read is made again from its package,
-    /// and each of its places keeps the things it keeps. `residents` and
-    /// she live there now: each of them it keeps not yet lives at its
-    /// first place from `now` on; each it keeps who lived there no longer
-    /// lives there again, where she was; everyone living there is brought
-    /// up to `now`; and everyone else it keeps lives there no longer from
-    /// `now` on. Her needs are made to agree with her package; every other
-    /// character's needs stay as they are kept, or unmade, since her
-    /// package is not at hand.
+    /// and each of its places keeps the things it keeps. `residents` live
+    /// there now, she among them: each of them it keeps not yet lives at
+    /// its first place from `now` on; each it keeps who lived there no
+    /// longer lives there again, where she was; everyone living there is
+    /// brought up to `now`; and everyone else it keeps lives there no
+    /// longer from `now` on. Her needs are made to agree with her package;
+    /// every other character's needs stay as they are kept, or unmade,
+    /// since her package is not at hand.
     ///
     /// # Errors
     ///
-    /// The store's, when it fails, or when the world is to be made and no
-    /// package is at hand.
+    /// The store's, when it fails, when she is not among `residents`, or
+    /// when the world is to be made and no package is at hand.
     pub fn read(
         files: &mut dyn LeasedFiles,
         package: Option<&WorldDefinition>,
@@ -724,6 +729,10 @@ impl LivingWorld {
         residents: &[Identifier],
         now: &Timestamp,
     ) -> Result<Self, StoreError> {
+        if !residents.contains(her) {
+            return Err(StoreError::Store(Box::new(NotResident)));
+        }
+
         let document = files.read_json(WORLD)?;
         let kept = document
             .as_ref()
@@ -1454,19 +1463,16 @@ impl LivingWorld {
         })
     }
 
-    /// Who lives there made to agree with `residents` and her, at `now`:
-    /// each of them not kept yet arrives at the first place, each kept as
-    /// living there no longer lives there again, then everyone living there
-    /// is brought up to `now`, and then everyone else lives there no
-    /// longer. What happened by itself, a line each in the order of their
-    /// instants, and whether anyone arrived, came back or left.
+    /// Who lives there made to agree with `residents`, at `now`: each of
+    /// them not kept yet arrives at the first place, each kept as living
+    /// there no longer lives there again, then everyone living there is
+    /// brought up to `now`, and then everyone else lives there no longer.
+    /// What happened by itself, a line each in the order of their instants,
+    /// and whether anyone arrived, came back or left.
     fn live(&mut self, residents: &[Identifier], now: &Timestamp) -> (Vec<Entry>, bool) {
-        let her = self.her.clone();
-        let lives_here =
-            |character: &Identifier| *character == her || residents.contains(character);
         let mut moved = false;
 
-        for arriving in residents.iter().chain([&her]) {
+        for arriving in residents {
             if !self.characters.contains_key(arriving) {
                 let first = self.places[0].id.clone();
 
@@ -1477,7 +1483,7 @@ impl LivingWorld {
         }
 
         for (character, resident) in &mut self.characters {
-            if lives_here(character) {
+            if residents.contains(character) {
                 moved |= resident.returned(now);
             }
         }
@@ -1485,7 +1491,7 @@ impl LivingWorld {
         let lines = self.lived(now);
 
         for (character, resident) in &mut self.characters {
-            if !lives_here(character) {
+            if !residents.contains(character) {
                 moved |= resident.moved_out(now);
             }
         }
@@ -3051,7 +3057,7 @@ mod tests {
         let kept = (files.documents.clone(), files.logs.clone());
         let now = at("2026-12-07T09:00:00.000Z");
         let mut world =
-            LivingWorld::read(&mut files, Some(&port()), &mira(), None, &[], &now).unwrap();
+            LivingWorld::read(&mut files, Some(&port()), &mira(), None, &[mira()], &now).unwrap();
         let view = world.view(&mut files, None, &now).unwrap();
         let her = &view.characters[&mira()];
 
@@ -3197,6 +3203,25 @@ mod tests {
 
         read(&mut files, &mira(), &[mira()], two_days_on);
         assert_eq!(files.documents[WORLD]["characters"]["juno"], left);
+
+        let kept = (files.documents.clone(), files.logs.clone());
+        // Read for her while she lives there no longer, as a turn of hers
+        // still running when she is switched off reads it.
+        let refused = LivingWorld::read(
+            &mut files,
+            Some(&port()),
+            &juno(),
+            Some(&ordinary),
+            &[mira()],
+            &at(two_days_on),
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            p02_shared::error_chain(&refused),
+            "the plugin store failed: she does not live in this world now"
+        );
+        assert_eq!((files.documents.clone(), files.logs.clone()), kept);
 
         let mut back = read(&mut files, &juno(), &both(), two_days_on);
 

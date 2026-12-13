@@ -35,6 +35,14 @@ pub(crate) fn id(text: &str) -> Identifier {
     Identifier::new(text).unwrap()
 }
 
+/// Mira, whose turns these are.
+fn mira() -> CharacterProfile {
+    CharacterProfile {
+        id: id("mira"),
+        display_name: SpeakerName::new("Mira").unwrap(),
+    }
+}
+
 /// A turn of Mira's in session `chat.1`.
 pub(crate) fn turn() -> Turn {
     turn_in("chat.1", "evt_1", &["chat.1:message-1"])
@@ -49,10 +57,7 @@ pub(crate) fn turn_in(session: &str, event: &str, visible: &[&str]) -> Turn {
             Timestamp::new("2026-10-18T00:00:00.000Z").unwrap(),
         )
         .unwrap(),
-        character: CharacterProfile {
-            id: id("mira"),
-            display_name: SpeakerName::new("Mira").unwrap(),
-        },
+        character: mira(),
         person: None,
     })
     .with_text(TurnText {
@@ -268,13 +273,13 @@ impl Chats for Quiet {
     }
 }
 
-/// Who lives in her world: nobody but her.
+/// Who lives in her world: Mira alone.
 #[derive(Debug)]
 pub(crate) struct Alone;
 
 impl LivingThere for Alone {
     fn now(&self) -> Vec<CharacterProfile> {
-        Vec::new()
+        vec![mira()]
     }
 }
 

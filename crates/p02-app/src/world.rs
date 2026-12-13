@@ -1,6 +1,8 @@
 //! The world a character lives in as the daemon reads it, from the home's
 //! files of it whether she runs or not, telling it who lives there now:
-//! the characters whose settings say so. Everything a person sees of it;
+//! each character whose settings say so while they switch her on. One
+//! switched off lives in none, and time stands still for her there until
+//! she is switched on again. Everything a person sees of it;
 //! whether she is asleep there, which her heartbeat asks; her needs, as her
 //! page reads them; and the person's hand in it, a thing left in a place
 //! with a note, a thing removed, whoever it is from, her needs switched off
@@ -48,7 +50,8 @@ use crate::reconcile::settings_now;
 use crate::translator::Between;
 
 /// Why her world was not reached, in a sentence: the daemon knows no such
-/// character, she lives in none here, or its files failed.
+/// character, she lives in none here or is switched off, or its files
+/// failed.
 enum Unreached {
     UnknownCharacter(String),
     NoWorld(String),
@@ -359,11 +362,12 @@ pub(crate) fn asleep(world: &World, character: &Identifier) -> bool {
 }
 
 /// The calendar her dates are told in, `settings` being hers as the home of
-/// `world` has them: that of the world she lives in, as its files keep it,
-/// made the first time its package says the day it begins, from that day
-/// and the person's date today; the person's while she lives in none, or
-/// in one that says no such day. Read under the lease of the world's files
-/// on the calling thread, which waits on the disk.
+/// `world` has them: that of the world they say she lives in, whether they
+/// switch her on or not, as its files keep it, made the first time its
+/// package says the day it begins, from that day and the person's date
+/// today; the person's while they say she lives in none, or in one that
+/// says no such day. Read under the lease of the world's files on the
+/// calling thread, which waits on the disk.
 ///
 /// # Errors
 ///
@@ -384,12 +388,12 @@ pub(crate) fn calendar_of(
 }
 
 /// Where each character the home of `world` has lives now, by her id and
-/// the id of her world, as her settings say: what [`moved_out`] is handed
-/// before her settings change. Read on the calling thread, which waits on
-/// the disk.
+/// the id of her world, as [`lives_in`] says it: what [`moved_out`] is
+/// handed before her settings change. Read on the calling thread, which
+/// waits on the disk.
 pub(crate) fn lodged(world: &World) -> Vec<(Identifier, Identifier)> {
     residences(world, &discover(world.home.root()))
-        .map(|(definition, lives_in)| (definition.profile.id.clone(), lives_in))
+        .map(|(definition, hers)| (definition.profile.id.clone(), hers))
         .collect()
 }
 
@@ -417,26 +421,33 @@ pub(crate) fn moved_out(world: &World, lodged: &[(Identifier, Identifier)]) {
 }
 
 /// The characters of `discovery` who live in the world of id `id` now, in
-/// the home of `world`: those whose settings say so. Read on the calling
+/// the home of `world`, as [`lives_in`] says it. Read on the calling
 /// thread, which waits on the disk.
 fn living_in(world: &World, discovery: &Discovery, id: &Identifier) -> Vec<CharacterProfile> {
     residences(world, discovery)
-        .filter(|(_, lives_in)| lives_in == id)
+        .filter(|(_, hers)| hers == id)
         .map(|(definition, _)| definition.profile.clone())
         .collect()
 }
 
 /// Each character of `discovery` who lives in a world now, in the home of
-/// `world`, with the id of that world, as her settings say it now.
+/// `world`, with the id of that world, as [`lives_in`] says it with her
+/// settings now.
 fn residences<'d>(
     world: &World,
     discovery: &'d Discovery,
 ) -> impl Iterator<Item = (&'d CharacterDefinition, Identifier)> {
     discovery.characters.iter().filter_map(move |definition| {
-        let lives_in = settings_now(world, definition)?.world()?.id.clone();
+        let hers = lives_in(&settings_now(world, definition)?)?.id.clone();
 
-        Some((definition, lives_in))
+        Some((definition, hers))
     })
+}
+
+/// The world a character lives in now, `settings` being hers: the one they
+/// say, while they switch her on.
+fn lives_in(settings: &CharacterSettings) -> Option<&WorldHere> {
+    settings.world().filter(|_| settings.host().enabled)
 }
 
 impl LivingThere for Residents {
@@ -472,8 +483,9 @@ impl Unreached {
 }
 
 impl HerWorld {
-    /// The world the character `character` of `discovery` lives in, in the
-    /// home of `world`, as her settings say she lives in it: settings that
+    /// The world the character `character` of `discovery` lives in now, in
+    /// the home of `world`, as [`lives_in`] says it with her settings: one
+    /// switched off lives in none, which the refusal says, and settings that
     /// cannot be read say she lives in none, as her start says what is
     /// wrong with them. Her translator stands between her and the person
     /// while her settings say so, by the rule that says so for their
@@ -483,12 +495,14 @@ impl HerWorld {
             .find(character)
             .map_err(|error| Unreached::UnknownCharacter(error_sentence(&error)))?;
         let settings = settings_now(world, definition);
-        let hers = settings
-            .as_ref()
-            .and_then(CharacterSettings::world)
-            .ok_or_else(|| {
-                Unreached::NoWorld(format!("{} has no world.", definition.profile.display_name))
-            })?;
+        let hers = settings.as_ref().and_then(lives_in).ok_or_else(|| {
+            let name = &definition.profile.display_name;
+
+            Unreached::NoWorld(match &settings {
+                Some(settings) if !settings.host().enabled => format!("{name} is switched off."),
+                _ => format!("{name} has no world."),
+            })
+        })?;
         let host = settings.as_ref().map(CharacterSettings::host);
 
         Ok(Self {
@@ -1012,8 +1026,8 @@ impl From<Unreached> for RemoveThingOutcome {
     }
 }
 
-/// A character with no world has no needs either: the sentence says she has
-/// no world.
+/// A character who lives in no world has no needs either: the sentence says
+/// why she lives in none.
 impl From<Unreached> for NeedsOutcome {
     fn from(unreached: Unreached) -> Self {
         match unreached {
