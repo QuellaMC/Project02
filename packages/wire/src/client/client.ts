@@ -37,6 +37,8 @@ import {
   type PairingSubject,
   type PendingConfirmation,
   type PhoneOutcome,
+  type PluginWakeBody,
+  type PluginWakeOutcome,
   type PortraitOutcome,
   type ReadBody,
   type ReadOutcome,
@@ -218,6 +220,13 @@ export type GatewayClient = {
     thingId: string,
     options?: GatewayCallOptions,
   ): Promise<RemoveThingOutcome>;
+  /** The person's say on whether a plugin of her world may wake her. */
+  letPluginWake(
+    characterId: string,
+    pluginId: string,
+    allowed: boolean,
+    options?: GatewayCallOptions,
+  ): Promise<PluginWakeOutcome>;
   /** Her needs as they stand, from her world whether she runs or not; `world_changed` naming her world says when to read them again. */
   needs(
     characterId: string,
@@ -547,6 +556,7 @@ function worldRoutes(
   | 'world'
   | 'leaveThing'
   | 'removeThing'
+  | 'letPluginWake'
   | 'needs'
   | 'switchNeeds'
   | 'setNeedSpeed'
@@ -566,6 +576,12 @@ function worldRoutes(
     removeThing: (characterId, thingId, callOptions) =>
       route.delete<RemoveThingOutcome>(
         `/api/characters/${segment(characterId)}/world/things/${segment(thingId)}`,
+        callOptions,
+      ),
+    letPluginWake: (characterId, pluginId, allowed, callOptions) =>
+      route.post<PluginWakeOutcome>(
+        `/api/characters/${segment(characterId)}/world/plugins/${segment(pluginId)}/wake`,
+        {allowed} satisfies PluginWakeBody,
         callOptions,
       ),
     needs: (characterId, callOptions) =>

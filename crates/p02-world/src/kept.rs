@@ -39,6 +39,11 @@ impl Ring {
         &self.at
     }
 
+    /// Whether it is for `her`: set for her, or for everyone living there.
+    pub(crate) fn is_for(&self, her: &Identifier) -> bool {
+        self.her.as_ref().is_none_or(|for_whom| for_whom == her)
+    }
+
     /// The ring as a script meets it: `at` in milliseconds since the epoch.
     pub(crate) fn shown(&self) -> Value {
         let mut shown = json!({"id": self.id, "at": self.at.unix_millis()});

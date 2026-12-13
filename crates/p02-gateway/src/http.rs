@@ -23,8 +23,8 @@ use p02_core::SpeakerName;
 use p02_shared::DaemonToken;
 use p02_wire::{
     AnswerBody, AppSignInBody, AppWakeBody, ConfigChange, ConfigTarget, ConnectorBotsBody,
-    ErrorBody, GatewayMessage, LeaveThingBody, OpenConversationBody, PairingRequestBody, ReadBody,
-    Refusal, SetNeedSpeedBody, SwitchNeedsBody,
+    ErrorBody, GatewayMessage, LeaveThingBody, OpenConversationBody, PairingRequestBody,
+    PluginWakeBody, ReadBody, Refusal, SetNeedSpeedBody, SwitchNeedsBody,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -167,6 +167,10 @@ pub(crate) fn router(app: App) -> Router {
         .route(
             "/api/characters/{id}/world/things/{thing}",
             delete(remove_thing),
+        )
+        .route(
+            "/api/characters/{id}/world/plugins/{plugin}/wake",
+            post(let_plugin_wake),
         )
         .route("/api/characters/{id}/needs", get(needs).post(switch_needs))
         .route("/api/characters/{id}/needs/{need}", post(set_need_speed))
@@ -434,6 +438,19 @@ async fn remove_thing(
     Path((id, thing)): Path<(String, String)>,
 ) -> Response {
     answer(&app.0.daemon.remove_thing(&id, &thing).await)
+}
+
+async fn let_plugin_wake(
+    State(app): State<App>,
+    Path((id, plugin)): Path<(String, String)>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match read::<PluginWakeBody>("The say on waking her", body) {
+        Ok(PluginWakeBody { allowed }) => {
+            answer(&app.0.daemon.let_plugin_wake(&id, &plugin, allowed).await)
+        }
+        Err(refusal) => refusal.into_response(),
+    }
 }
 
 async fn needs(State(app): State<App>, Path(id): Path<String>) -> Response {

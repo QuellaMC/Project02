@@ -15,7 +15,6 @@ use p02_store::{QueuedLine, StorageError};
 use p02_wire::{
     Event, PackageReport, Portrait, RunningTurn, StorageFailure, ToolCallStatus, TurnProgress,
 };
-use p02_world::WORLD_PLUGIN;
 
 /// An outcome of the person's act on what is hers, her phone or her world,
 /// which says whether it changed it: then the stream says so.
@@ -81,23 +80,20 @@ pub(crate) fn running_turn(
 
 /// What the stream is told of `progress` on `turn`, in order: the message
 /// or the tool calls it says, then the turn as it now runs when that
-/// changed, or what a call of hers that came back accepted changed, which a
-/// client reads again: her phone, or `lives_in`, the world she lives in,
-/// when she lives in one. The turn changes as the line that began it is
-/// committed, and as each round begins and ends: whether she is writing. A
-/// round's messages come before its end, so a surface that shows her
+/// changed, or that her phone is to be read again once a call of hers to
+/// its tools came back accepted. The turn changes as the line that began it
+/// is committed, and as each round begins and ends: whether she is writing.
+/// A round's messages come before its end, so a surface that shows her
 /// writing ends it as the message rather than taking it back.
-pub(crate) fn told(
-    turn: &mut RunningTurn,
-    progress: Progress,
-    lives_in: Option<&Identifier>,
-) -> Vec<Event> {
+pub(crate) fn told(turn: &mut RunningTurn, progress: Progress) -> Vec<Event> {
     let reread = match &progress {
         Progress::ToolCallCompleted {
             plugin_id,
             accepted: true,
             ..
-        } => to_read_again(plugin_id, &turn.character_id, lives_in),
+        } if plugin_id.as_str() == PHONE_PLUGIN => Some(Event::PhoneChanged {
+            character_id: turn.character_id.clone(),
+        }),
         _ => None,
     };
     let (said, changed) = match progress {
@@ -179,24 +175,4 @@ pub(crate) fn told(
     .chain(changed.then(|| Event::TurnRunning(turn.clone())))
     .chain(reread)
     .collect()
-}
-
-/// What is to be read again once a call of `character`'s to the tools of
-/// the plugin `plugin` came back accepted, by what that plugin keeps: her
-/// phone, or the world she lives in, `lives_in`; nothing a client reads for
-/// any other.
-fn to_read_again(
-    plugin: &Identifier,
-    character: &Identifier,
-    lives_in: Option<&Identifier>,
-) -> Option<Event> {
-    match plugin.as_str() {
-        PHONE_PLUGIN => Some(Event::PhoneChanged {
-            character_id: character.clone(),
-        }),
-        WORLD_PLUGIN => lives_in.map(|world| Event::WorldChanged {
-            world: world.clone(),
-        }),
-        _ => None,
-    }
 }

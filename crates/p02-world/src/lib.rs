@@ -9,6 +9,7 @@ mod kind;
 mod living;
 mod need;
 mod plugin;
+mod wake;
 
 pub use body::{Doing, NeedNow, NeedsNow, Resident, Sleep};
 pub use calendar::calendar;
@@ -20,6 +21,7 @@ pub use living::{
 };
 pub use need::{FULL, NeedsDefinition, NeedsDefinitionError, Speed, Step};
 pub use plugin::{MAX_PLUGIN_BYTES, Plugin, it_may};
+pub use wake::{WakeError, let_wake, next_wake};
 
 /// The plugin a character lives in her world through: her package switches
 /// it on when it names a world, and it runs for no character whose world is

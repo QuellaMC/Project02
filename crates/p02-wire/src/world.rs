@@ -1,11 +1,12 @@
 //! Her world as the person sees it: its places, the things in each, who is
 //! where, doing what or asleep, and what happened there, read whether she
 //! runs or not; and what came of the person's hand in it, a thing left in a
-//! place with a note and a thing removed. Each is the person's own act,
-//! which asks nobody, and nothing tells her of it: she finds what was left
-//! when she is next told what is around her there. Its names and notes, and
-//! what she says she is doing, are in her language, and each carries the
-//! person's form beside it when they read another, as a message does.
+//! place with a note, a thing removed, and their say on whether a plugin of
+//! it may wake her. Each is the person's own act, which asks nobody, and
+//! nothing tells her of it: she finds what was left when she is next told
+//! what is around her there. Its names and notes, and what she says she is
+//! doing, are in her language, and each carries the person's form beside
+//! it when they read another, as a message does.
 
 use p02_core::{SpeakerName, Timestamp};
 use p02_shared::Identifier;
@@ -317,4 +318,44 @@ pub enum RemoveThingRefusal {
     NoWorld,
     /// No place of the world holds a thing of that id.
     UnknownThing,
+}
+
+/// The person's say on whether a plugin of her world may wake her.
+#[derive(Debug, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(deny_unknown_fields)]
+pub struct PluginWakeBody {
+    pub allowed: bool,
+}
+
+/// What came of the person's say on whether a plugin of her world may wake
+/// her: it is kept; or why it is not.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum PluginWakeOutcome {
+    Ok,
+    Refused {
+        reason: PluginWakeRefusal,
+        message: String,
+    },
+    /// Her world could not be read or written: it is as it was.
+    Failed {
+        message: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginWakeRefusal {
+    UnknownCharacter,
+    /// She lives in no world here, her settings do not run it, or she is
+    /// switched off.
+    NoWorld,
+    /// Her world has no plugin of that id.
+    UnknownPlugin,
+    /// The plugin does not say it wakes her: its rings give her no moment.
+    CannotWake,
 }

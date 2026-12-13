@@ -911,6 +911,19 @@ connection?: string, };
 export type PluginPreview = { name: string, icon: string, tint: string, };
 
 /**
+ * The person's say on whether a plugin of her world may wake her.
+ */
+export type PluginWakeBody = { allowed: boolean, };
+
+/**
+ * What came of the person's say on whether a plugin of her world may wake
+ * her: it is kept; or why it is not.
+ */
+export type PluginWakeOutcome = { "status": "ok" } | { "status": "refused", reason: PluginWakeRefusal, message: string, } | { "status": "failed", message: string, };
+
+export type PluginWakeRefusal = "unknown_character" | "no_world" | "unknown_plugin" | "cannot_wake";
+
+/**
  * A portrait: its media type, `image/png`, `image/jpeg` or `image/webp`,
  * and its bytes in base64.
  */

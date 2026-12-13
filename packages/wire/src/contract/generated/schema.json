@@ -3752,6 +3752,98 @@
       ],
       "description": "A plugin of the world a preview shows: its name, and the icon and the\ntint it is drawn with."
     },
+    "PluginWakeBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allowed"
+      ],
+      "description": "The person's say on whether a plugin of her world may wake her."
+    },
+    "PluginWakeOutcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/PluginWakeRefusal"
+            },
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "status",
+            "reason",
+            "message"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "status",
+            "message"
+          ],
+          "description": "Her world could not be read or written: it is as it was."
+        }
+      ],
+      "description": "What came of the person's say on whether a plugin of her world may wake\nher: it is kept; or why it is not."
+    },
+    "PluginWakeRefusal": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unknown_character"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "no_world",
+          "description": "She lives in no world here, her settings do not run it, or she is\nswitched off."
+        },
+        {
+          "type": "string",
+          "const": "unknown_plugin",
+          "description": "Her world has no plugin of that id."
+        },
+        {
+          "type": "string",
+          "const": "cannot_wake",
+          "description": "The plugin does not say it wakes her: its rings give her no moment."
+        }
+      ]
+    },
     "Portrait": {
       "type": "object",
       "properties": {

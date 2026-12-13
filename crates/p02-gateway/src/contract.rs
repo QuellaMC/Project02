@@ -34,15 +34,16 @@ use p02_wire::{
     PairingDecision, PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody,
     PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront,
     PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, PluginPreview,
-    Portrait, PortraitOutcome, PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome,
-    ReadRefusal, Ready, Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal,
-    RemoveThingOutcome, RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen,
-    ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile,
-    ScreenTime, SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
-    StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
-    TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
-    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace,
-    WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView, WorldWords,
+    PluginWakeBody, PluginWakeOutcome, PluginWakeRefusal, Portrait, PortraitOutcome,
+    PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready, Refusal,
+    RemoveCharacterOutcome, RemoveCharacterRefusal, RemoveThingOutcome, RemoveThingRefusal,
+    RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell, ScreenItem, ScreenOutcome,
+    ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime, SetNeedSpeedBody, Settlement,
+    StartOutcome, StartRefusal, StorageFailure, StoreApp, StoreAppStatus, StoreOutcome,
+    SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress, TurnRefusal, TurnStamp,
+    TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing, WorldEnough, WorldEntry,
+    WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace, WorldPreview, WorldRefusal,
+    WorldStanding, WorldThing, WorldView, WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -91,6 +92,7 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<WorldOutcome>();
     wire.written::<LeaveThingOutcome>();
     wire.written::<RemoveThingOutcome>();
+    wire.written::<PluginWakeOutcome>();
     wire.written::<NeedsOutcome>();
     wire.written::<ChatgptOutcome>();
     wire.written::<ErrorBody>();
@@ -110,6 +112,7 @@ fn walk(wire: &mut impl Wire) {
     wire.read::<AppWakeBody>();
     wire.read::<AppSignInBody>();
     wire.read::<LeaveThingBody>();
+    wire.read::<PluginWakeBody>();
     wire.read::<SwitchNeedsBody>();
     wire.read::<SetNeedSpeedBody>();
 }
@@ -397,6 +400,7 @@ fn read() -> Vec<(&'static str, Value)> {
             "LeaveThingBody",
             json!({"name": "Tulips", "kind": "flower", "place": "studio"}),
         ),
+        reads::<PluginWakeBody>("PluginWakeBody", json!({"allowed": false})),
         reads::<SwitchNeedsBody>("SwitchNeedsBody", json!({"on": false})),
         reads::<SetNeedSpeedBody>("SetNeedSpeedBody", json!({"speed": "quickly"})),
     ]
@@ -1092,6 +1096,14 @@ fn written() -> Vec<(&'static str, Value)> {
             &RemoveThingOutcome::Refused {
                 reason: RemoveThingRefusal::UnknownThing,
                 message: "There is no thing \"teapot\" in The Port.".to_owned(),
+            },
+        ),
+        value("PluginWakeOutcome", &PluginWakeOutcome::Ok),
+        value(
+            "PluginWakeOutcome",
+            &PluginWakeOutcome::Refused {
+                reason: PluginWakeRefusal::CannotWake,
+                message: "The Tide cannot wake her, so there is nothing to change.".to_owned(),
             },
         ),
         value("NeedsOutcome", &NeedsOutcome::Ok(Box::new(needs()))),

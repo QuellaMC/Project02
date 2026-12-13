@@ -203,6 +203,12 @@ impl Plugin {
         self.things
     }
 
+    /// Whether its manifest says it wakes her: its rings then give her a
+    /// moment of her own.
+    pub(crate) fn wakes(&self) -> bool {
+        self.wakes
+    }
+
     /// Whether it exports `function`, one of those a world calls.
     pub(crate) fn exports(&self, function: &str) -> bool {
         self.functions.contains(&function)

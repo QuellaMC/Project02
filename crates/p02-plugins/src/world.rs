@@ -2,22 +2,23 @@
 //! the home keeps, and her body there. Its store is that world's files in
 //! the home, which her host hands it in the place of a store of her own,
 //! beside what her package says of her needs and a way to ask who lives
-//! there now, which every read of the world is told, and to say when a
-//! read found it changed by itself. Before each model call she is told how
-//! she is, when there is anything to say, and then where she is, what is
-//! there, where each other character living there is, and where else she
-//! can go, and, as something she read, what each of the world's plugins
-//! tells her; before that, a turn with a line of the person's tells her
-//! world that they wrote, and nothing else of the line. Her tools let her
-//! go somewhere, make something where she is, use something there, say
-//! what she starts doing and go to sleep, each read and written under the
-//! lease of the hook that calls it; any but going to sleep wakes her, and
-//! using a thing one of the world's plugins put tells her what the plugin
-//! answers, when it answers. A thing the person left or a plugin put she
-//! is told of as new the first time she is told what is where it is, with
-//! the person's note, and whenever she is told of it, whom it is for when
-//! the person left it for one of those living there; nobody tells her who
-//! left it, and nothing tells her when it is left or taken away.
+//! there now, which every read of the world is told, and to say when it
+//! changed: a call of hers changed it, or a read found it changed by
+//! itself. Before each model call she is told how she is, when there is
+//! anything to say, and then where she is, what is there, where each other
+//! character living there is, and where else she can go, and, as something
+//! she read, what each of the world's plugins tells her; before that, a
+//! turn with a line of the person's tells her world that they wrote, and
+//! nothing else of the line. Her tools let her go somewhere, make something
+//! where she is, use something there, say what she starts doing and go to
+//! sleep, each read and written under the lease of the hook that calls it;
+//! any but going to sleep wakes her, and using a thing one of the world's
+//! plugins put tells her what the plugin answers, when it answers. A thing
+//! the person left or a plugin put she is told of as new the first time she
+//! is told what is where it is, with the person's note, and whenever she is
+//! told of it, whom it is for when the person left it for one of those
+//! living there; nobody tells her who left it, and nothing tells her when
+//! it is left or taken away.
 
 use std::fmt;
 use std::sync::Arc;
@@ -62,13 +63,14 @@ const UNAVAILABLE: &str = "Your world could not be reached just now.";
 /// Who lives in her world now: the characters whose settings say so, which
 /// the app knows and the world never keeps. Her host's caller supplies it,
 /// and the world's plugin asks it each time it reads her world, and tells
-/// it when a read found the world changed by itself. Asking does disk
-/// work, so a hook asks on the blocking pool.
+/// it when her world changed. Asking does disk work, so a hook asks on the
+/// blocking pool.
 pub trait LivingThere: Send + Sync + fmt::Debug {
     /// Each character living in her world now, by her id and her name.
     fn now(&self) -> Vec<CharacterProfile>;
 
-    /// A read of her world found that something happened there by itself.
+    /// Her world changed: a read of it found that something happened there
+    /// by itself, or a call of hers changed it.
     fn changed(&self);
 }
 
@@ -321,9 +323,9 @@ impl RuntimePlugin for WorldPlugin {
     }
 
     /// Answers a call of hers under a lease of her world's files: what she
-    /// did there, or, refused, why not, in a sentence she reads. A read
-    /// that found the world changed by itself says so once the lease is let
-    /// go, whatever the call came to.
+    /// did there, or, refused, why not, in a sentence she reads. A call that
+    /// changed her world says so once the lease is let go, and so does a
+    /// read that found it changed by itself, whatever the call came to.
     async fn handle_tool_call(
         &self,
         call: &ToolCall,
@@ -354,7 +356,7 @@ impl RuntimePlugin for WorldPlugin {
         .await;
         let answered = match ran {
             Ok((answered, happened)) => {
-                if happened {
+                if happened || answered.is_ok() {
                     self.living_there.changed();
                 }
 

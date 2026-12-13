@@ -187,6 +187,13 @@ export function wireOf(daemon: Address) {
         `/api/characters/${segment(characterId)}/world/things/${segment(thingId)}`,
         'RemoveThingOutcome',
       ),
+    letPluginWake: (characterId: string, pluginId: string, allowed: boolean) =>
+      call(
+        'POST',
+        `/api/characters/${segment(characterId)}/world/plugins/${segment(pluginId)}/wake`,
+        'PluginWakeOutcome',
+        {allowed},
+      ),
     needs: (characterId: string) =>
       call(
         'GET',

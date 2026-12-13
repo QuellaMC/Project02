@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {startDaemon, type Daemon} from './harness/daemon.ts';
-import {frameOf, openEvents} from './harness/events.ts';
+import {frameOf, openEvents, own} from './harness/events.ts';
 import {
   characterJson,
   configJson,
@@ -419,6 +419,104 @@ it("world.plugins-move: a plugin of her world begins at the first read of it, he
         then: 'juno ate the trout (food, 0 left).',
       },
     },
+  ]);
+});
+
+it("world.plugins-wake: with her heartbeat off, a ring for everyone of a plugin of her world that says it wakes her comes due, and she takes the moment her heartbeat gives her, in its words, the model sent what the plugin tells her then; once the person says it may not wake her, its next ring's time passes and she takes none, nor at the ring of a plugin that does not say it wakes her, and both ring at the next read of her world, that of her next moment, which a ring for her alone begins", async () => {
+  const model = await startModelServer();
+  const daemon = await startDaemon(
+    createHome({
+      'config.json': configJson({project02: model.settings}),
+      characters: {
+        juno: {
+          'project02.character.json': characterJson('juno', 'Juno', {
+            world: 'the-yard',
+          }),
+        },
+      },
+      'character-data': {
+        juno: {'config.json': configJson({project02: {heartbeat: 'off'}})},
+      },
+      worlds: {
+        'the-yard': {
+          ...yardPackage['the-yard'],
+          plugins: {
+            'bell.js': pluginJs(
+              'bell',
+              'The Bell',
+              "export function began() { world.rings.set({id: 'toll', at: world.time.now() + 1000}); }\n" +
+                'export function rang(ring) {\n' +
+                "  world.storage.set('tolls', (world.storage.get('tolls') ?? 0) + 1);\n" +
+                "  world.rings.set({id: 'toll', at: ring.at + 5000});\n" +
+                '}\n' +
+                'export function tells() {\n' +
+                "  const tolls = world.storage.get('tolls');\n" +
+                "  return tolls ? [`The bell has tolled ${tolls} time${tolls === 1 ? '' : 's'}.`] : null;\n" +
+                '}',
+              {wakes: true},
+            ),
+            'chime.js': pluginJs(
+              'chime',
+              'The Chime',
+              "export function began() { world.rings.set({id: 'chime', at: world.time.now() + 7500, her: 'juno'}); }\n" +
+                "export function rang() { world.storage.set('rang', true); }\n" +
+                "export function tells() { return world.storage.get('rang') ? ['The chime rang for Juno.'] : null; }",
+              {wakes: true},
+            ),
+            'fog.js': pluginJs(
+              'fog',
+              'The Fog',
+              "export function began() { world.rings.set({id: 'fog', at: world.time.now() + 5000}); }\n" +
+                "export function rang() { world.storage.set('rolled', true); }\n" +
+                "export function tells() { return world.storage.get('rolled') ? ['Fog rolled in.'] : null; }",
+            ),
+          },
+        },
+      },
+    }),
+  );
+  const wire = wireOf(daemon);
+  const events = await openEvents(daemon);
+  const heartbeatsMoment =
+    /<time_of_your_own>\nNobody has written to you\. It is [^\n]+\nNobody is waiting for an answer, and this time is yours\. If there is something you want them to read, send a message\. Anything else stays your own thought\.\n<\/time_of_your_own>/u;
+
+  model.answer(reply('The bell.'), reply('The chime.'));
+  // Her world's plugins begin at its first read, this look.
+  await wire.world('juno');
+  await events.next(own('turn_running', 'juno'));
+  await events.next(own('turn_completed', 'juno'));
+
+  expect(whatSheRead(model.requests[0])).toEqual([
+    '## world · bell',
+    'The bell has tolled 1 time.',
+  ]);
+  expect(String(messagesOf(model.requests[0]).at(-1)?.content)).toMatch(
+    heartbeatsMoment,
+  );
+  expect(await wire.letPluginWake('juno', 'bell', false)).toEqual({
+    status: 'ok',
+  });
+  expect(await wire.letPluginWake('juno', 'fog', true)).toEqual({
+    status: 'refused',
+    reason: 'cannot_wake',
+    message: 'The Fog cannot wake her, so there is nothing to change.',
+  });
+  expect(await wire.letPluginWake('juno', 'kettle', true)).toEqual({
+    status: 'refused',
+    reason: 'unknown_plugin',
+    message: 'There is no plugin "kettle" in her world.',
+  });
+
+  await events.next(own('turn_running', 'juno'));
+  await events.next(own('turn_completed', 'juno'));
+
+  expect(whatSheRead(model.requests[1])).toEqual([
+    '## world · bell',
+    'The bell has tolled 2 times.',
+    '## world · chime',
+    'The chime rang for Juno.',
+    '## world · fog',
+    'Fog rolled in.',
   ]);
 });
 
