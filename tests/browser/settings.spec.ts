@@ -1519,7 +1519,7 @@ test('page.add-character: a character file, her folder zipped with her world bes
   ]);
 });
 
-test("page.add-wren: Wren's folder, zipped, shows that she comes with the app and lives in Sevenlock, already here, with its places, its three plugins, The Barge, Fishing and Weather, and what they may do, and no row of lore, Sevenlock having none", async ({
+test("page.add-wren: Wren's folder, zipped, shows that she comes with the app and lives in Sevenlock, already here, with its places, its three plugins, The Barge, Fishing and Weather, and what they may do, and the eight passages of its lore", async ({
   page,
 }) => {
   const {daemon} = await miraHome({});
@@ -1558,7 +1558,11 @@ test("page.add-wren: Wren's folder, zipped, shows that she comes with the app an
   await expect(
     livesIn.getByRole('img', {name: 'The Barge, Fishing, Weather'}),
   ).toBeVisible();
-  await expect(livesIn.locator('.value')).toHaveText(['7 Places', '3 Plugins']);
+  await expect(livesIn.locator('.value')).toHaveText([
+    '7 Places',
+    '3 Plugins',
+    '8 Passages',
+  ]);
   await expect(group(page, 'Its Plugins May').locator('.label')).toHaveText([
     'Keep their own data',
     'Tell her what is happening there',

@@ -27,6 +27,7 @@ import {
   messagesOf,
   reply,
   startModelServer,
+  whatCameBack,
   whatSheRead,
 } from './harness/model-server.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
@@ -261,7 +262,7 @@ it('characters.package-version-upgrade: her first start and each new version of 
   });
 });
 
-it("characters.wren: Wren comes with the app switched off: in a new home she is there, off, with her portrait; switched on, she is sent her description in the order of her files, she is in the first place of Sevenlock, told the day it is there, the host's weekday in the year 212, her need of her own is among her needs, and her phone is a gift from the person; Sevenlock's Weather tells her how it is outside, and on a Wednesday its Barge that the Heron is due, as something she read; and the person's look finds Fishing's rod at the quay", async () => {
+it("characters.wren: Wren comes with the app switched off: in a new home she is there, off, with her portrait; switched on, she is sent her description in the order of her files, she is in the first place of Sevenlock, told the day it is there, the host's weekday in the year 212, her need of her own is among her needs, and her phone is a gift from the person; Sevenlock's Weather tells her how it is outside, and on a Wednesday its Barge that the Heron is due, as something she read; a line that touches none of Sevenlock's lore brings none of it back to her, and a line about the Heron brings back that passage whole, as a memory of her own; and the person's look finds Fishing's rod at the quay, and the eight passages of Sevenlock's lore in their order", async () => {
   const model = await startModelServer();
   const wire = wireOf(
     await startDaemon(
@@ -302,10 +303,12 @@ it("characters.wren: Wren comes with the app switched off: in a new home she is 
     timeZone: afternoon,
   }).format(new Date());
 
-  model.answer(reply('Hello.'));
+  model.answer(reply('Hello.'), reply('Not yet.'));
   await say('Hello?', 'hello');
+  await say('Did the Heron come in today?', 'heron');
 
-  const messages = messagesOf(model.requests[0]);
+  const [hello, heron] = model.requests;
+  const messages = messagesOf(hello);
   const runtime = messages.map(message => String(message.content)).join('\n');
   const [, told, day] =
     /\n- Today is ([A-Z][a-z]+day), March (\d+), 212\.\n/u.exec(runtime) ?? [];
@@ -316,12 +319,20 @@ it("characters.wren: Wren comes with the app switched off: in a new home she is 
   expect(runtime).toContain(
     '\n- Your phone is a gift from Sam. You and Sam write to each other on it.',
   );
-  expect(whatSheRead(model.requests[0])).toEqual([
+  expect(whatSheRead(hello)).toEqual([
     ...(weekday === 'Wednesday'
       ? ['## world · barge', 'The Heron is due tomorrow.']
       : []),
     '## world · weather',
     expect.stringMatching(/^[A-Z][^#]*\.$/u) as string,
+  ]);
+  expect(whatCameBack(hello)).toEqual([]);
+  expect(whatCameBack(heron)).toEqual([
+    '- The Heron is the packet barge, and under the Charter she has the water: every other boat on the stair gives way to the post. She is narrow and green, with a white band at the bow so that the keepers know her from a distance, and her horn is two long notes, which can be heard from the second lock.',
+    '',
+    '  She leaves Carrow on Tuesday, lies at the foot of the stair on Wednesday night, starts up at first light and ties up at the quay by the fourth lock in the middle of Thursday morning. The sack rides in the locked fore-cabin, and her pilot hands it up himself. She goes on to the top lock by evening, and on Friday at first light she comes back down and takes the outgoing post as she passes.',
+    '',
+    '  Ferrin has piloted her for nine years, and his mother before him. Besides the post she carries parcels, small goods for the market, and now and then a passenger on the deck bench, who is always cold.',
   ]);
   expect(await wire.world('wren')).toMatchObject({
     places: expect.arrayContaining([
@@ -335,6 +346,16 @@ it("characters.wren: Wren comes with the app switched off: in a new home she is 
         ]) as unknown,
       }),
     ]) as unknown,
+    lore: [
+      'The Canal Charter',
+      'The Dead Drawer',
+      'The Freeze',
+      'The Heron',
+      'The Hour Bell',
+      'The Lower Reach',
+      'The Seven Locks',
+      'The Upper Water',
+    ].map(title => ({title})),
   });
   expect(await wire.needs('wren')).toMatchObject({
     status: 'ok',
