@@ -1395,11 +1395,12 @@ export type WorldEnough = { left: number, of: number, };
 export type WorldEntry = { when: Timestamp, who: WorldHand, what: WorldDeed, place: WorldNamed, thing?: WorldNamed, doing?: WorldWords, };
 
 /**
- * A hand that changes a world: the world itself, the person, or a
- * character, by her id. A thing is from one, and a line of the journal
- * says whose deed it was.
+ * A hand that changes a world: the world itself, the person, a
+ * character, by her id, or one of the world's plugins, by its id and its
+ * name. A thing is from one, and a line of the journal says whose deed it
+ * was.
  */
-export type WorldHand = { "kind": "world" } | { "kind": "person" } | { "kind": "character", id: Identifier, };
+export type WorldHand = { "kind": "world" } | { "kind": "person" } | { "kind": "character", id: Identifier, } | { "kind": "plugin", id: Identifier, name: string, };
 
 /**
  * A kind a thing can be left as: its id, the name a person reads, the

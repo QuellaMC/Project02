@@ -120,15 +120,17 @@ pub struct WorldEnough {
     pub of: u32,
 }
 
-/// A hand that changes a world: the world itself, the person, or a
-/// character, by her id. A thing is from one, and a line of the journal
-/// says whose deed it was.
+/// A hand that changes a world: the world itself, the person, a
+/// character, by her id, or one of the world's plugins, by its id and its
+/// name. A thing is from one, and a line of the journal says whose deed it
+/// was.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WorldHand {
     World,
     Person,
     Character { id: Identifier },
+    Plugin { id: Identifier, name: String },
 }
 
 /// A character living in a world: her id and display name, the place she

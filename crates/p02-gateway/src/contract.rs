@@ -1327,6 +1327,7 @@ fn phone() -> (PhoneApp, Screen) {
 /// doing, a line of the journal about a thing and one that says what she
 /// started, each with the person's words, and a kind, which runs out; and
 /// the thing the person left.
+#[expect(clippy::too_many_lines, reason = "a thing from each hand")]
 fn world() -> (WorldView, WorldThing) {
     let id = |text: &str| Identifier::new(text).unwrap();
     let at = Timestamp::new("2026-11-26T09:00:00.000Z").unwrap();
@@ -1386,6 +1387,14 @@ fn world() -> (WorldView, WorldThing) {
                         "7e2a9c44-1b3d-4f5e-a6b7-c8d9e0f1a2b3",
                         words("Tofu", None, None),
                         WorldHand::Character { id: id("mira") },
+                    ),
+                    thing(
+                        "3c9e5a7b-8d2f-4e1a-b6c4-2f8e0d1a9b57",
+                        words("マス", None, Some("Trout")),
+                        WorldHand::Plugin {
+                            id: id("fishing"),
+                            name: "Fishing".to_owned(),
+                        },
                     ),
                     honey.clone(),
                 ],

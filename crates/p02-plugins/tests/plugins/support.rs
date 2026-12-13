@@ -273,7 +273,7 @@ impl Chats for Quiet {
     }
 }
 
-/// Who lives in her world: Mira alone.
+/// Who lives in her world: Mira alone; nothing hears when it changed.
 #[derive(Debug)]
 pub(crate) struct Alone;
 
@@ -281,6 +281,8 @@ impl LivingThere for Alone {
     fn now(&self) -> Vec<CharacterProfile> {
         vec![mira()]
     }
+
+    fn changed(&self) {}
 }
 
 /// An App Store nothing serves: no test of these reads it.

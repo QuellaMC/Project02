@@ -5628,9 +5628,29 @@
             "kind",
             "id"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "name": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "plugin"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "name"
+          ]
         }
       ],
-      "description": "A hand that changes a world: the world itself, the person, or a\ncharacter, by her id. A thing is from one, and a line of the journal\nsays whose deed it was."
+      "description": "A hand that changes a world: the world itself, the person, a\ncharacter, by her id, or one of the world's plugins, by its id and its\nname. A thing is from one, and a line of the journal says whose deed it\nwas."
     },
     "WorldKind": {
       "type": "object",

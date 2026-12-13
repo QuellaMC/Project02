@@ -3,6 +3,8 @@
 mod body;
 mod calendar;
 mod definition;
+mod host;
+mod kept;
 mod kind;
 mod living;
 mod need;
@@ -17,7 +19,6 @@ pub use living::{
     Place, RemoveError, Thing, TimesError, Used, View, WorldError, Written,
 };
 pub use need::{FULL, NeedsDefinition, NeedsDefinitionError, Speed, Step};
-pub use p02_box::Now;
 pub use plugin::{MAX_PLUGIN_BYTES, Plugin, it_may};
 
 /// The plugin a character lives in her world through: her package switches

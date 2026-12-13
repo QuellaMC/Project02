@@ -329,6 +329,99 @@ it("world.plugins-tell: what a plugin of her world tells her, which may name her
   ).toEqual([]);
 });
 
+it("world.plugins-move: a plugin of her world begins at the first read of it, her turn's, and sets a ring due then, which rings and puts a trout where she is: she is told of it as of any new thing, and the stream says her world changed before her turn ends; the person's look finds it from the plugin by name, with the journal's line; and when she eats it, her tool call reads what the plugin answers", async () => {
+  const model = await startModelServer();
+  const daemon = await startDaemon(
+    createHome({
+      'config.json': configJson({project02: model.settings}),
+      characters: {
+        juno: {
+          'project02.character.json': characterJson('juno', 'Juno', {
+            world: 'the-yard',
+          }),
+        },
+      },
+      worlds: {
+        'the-yard': {
+          ...yardPackage['the-yard'],
+          plugins: {
+            'fishing.js': pluginJs(
+              'fishing',
+              'Fishing',
+              "export function began() { world.rings.set({id: 'bite', at: 0}); }\n" +
+                'export function rang() {\n' +
+                "  world.things.put({place: 'kitchen', name: 'Trout', kind: 'food'});\n" +
+                '}\n' +
+                'export function used({her, thing}) {\n' +
+                '  return `${her.id} ate the ${thing.name.toLowerCase()} (${thing.kind}, ${thing.left} left).`;\n' +
+                '}',
+              {things: true},
+            ),
+          },
+        },
+      },
+    }),
+  );
+  const wire = wireOf(daemon);
+  const events = await openEvents(daemon);
+  const say = await converse(wire, 'juno');
+  const fishing = {kind: 'plugin', id: 'fishing', name: 'Fishing'};
+
+  model.answer(
+    reply('A fish.'),
+    calling(['world_use', {thing: 'trout'}]),
+    reply('Lovely.'),
+  );
+  await say('Anything new?', 'new');
+
+  const ended = await events.next(
+    frameOf('turn_completed', {clientMessageId: 'new'}),
+  );
+
+  expect(
+    events.frames
+      .slice(0, events.frames.indexOf(ended))
+      .filter(frameOf('world_changed', {world: 'the-yard'})),
+  ).toHaveLength(1);
+  expect(whereShe(model.requests[0])).toBe(
+    `- You are in The Kitchen. Here: Kettle; Trout (food, 1 left), which was not here before. From here you can go to The Garden ("garden"), or somewhere else. ${how}`,
+  );
+  expect(await wire.world('juno')).toMatchObject({
+    places: [
+      {
+        id: 'kitchen',
+        things: [
+          {name: {text: 'Kettle'}, from: {kind: 'world'}},
+          {name: {text: 'Trout'}, from: fishing, enough: {left: 1, of: 1}},
+        ],
+      },
+      {id: 'garden'},
+    ],
+    journal: [
+      {
+        who: fishing,
+        what: 'left',
+        place: {id: 'kitchen'},
+        thing: {name: {text: 'Trout'}},
+      },
+    ],
+  });
+
+  await say('Hungry?', 'hungry');
+
+  expect(toolResults(model.requests[2])).toEqual([
+    {
+      status: 'accepted',
+      pluginId: 'world',
+      toolName: 'world.use',
+      output: {
+        used: {name: 'Trout', left: 0},
+        then: 'juno ate the trout (food, 0 left).',
+      },
+    },
+  ]);
+});
+
 it("world.go: she goes to a place of her world's by its name in any case, and to somewhere new, which her world then holds; each answer says where she is and what is there, and her next turn's note says she is there", async () => {
   const model = await startModelServer();
   const home = yardHome(model);

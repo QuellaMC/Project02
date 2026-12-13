@@ -1,38 +1,46 @@
 //! A world's plugin: its one file, a script that exports its manifest
 //! beside any of the functions a world calls, made once for each text and
-//! kept, so a broken one is refused with its world's package; and what it
-//! tells her, by a call that only reads, its one global `world` holding the
-//! time.
+//! kept, so a broken one is refused with its world's package; and each call
+//! a world makes of it, on the `world` its host gives the call.
 
-use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use p02_box::{Itself, MemberError, Now, is_one_line};
+use p02_box::{Answer, Itself, MemberError, Now, is_one_line};
 use p02_contracts::TEXT_FILE_KIB;
 use p02_shared::Identifier;
-use rquickjs::{Ctx, Object};
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
+
+use crate::host::Host;
+use crate::kept::Kept;
 
 /// The format of a world plugin's manifest.
 const FORMAT: &str = "project02.world-plugin.v1";
 
 /// The functions a world calls, the only ones a plugin exports.
-const FUNCTIONS: [&str; 4] = ["began", "rang", "tells", "used"];
+const FUNCTIONS: [&str; 4] = [BEGAN, RANG, TELLS, USED];
+pub(crate) const BEGAN: &str = "began";
+pub(crate) const RANG: &str = "rang";
+pub(crate) const TELLS: &str = "tells";
+pub(crate) const USED: &str = "used";
 
-const TELLS: &str = "tells";
+/// Why a call that tells her, or makes a plugin, only reads.
+pub(crate) const TELLING: &str = "telling only reads";
 
 /// What a plugin's `tells` answers at most: its lines, and a line's
-/// characters.
+/// characters, as many as the line its `used` answers holds.
 const MOST_LINES: usize = 3;
 const MOST_LINE: usize = 200;
 
 /// What a plugin's `tells` answered when it is none of what it may answer.
 const UNTOLD: &str = "its answer is not up to three lines, each one line that is not blank, of 200 characters at \
      most";
+
+/// What a plugin's `used` answered when it is none of what it may answer.
+const UNSAID: &str = "its answer is not one line that is not blank, of 200 characters at most";
 
 /// The most a plugin's file weighs: what a text file of the home holds.
 pub const MAX_PLUGIN_BYTES: usize = TEXT_FILE_KIB * 1_024;
@@ -44,8 +52,8 @@ type Made = HashMap<String, Result<Arc<Plugin>, String>>;
 /// The plugins made, made once, and kept.
 static MADE: LazyLock<Mutex<Made>> = LazyLock::new(Mutex::default);
 
-/// A world's plugin: its manifest, every rule of it kept, whether it
-/// exports `tells`, and its text.
+/// A world's plugin: its manifest, every rule of it kept, which of the
+/// functions a world calls it exports, and its text.
 #[derive(PartialEq, Eq)]
 pub struct Plugin {
     id: Identifier,
@@ -54,7 +62,7 @@ pub struct Plugin {
     tint: String,
     wakes: bool,
     things: bool,
-    tells: bool,
+    functions: Vec<&'static str>,
     text: String,
 }
 
@@ -99,14 +107,6 @@ enum PluginFileError {
     Function { plugin: String, function: String },
 }
 
-/// What one call's `world` works on: the time the call is given. Every
-/// call of a plugin only reads.
-struct Host {
-    now: Now,
-    /// What the plugin keeps, which no call reaches: nothing.
-    storage: RefCell<Map<String, Value>>,
-}
-
 impl Plugin {
     /// The plugin `text`, its one file, makes, or why it makes none, in
     /// the words of the first rule it breaks: made once for each text, and
@@ -134,7 +134,14 @@ impl Plugin {
     }
 
     fn new(text: &str) -> Result<Self, PluginFileError> {
-        let exports = p02_box::exports(text, &Host::new(Now::epoch()))
+        let empty = Host::new(
+            Now::epoch(),
+            Some(TELLING),
+            Kept::default(),
+            Vec::new(),
+            None,
+        );
+        let exports = p02_box::exports(text, &empty)
             .map_err(|failure| PluginFileError::Script(failure.to_string()))?;
         let authored = match exports.manifest {
             None => return Err(PluginFileError::NoManifest),
@@ -160,7 +167,10 @@ impl Plugin {
             tint: authored.tint,
             wakes: authored.wakes,
             things: authored.things,
-            tells: exports.functions.iter().any(|function| function == TELLS),
+            functions: FUNCTIONS
+                .into_iter()
+                .filter(|function| exports.functions.iter().any(|named| named == function))
+                .collect(),
             text: text.to_owned(),
         })
     }
@@ -188,36 +198,71 @@ impl Plugin {
         &self.tint
     }
 
-    /// What the plugin tells `her`, in the place of id `place`, at `now`:
-    /// up to three lines, each one line that is not blank, of 200
-    /// characters at most; none when it exports no `tells`, or answers
-    /// `undefined`, `null` or `[]`.
+    /// Whether its manifest says it puts things in her world.
+    pub(crate) fn puts_things(&self) -> bool {
+        self.things
+    }
+
+    /// Whether it exports `function`, one of those a world calls.
+    pub(crate) fn exports(&self, function: &str) -> bool {
+        self.functions.contains(&function)
+    }
+
+    /// What its `function` answers `argument`, called on `host`.
+    ///
+    /// # Errors
+    ///
+    /// Why the call failed, as [`Plugin::failed`] says it: it threw,
+    /// refused, took too long or ran out of memory.
+    pub(crate) fn call(
+        &self,
+        function: &str,
+        host: &Rc<Host>,
+        argument: &Value,
+    ) -> Result<Answer, String> {
+        p02_box::call(&self.text, host, function, argument)
+            .map_err(|failure| self.failed(function, &failure))
+    }
+
+    /// That its call of `function` failed, for `why`, in a sentence naming
+    /// it and the call.
+    pub(crate) fn failed(&self, function: &str, why: &dyn fmt::Display) -> String {
+        format!("{}'s {function} failed: {why}", self.name)
+    }
+
+    /// What its `tells` tells her, called on `host` with `argument`: up to
+    /// three lines, each one line that is not blank, of 200 characters at
+    /// most; none when it answers `undefined`, `null` or `[]`.
     ///
     /// # Errors
     ///
     /// Why the call failed, in a sentence naming the plugin and the call:
     /// it threw, refused, took too long or ran out of memory, or answered
     /// anything else.
-    pub(crate) fn tells(
-        &self,
-        her: &Identifier,
-        place: &Identifier,
-        now: &Now,
-    ) -> Result<Vec<String>, String> {
-        if !self.tells {
-            return Ok(Vec::new());
-        }
+    pub(crate) fn tells(&self, host: &Rc<Host>, argument: &Value) -> Result<Vec<String>, String> {
+        self.call(TELLS, host, argument)?
+            .ok()
+            .and_then(lines)
+            .ok_or_else(|| self.failed(TELLS, &UNTOLD))
+    }
 
-        let failed = |why: &dyn fmt::Display| format!("{}'s tells failed: {why}", self.name);
-        let answer = p02_box::call(
-            &self.text,
-            &Host::new(now.clone()),
-            TELLS,
-            &json!({"her": {"id": her, "place": place}}),
-        )
-        .map_err(|failure| failed(&failure))?;
-
-        answer.ok().and_then(lines).ok_or_else(|| failed(&UNTOLD))
+    /// What its `used` answers her use of a thing of its, called on `host`
+    /// with `argument`: a line that is not blank, of 200 characters at
+    /// most; none when it answers `undefined` or `null`.
+    ///
+    /// # Errors
+    ///
+    /// Why the call failed, in a sentence naming the plugin and the call:
+    /// it threw, refused, took too long or ran out of memory, or answered
+    /// anything else.
+    pub(crate) fn used(&self, host: &Rc<Host>, argument: &Value) -> Result<Option<String>, String> {
+        self.call(USED, host, argument)?
+            .ok()
+            .and_then(|answer| match answer {
+                Value::Null => Some(None),
+                answer => told(answer).map(Some),
+            })
+            .ok_or_else(|| self.failed(USED, &UNSAID))
     }
 }
 
@@ -257,39 +302,6 @@ impl Authored {
     }
 }
 
-impl Host {
-    fn new(now: Now) -> Rc<Self> {
-        Rc::new(Self {
-            now,
-            storage: RefCell::default(),
-        })
-    }
-}
-
-impl p02_box::Host for Host {
-    const NAME: &'static str = "world";
-    const MODULE: &'static str = "plugin.js";
-
-    fn global<'js>(self: &Rc<Self>, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
-        let world = Object::new(ctx.clone())?;
-
-        world.set("time", p02_box::time(self, ctx)?)?;
-        Ok(world)
-    }
-
-    fn storage(&self) -> RefMut<'_, Map<String, Value>> {
-        self.storage.borrow_mut()
-    }
-
-    fn now(&self) -> &Now {
-        &self.now
-    }
-
-    fn only_reads(&self) -> Option<&'static str> {
-        Some("telling only reads")
-    }
-}
-
 /// What `plugins` may do together, a line each, as the person is told it:
 /// keep their own data, which every plugin does, then tell her what is
 /// happening there when one exports `tells`, put things in her world when
@@ -307,7 +319,7 @@ pub fn it_may(plugins: &[Arc<Plugin>]) -> Vec<String> {
     [
         (true, keep),
         (
-            any(|plugin| plugin.tells),
+            any(|plugin| plugin.exports(TELLS)),
             "Tell her what is happening there",
         ),
         (any(|plugin| plugin.things), "Put things in her world"),
@@ -323,20 +335,23 @@ pub fn it_may(plugins: &[Arc<Plugin>]) -> Vec<String> {
 }
 
 /// The lines `answer`, what a plugin's `tells` answered, tells her: none
-/// for `null` or `[]`; else up to three, each one line that is not blank,
-/// of 200 characters at most. None at all for anything else.
+/// for `null` or `[]`; else up to three, each a line as [`told`] takes it.
+/// None at all for anything else.
 fn lines(answer: Value) -> Option<Vec<String>> {
     match answer {
         Value::Null => Some(Vec::new()),
-        Value::Array(lines) if lines.len() <= MOST_LINES => lines
-            .into_iter()
-            .map(|line| match line {
-                Value::String(line) if is_one_line(&line) && line.chars().count() <= MOST_LINE => {
-                    Some(line)
-                }
-                _ => None,
-            })
-            .collect(),
+        Value::Array(lines) if lines.len() <= MOST_LINES => lines.into_iter().map(told).collect(),
+        _ => None,
+    }
+}
+
+/// The line `answer` is, when it is one line that is not blank, of 200
+/// characters at most.
+fn told(answer: Value) -> Option<String> {
+    match answer {
+        Value::String(line) if is_one_line(&line) && line.chars().count() <= MOST_LINE => {
+            Some(line)
+        }
         _ => None,
     }
 }
@@ -346,6 +361,7 @@ mod tests {
     use jiff::civil::date;
     use jiff::tz::TimeZone;
     use p02_core::{Begins, Calendar, Timestamp, WallClock};
+    use serde_json::json;
 
     use super::*;
 
@@ -530,10 +546,11 @@ mod tests {
         );
     }
 
-    /// A call reaches the language and `world`, and `world` holds the time
-    /// alone, read in her world's calendar where the person is.
+    /// A call reaches the language and `world`, which holds what its plugin
+    /// keeps, the time, read in her world's calendar where the person is,
+    /// and the things of her world.
     #[test]
-    fn a_call_reaches_the_language_and_world_time_and_nothing_else_in_her_worlds_calendar() {
+    fn a_call_reaches_the_language_and_world_and_nothing_else_and_reads_her_worlds_calendar() {
         let language: Vec<&str> = LANGUAGE.split_whitespace().collect();
         let barge = made(
             &json!({}),
@@ -564,13 +581,14 @@ mod tests {
                 Calendar::begun(Begins::new(3, 21, Some(212)).unwrap(), date(2026, 3, 7)),
             ),
         );
-        let id = |id: &str| Identifier::new(id).unwrap();
+        let host = Host::new(now, Some(TELLING), Kept::default(), Vec::new(), None);
 
         assert_eq!(
-            barge.tells(&id("wren"), &id("canal"), &now),
+            barge.tells(&host, &json!({"her": {"id": "wren", "place": "canal"}})),
             Ok(vec![
                 "beside the language: world; missing: 0".to_owned(),
-                "time: now local at next; importing: ReferenceError: could not load module \
+                "storage: get set remove; rings: set cancel list; time: now local at next; \
+                 things: put take list; importing: ReferenceError: could not load module \
                  'weather.js'"
                     .to_owned(),
                 "212-3-21 12:0, years: true".to_owned(),

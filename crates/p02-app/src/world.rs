@@ -8,10 +8,10 @@
 //! with a note, a thing removed, whoever it is from, her needs switched off
 //! or on, and the speed one of them grows at. Each is their own act, which
 //! asks nobody, made under a lease of the world's files, and each that
-//! changed the world says so on the stream, as does any look of the
-//! daemon's that finds something happened there by itself. Nothing tells
-//! her: she finds what was left when she is next told what is around her
-//! there, and feels her needs as they are.
+//! changed the world says so on the stream, as does any read of it that
+//! finds something happened there by itself, a look of the daemon's or a
+//! turn of hers. Nothing tells her: she finds what was left when she is
+//! next told what is around her there, and feels her needs as they are.
 //!
 //! While her translator stands between her and the person, by the rule
 //! that says so for their messages, her world is in her language and the
@@ -38,7 +38,7 @@ use p02_wire::{
 };
 use p02_world::{
     Deed, Entry, FULL, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, NeedsDefinition,
-    NeedsError, NeedsNow, RemoveError, Speed, Step, Thing, View,
+    NeedsError, NeedsNow, Plugin, RemoveError, Speed, Step, Thing, View, WorldDefinition,
 };
 
 use crate::character::{plan_sign_in, translator};
@@ -149,7 +149,7 @@ impl Daemon {
             her.with(
                 |living, files, now| match living.leave(files, &place, leaving, now) {
                     Ok(left) => Ok(LeaveThingOutcome::Ok {
-                        thing: Box::new(drawn(&left, false)),
+                        thing: Box::new(drawn(&left, false, her.plugins())),
                     }),
                     Err(LeaveError::Store(error)) => Err(Unreached::Failed(unreached(&error))),
                     Err(refusal) => Ok(not_left(&refusal)),
@@ -413,11 +413,17 @@ pub(crate) fn moved_out(world: &World, lodged: &[(Identifier, Identifier)]) {
             .is_ok_and(|mut files| LivingWorld::left(files.as_mut(), her, &now).unwrap_or(false));
 
         if left {
-            world.events.emit(Event::WorldChanged {
-                world: lived_in.clone(),
-            });
+            changed(&world.events, lived_in);
         }
     }
+}
+
+/// The stream says the world of id `world` changed, so that whatever shows
+/// it reads it again.
+fn changed(events: &Events, world: &Identifier) {
+    events.emit(Event::WorldChanged {
+        world: world.clone(),
+    });
 }
 
 /// The characters of `discovery` who live in the world of id `id` now, in
@@ -453,6 +459,10 @@ fn lives_in(settings: &CharacterSettings) -> Option<&WorldHere> {
 impl LivingThere for Residents {
     fn now(&self) -> Vec<CharacterProfile> {
         living_in(&self.world, &discover(self.world.home.root()), &self.id)
+    }
+
+    fn changed(&self) {
+        changed(&self.world.events, &self.id);
     }
 }
 
@@ -546,6 +556,15 @@ impl HerWorld {
         })
     }
 
+    /// The plugins of her world's package, while it is at hand.
+    fn plugins(&self) -> &[Arc<Plugin>] {
+        self.world
+            .package
+            .as_ref()
+            .map(WorldDefinition::plugins)
+            .unwrap_or_default()
+    }
+
     /// What `work` makes of her world now, read as its files keep it under
     /// their lease, on the calling thread, which waits on the disk. A look
     /// that found something happened there by itself says so on the stream
@@ -571,7 +590,7 @@ impl HerWorld {
         drop(files);
 
         if living.happened_by_itself() {
-            self.changed();
+            changed(&self.events, &self.world.id);
         }
 
         done
@@ -588,20 +607,12 @@ impl HerWorld {
             let outcome = work(&self).unwrap_or_else(T::from);
 
             if outcome.changed() {
-                self.changed();
+                changed(&self.events, &self.world.id);
             }
 
             outcome
         })
         .await
-    }
-
-    /// The stream says her world changed, so that whatever shows it reads
-    /// it again.
-    fn changed(&self) {
-        self.events.emit(Event::WorldChanged {
-            world: self.world.id.clone(),
-        });
     }
 }
 
@@ -612,6 +623,7 @@ impl HerWorld {
 /// translator stands between them.
 fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
     let translated = her.translator.is_some();
+    let plugins = her.plugins();
     let View {
         name,
         translation,
@@ -638,13 +650,13 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
             tint: place.tint().to_owned(),
             things: things
                 .iter()
-                .map(|thing| drawn(thing, translated))
+                .map(|thing| drawn(thing, translated, plugins))
                 .collect(),
         })
         .collect();
     let journal = journal
         .into_iter()
-        .map(|line| entry(line, &places, &doings, translated))
+        .map(|line| entry(line, &places, &doings, translated, plugins))
         .collect();
 
     WorldView {
@@ -819,9 +831,9 @@ fn not_set(refusal: &NeedsError) -> NeedsOutcome {
 }
 
 /// `thing` as a person sees it: its name and its note with what they wrote
-/// of each, the person's words for its name while `translated`, and whom
-/// they left it for.
-fn drawn(thing: &Thing, translated: bool) -> WorldThing {
+/// of each, the person's words for its name while `translated`, whom it is
+/// from, as [`hand`] gives it among `plugins`, and whom they left it for.
+fn drawn(thing: &Thing, translated: bool, plugins: &[Arc<Plugin>]) -> WorldThing {
     WorldThing {
         id: thing.id().to_owned(),
         name: words(
@@ -835,7 +847,7 @@ fn drawn(thing: &Thing, translated: bool) -> WorldThing {
             left: enough.left,
             of: enough.of,
         }),
-        from: hand(thing.from()),
+        from: hand(thing.from(), plugins),
         r#for: thing.for_whom().cloned(),
         came: thing.came().clone(),
         note: thing
@@ -864,11 +876,22 @@ fn done(what: &str, theirs: &BTreeMap<String, String>) -> WorldWords {
     words(what, None, theirs.get(what).map(String::as_str))
 }
 
-fn hand(hand: &Hand) -> WorldHand {
+/// `hand` as a person reads it: a plugin by its id and its name while it is
+/// among `plugins`, her world's, and as the world's own once it is not.
+fn hand(hand: &Hand, plugins: &[Arc<Plugin>]) -> WorldHand {
     match hand {
         Hand::World => WorldHand::World,
         Hand::Person => WorldHand::Person,
         Hand::Character(id) => WorldHand::Character { id: id.clone() },
+        Hand::Plugin(id) => {
+            plugins
+                .iter()
+                .find(|plugin| plugin.id() == id)
+                .map_or(WorldHand::World, |plugin| WorldHand::Plugin {
+                    id: id.clone(),
+                    name: plugin.name().to_owned(),
+                })
+        }
     }
 }
 
@@ -876,13 +899,15 @@ fn hand(hand: &Hand) -> WorldHand {
 /// with, each with the person's form it kept of that name, their words for
 /// it only while `translated`; or, where it kept none, the person's form of
 /// the place or the thing of its id among `places` while it goes by that
-/// name; and what she started, in her words, with theirs for it among
-/// `doings`, on a line that says she did.
+/// name; whose deed it was, as [`hand`] gives it among `plugins`; and what
+/// she started, in her words, with theirs for it among `doings`, on a line
+/// that says she did.
 fn entry(
     entry: Entry,
     places: &[WorldPlace],
     doings: &BTreeMap<String, String>,
     translated: bool,
+    plugins: &[Arc<Plugin>],
 ) -> WorldEntry {
     let place = places
         .iter()
@@ -898,7 +923,7 @@ fn entry(
 
     WorldEntry {
         when: entry.when,
-        who: hand(&entry.who),
+        who: hand(&entry.who, plugins),
         what: match entry.what {
             Deed::Went => WorldDeed::Went,
             Deed::Made => WorldDeed::Made,
