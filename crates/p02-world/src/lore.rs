@@ -1,7 +1,8 @@
 //! What is known about a world: its lore, passages of background that come
 //! with its package, each a small text file of its own, `# ` and its title
 //! on the first line, the words that bring it to mind on the second, and
-//! then the passage, written about the world.
+//! then the passage, written about the world; and which of them a line
+//! brings to mind.
 
 use p02_core::is_one_line;
 
@@ -12,6 +13,9 @@ const MOST_WORD: usize = 40;
 
 /// The most words that bring a passage to mind.
 const MOST_WORDS: usize = 16;
+
+/// The most passages a line brings to mind.
+const MOST_BROUGHT: usize = 3;
 
 /// What separates the words that bring a passage to mind: a comma, as
 /// English writes it, and as Japanese and Chinese do.
@@ -93,6 +97,44 @@ impl Passage {
     pub fn title(&self) -> &str {
         &self.title
     }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+/// The passages of a world's `lore` that `line` brings to mind: the first
+/// three, in the world's order, of those whose words it holds. Letter case
+/// is ignored. A word is found where its characters stand in the line,
+/// except that a word beginning with an ASCII letter or digit is not found
+/// right after another ASCII letter or digit, and one ending with an ASCII
+/// letter or digit is not found right before one. So `lock` is found in
+/// "the lock." and in "Lock?" and not in "clock" or "locks", `the sea` is
+/// not found in "the seat", and `湖` is found anywhere, because Japanese
+/// puts no spaces between words.
+#[must_use]
+pub fn brought_to_mind<'a>(lore: &'a [Passage], line: &str) -> Vec<&'a Passage> {
+    let line = line.to_lowercase();
+    let letter_or_digit = |character: Option<char>| {
+        character.is_some_and(|character| character.is_ascii_alphanumeric())
+    };
+    let holds = |word: &str| {
+        let word = word.to_lowercase();
+        let (first, last) = (word.chars().next(), word.chars().next_back());
+
+        line.char_indices().any(|(at, _)| {
+            line[at..].starts_with(&word)
+                && !(letter_or_digit(first) && letter_or_digit(line[..at].chars().next_back()))
+                && !(letter_or_digit(last)
+                    && letter_or_digit(line[at + word.len()..].chars().next()))
+        })
+    };
+
+    lore.iter()
+        .filter(|passage| passage.words.iter().any(|word| holds(word)))
+        .take(MOST_BROUGHT)
+        .collect()
 }
 
 #[cfg(test)]
@@ -162,6 +204,49 @@ mod tests {
             let refused = Passage::made("the-heron", file).unwrap_err();
 
             assert_eq!(refused.to_string(), refusal, "{file:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_brings_to_mind_the_first_three_passages_in_the_worlds_order_whose_words_it_holds() {
+        let lore = [
+            passage("bench", "The Bench", &["Bench"], "Built from a barn door."),
+            passage(
+                "heron",
+                "The Heron",
+                &["heron", "packet barge"],
+                "The post's barge.",
+            ),
+            passage("lake", "The Lake", &["湖"], "Above the seventh lock."),
+            passage("lock", "The Lock", &["lock"], "The fourth of seven."),
+            passage("sea", "The Sea", &["the sea"], "Nobody here has seen it."),
+        ];
+
+        for (line, brought) in [
+            ("bench", vec!["bench"]),
+            ("Is the LOCK open?", vec!["lock"]),
+            ("(lock)", vec!["lock"]),
+            ("lockが開かない", vec!["lock"]),
+            ("門のlock", vec!["lock"]),
+            ("a clock", vec![]),
+            ("two locks", vec![]),
+            ("lock9", vec![]),
+            ("Did the packet barge come?", vec!["heron"]),
+            ("down to the sea!", vec!["sea"]),
+            ("the seat", vec![]),
+            ("琵琶湖のほとり", vec!["lake"]),
+            (
+                "The heron by the lock, the bench and the sea",
+                vec!["bench", "heron", "lock"],
+            ),
+            ("Good morning.", vec![]),
+        ] {
+            let names: Vec<&str> = brought_to_mind(&lore, line)
+                .into_iter()
+                .map(Passage::name)
+                .collect();
+
+            assert_eq!(names, brought, "{line:?}");
         }
     }
 }

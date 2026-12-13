@@ -11,6 +11,7 @@ import {
   createHome,
   level,
   needsStood,
+  passageMd,
   pluginJs,
   worldJson,
 } from './harness/home.ts';
@@ -23,6 +24,7 @@ import {
   startModelServer,
   systemLines,
   toolResults,
+  whatCameBack,
   whatSheRead,
   type Answer,
   type ModelRequest,
@@ -120,6 +122,39 @@ async function stop(daemon: Daemon): Promise<void> {
 /** The yard's package, as a home's `worlds` folder holds it. */
 const yardPackage = {
   'the-yard': {'project02.world.json': worldJson(yard)},
+};
+
+/** A plugin of the yard's that tells her it is raining, naming her and the place she is in. */
+const rain = pluginJs(
+  'rain',
+  'The Rain',
+  'export function tells({her}) {\n' +
+    "  return ['It is raining on the yard.', her.id + ' hears it in ' + her.place + '.'];\n" +
+    '}',
+);
+
+/** What is known about the yard: four passages, in the order of their files' names, the first of two paragraphs. */
+const yardLore = {
+  'bench.md': passageMd(
+    'The Bench',
+    ['bench'],
+    'Grandfather built the bench from the old barn door.\n\nIt wobbles if two sit at one end.',
+  ),
+  'gate.md': passageMd(
+    'The Gate',
+    ['gate', 'latch'],
+    'The gate sticks in wet weather.',
+  ),
+  'hens.md': passageMd(
+    'The Hens',
+    ['hen', 'hens', 'eggs'],
+    'Three hens, each named after an aunt.',
+  ),
+  'kettle.md': passageMd(
+    'The Kettle',
+    ['kettle', 'tea'],
+    'The kettle whistles half a note flat.',
+  ),
 };
 
 /** A home where its characters answer through `model`, Juno among them, who lives in the yard, and Zeta, whose package names no world. */
@@ -289,13 +324,7 @@ it("world.plugins-tell: what a plugin of her world tells her, which may name her
       'the-yard': {
         ...yardPackage['the-yard'],
         plugins: {
-          'rain.js': pluginJs(
-            'rain',
-            'The Rain',
-            'export function tells({her}) {\n' +
-              "  return ['It is raining on the yard.', her.id + ' hears it in ' + her.place + '.'];\n" +
-              '}',
-          ),
+          'rain.js': rain,
           'storm.js': pluginJs(
             'storm',
             'The Storm',
@@ -1726,6 +1755,20 @@ const minato = {
   ],
 };
 
+/** What is known about Minato, in Kana's language: its café, and its tofu, which the world calls by its name in Latin letters. */
+const minatoLore = {
+  'kissa.md': passageMd(
+    '喫茶店',
+    ['喫茶店', 'コーヒー'],
+    '喫茶店は港へ下りる坂の途中にある。\n\n朝は漁から戻った人たちでいっぱいになる。',
+  ),
+  'tofu.md': passageMd(
+    'Tofu',
+    ['Tofu'],
+    '角の豆腐屋が毎朝作り、昼には売り切れる。',
+  ),
+};
+
 /** The names of Kana's world in English, in the order a request lists the Japanese: the world's, then each place's and its things'. */
 const inEnglish = completion(
   JSON.stringify(['The Harbour Town', 'The Room', 'Bed', 'Tofu', 'The Café']),
@@ -1745,7 +1788,7 @@ const refused: Answer = {
   body: {error: {message: 'No translations today.'}},
 };
 
-/** A home where Kana, whose package says she speaks Japanese, lives in Minato and notes how one word of hers is put, answers through `model`, the person going by Sam and choosing no language of theirs; with the packages of `others`, by character id, and the yard's for them to live in. */
+/** A home where Kana, whose package says she speaks Japanese, lives in Minato, which comes with its lore, and notes how one word of hers is put, answers through `model`, the person going by Sam and choosing no language of theirs; with the packages of `others`, by character id, and the yard's for them to live in. */
 function kanaHome(
   model: ModelServer,
   others: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
@@ -1765,7 +1808,7 @@ function kanaHome(
       ...others,
     },
     worlds: {
-      minato: {'project02.world.json': worldJson(minato)},
+      minato: {'project02.world.json': worldJson(minato), lore: minatoLore},
       ...yardPackage,
     },
   });
@@ -2053,4 +2096,90 @@ it('world.not-translated: what the person leaves that cannot be put into her lan
     'Tofu',
   ]);
   expect(world.journal).toEqual([]);
+});
+
+it("world.lore: a passage of her world's lore comes back to her whole, its paragraphs kept, as a memory of her own, when the person's line holds one of its words in any capitals, and her world's notes and what its plugins tell her are as they were; a line that holds its words only inside longer ones, or touches nothing, brings none, and a line that touches four brings the first three in her world's order", async () => {
+  const model = await startModelServer();
+  const say = await converse(
+    wireOf(
+      await startDaemon(
+        createHome({
+          'config.json': configJson({project02: model.settings}),
+          characters: {
+            juno: {
+              'project02.character.json': characterJson('juno', 'Juno', {
+                world: 'the-yard',
+              }),
+            },
+          },
+          worlds: {
+            'the-yard': {
+              ...yardPackage['the-yard'],
+              plugins: {'rain.js': rain},
+              lore: yardLore,
+            },
+          },
+        }),
+      ),
+    ),
+    'juno',
+  );
+  const bench = [
+    '- Grandfather built the bench from the old barn door.',
+    '',
+    '  It wobbles if two sit at one end.',
+  ];
+
+  model.answer(
+    reply('It does.'),
+    reply('Mind the latch.'),
+    reply('Morning.'),
+    reply('All at once?'),
+  );
+  await say('Does the BENCH still wobble?', 'bench');
+  await say('Then we went through the gateway.', 'inside');
+  await say('Good morning!', 'nothing');
+  await say('Kettle on, then the gate, the hens and the bench.', 'four');
+
+  const [touched, inside, nothing, four] = model.requests;
+
+  expect(whatCameBack(touched)).toEqual(bench);
+  expect(whatSheRead(touched)).toEqual([
+    '## world · rain',
+    'It is raining on the yard.',
+    'juno hears it in kitchen.',
+  ]);
+  expect(whereShe(touched)).toBe(
+    `- You are in The Kitchen. Here: Kettle. From here you can go to The Garden ("garden"), or somewhere else. ${how}`,
+  );
+  expect(whatCameBack(inside)).toEqual([]);
+  expect(whatCameBack(nothing)).toEqual([]);
+  expect(whatCameBack(four)).toEqual([
+    ...bench,
+    '- The gate sticks in wet weather.',
+    '- Three hens, each named after an aunt.',
+  ]);
+});
+
+it("world.lore-translated: with her translator between them, a passage of her world's lore comes back to her for a word of the line as it reached her, in her language, and not for a word the person wrote", async () => {
+  const model = await startModelServer();
+  const say = await converse(
+    wireOf(await startDaemon(kanaHome(model))),
+    'kana',
+  );
+
+  model.answer(
+    completion('喫茶店で豆腐を食べようか？'),
+    reply('いいね、行こう。'),
+    completion("Sounds good, let's go."),
+  );
+  await say('Shall we have tofu at the café?', 'cafe');
+
+  const [hers] = model.requests.filter(isHers);
+
+  expect(whatCameBack(hers)).toEqual([
+    '- 喫茶店は港へ下りる坂の途中にある。',
+    '',
+    '  朝は漁から戻った人たちでいっぱいになる。',
+  ]);
 });

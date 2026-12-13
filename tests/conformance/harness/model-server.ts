@@ -330,15 +330,28 @@ export function systemLines(
 export function whatSheRead(
   request: ModelRequest | undefined,
 ): readonly string[] {
+  return inFence(request, 'something_you_read');
+}
+
+/** What came back to her in a request as her own memories, in the message her turn opens with: each a bullet and the lines under it, none when nothing came back. */
+export function whatCameBack(
+  request: ModelRequest | undefined,
+): readonly string[] {
+  return inFence(request, 'memories');
+}
+
+/** The lines inside the fence `tag` of the message a request's turn opens with, none when it has no such fence. */
+function inFence(
+  request: ModelRequest | undefined,
+  tag: string,
+): readonly string[] {
   const lines = String(
     messagesOf(request).findLast(message => message.role === 'user')?.content,
   ).split('\n');
-  const opened = lines.indexOf('<something_you_read>');
+  const opened = lines.indexOf(`<${tag}>`);
 
   // Past the fence's tag and the line that says what is inside it.
-  return opened < 0
-    ? []
-    : lines.slice(opened + 2, lines.indexOf('</something_you_read>'));
+  return opened < 0 ? [] : lines.slice(opened + 2, lines.indexOf(`</${tag}>`));
 }
 
 /** The note just before the one on where she is in her world, which is the note of herself when her world has anything to say of her. */
