@@ -260,7 +260,7 @@ it('characters.package-version-upgrade: her first start and each new version of 
   });
 });
 
-it("characters.wren: Wren comes with the app switched off: in a new home she is there, off, with her portrait; switched on, she is sent her description in the order of her files, she is in the first place of Sevenlock, told the day it is there, the host's weekday in the year 212, her need of her own is among her needs, and her phone is a gift from the person", async () => {
+it("characters.wren: Wren comes with the app switched off: in a new home she is there, off, with her portrait; switched on, she is sent her description in the order of her files, she is in the first place of Sevenlock, told the day it is there, the host's weekday in the year 212, her need of her own is among her needs, and her phone is a gift from the person; Sevenlock's Weather tells her how it is outside, and on a Wednesday its Barge that the Heron is due, as something she read; and the person's look finds Fishing's rod at the quay", async () => {
   const model = await startModelServer();
   const wire = wireOf(
     await startDaemon(
@@ -315,6 +315,26 @@ it("characters.wren: Wren comes with the app switched off: in a new home she is 
   expect(runtime).toContain(
     '\n- Your phone is a gift from Sam. You and Sam write to each other on it.',
   );
+  expect(whatSheRead(model.requests[0])).toEqual([
+    ...(weekday === 'Wednesday'
+      ? ['## world · barge', 'The Heron is due tomorrow.']
+      : []),
+    '## world · weather',
+    expect.stringMatching(/^[A-Z][^#]*\.$/u) as string,
+  ]);
+  expect(await wire.world('wren')).toMatchObject({
+    places: expect.arrayContaining([
+      expect.objectContaining({
+        id: 'quay',
+        things: expect.arrayContaining([
+          expect.objectContaining({
+            name: {text: 'Fishing rod'},
+            from: {kind: 'plugin', id: 'fishing', name: 'Fishing'},
+          }),
+        ]) as unknown,
+      }),
+    ]) as unknown,
+  });
   expect(await wire.needs('wren')).toMatchObject({
     status: 'ok',
     her: {id: 'wren', place: 'loft'},

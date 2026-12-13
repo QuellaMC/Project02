@@ -1499,6 +1499,54 @@ test('page.add-character: a character file, her folder zipped with her world bes
   ]);
 });
 
+test("page.add-wren: Wren's folder, zipped, shows that she comes with the app and lives in Sevenlock, already here, with its places, its three plugins, The Barge, Fishing and Weather, and what they may do", async ({
+  page,
+}) => {
+  const {daemon} = await miraHome({});
+  const folder = new URL(
+    '../../crates/p02-characters/packages/wren/',
+    import.meta.url,
+  );
+  const description = new URL('description/', folder);
+  const file = zipOf({
+    wren: {
+      'project02.character.json': readFileSync(
+        new URL('project02.character.json', folder),
+      ),
+      description: Object.fromEntries(
+        readdirSync(description).map(name => [
+          name,
+          readFileSync(new URL(name, description)),
+        ]),
+      ),
+    },
+  });
+  const livesIn = group(page, 'She Lives In');
+
+  await page.goto(daemon.url);
+  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await chooseFile(page, entry(page, 'Add Character'), 'wren.zip', file);
+  await expect(page.getByRole('heading', {name: 'Wren'})).toBeVisible();
+  await expect(page.getByText('Wren comes with the app.')).toBeVisible();
+  await expect(livesIn.getByText('Sevenlock', {exact: true})).toBeVisible();
+  await expect(livesIn.locator('.ui-badge')).toHaveText('Already Here');
+  await expect(
+    livesIn.getByRole('img', {
+      name: 'The Loft, The Post Room, The Quay, The Market, The Capstan, The Hill Path, The Top Lock',
+    }),
+  ).toBeVisible();
+  await expect(
+    livesIn.getByRole('img', {name: 'The Barge, Fishing, Weather'}),
+  ).toBeVisible();
+  await expect(livesIn.locator('.value')).toHaveText(['7 Places', '3 Plugins']);
+  await expect(group(page, 'Its Plugins May').locator('.label')).toHaveText([
+    'Keep their own data',
+    'Tell her what is happening there',
+    'Put things in her world',
+    'Wake her when something happens',
+  ]);
+});
+
 test('page.add-character-refused: a file too large to be a character file, and one that holds none, are each refused in plain words in place of a preview; Cancel goes back, and nothing is added', async ({
   page,
 }) => {
