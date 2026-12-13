@@ -207,6 +207,18 @@ export function pluginJs(
   })};\n\n${script}\n`;
 }
 
+/**
+ * A passage of a world's lore, as its `lore` folder holds it: `# ` and its
+ * title, the words that bring it to mind separated by commas, and its text.
+ */
+export function passageMd(
+  title: string,
+  words: readonly string[],
+  text: string,
+): string {
+  return `# ${title}\n${words.join(', ')}\n\n${text}\n`;
+}
+
 /** A need as her world keeps it at its ordinary pace, at `strength`. */
 export function level(strength: number): {
   readonly strength: number;

@@ -11,6 +11,7 @@ import {
   createHome,
   level,
   needsStood,
+  passageMd,
   pluginJs,
   worldJson,
   zipOf,
@@ -1379,7 +1380,7 @@ test('page.settings-advanced: the Advanced switch shows what most people never n
   await expect(page.getByText('No character uses it right now.')).toBeVisible();
 });
 
-test('page.add-character: a character file, her folder zipped with her world beside her, shows who she is, what she comes with, and where she lives, her world coming with her, with its places, its plugins and what they may do; Add brings her into the sidebar and she answers in the chat; removed, she leaves the window, and added again her chat is still hers and her world already here', async ({
+test('page.add-character: a character file, her folder zipped with her world beside her, shows who she is, what she comes with, and where she lives, her world coming with her, with its places, its plugins and what they may do, and the titles of its lore; Add brings her into the sidebar and she answers in the chat; removed, she leaves the window, and added again her chat is still hers and her world already here', async ({
   page,
 }) => {
   const {model, home, daemon} = await miraHome({});
@@ -1416,6 +1417,18 @@ test('page.add-character: a character file, her folder zipped with her world bes
             "export function tells() { return ['It is windy.']; }",
           ),
         },
+        lore: {
+          '01-the-lamp.md': passageMd(
+            'The Lamp',
+            ['lamp'],
+            'The lamp is lit at dusk.',
+          ),
+          '02-the-bay.md': passageMd(
+            'The Bay',
+            ['bay'],
+            'The boats come in on the tide.',
+          ),
+        },
       },
     },
   });
@@ -1446,7 +1459,14 @@ test('page.add-character: a character file, her folder zipped with her world bes
     livesIn.getByRole('img', {name: 'The Lighthouse, The Beach'}),
   ).toBeVisible();
   await expect(livesIn.getByRole('img', {name: 'Weather'})).toBeVisible();
-  await expect(livesIn.locator('.value')).toHaveText(['2 Places', '1 Plugin']);
+  await expect(
+    livesIn.getByText('The Lamp, The Bay', {exact: true}),
+  ).toBeVisible();
+  await expect(livesIn.locator('.value')).toHaveText([
+    '2 Places',
+    '1 Plugin',
+    '2 Passages',
+  ]);
   await expect(group(page, 'Its Plugins May').locator('.label')).toHaveText([
     'Keep its own data',
     'Tell her what is happening there',
@@ -1499,7 +1519,7 @@ test('page.add-character: a character file, her folder zipped with her world bes
   ]);
 });
 
-test("page.add-wren: Wren's folder, zipped, shows that she comes with the app and lives in Sevenlock, already here, with its places, its three plugins, The Barge, Fishing and Weather, and what they may do", async ({
+test("page.add-wren: Wren's folder, zipped, shows that she comes with the app and lives in Sevenlock, already here, with its places, its three plugins, The Barge, Fishing and Weather, and what they may do, and the eight passages of its lore", async ({
   page,
 }) => {
   const {daemon} = await miraHome({});
@@ -1538,7 +1558,11 @@ test("page.add-wren: Wren's folder, zipped, shows that she comes with the app an
   await expect(
     livesIn.getByRole('img', {name: 'The Barge, Fishing, Weather'}),
   ).toBeVisible();
-  await expect(livesIn.locator('.value')).toHaveText(['7 Places', '3 Plugins']);
+  await expect(livesIn.locator('.value')).toHaveText([
+    '7 Places',
+    '3 Plugins',
+    '8 Passages',
+  ]);
   await expect(group(page, 'Its Plugins May').locator('.label')).toHaveText([
     'Keep their own data',
     'Tell her what is happening there',

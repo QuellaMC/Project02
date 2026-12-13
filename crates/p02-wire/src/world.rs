@@ -1,13 +1,14 @@
 //! Her world as the person sees it: its places, the things in each, who is
-//! where, doing what or asleep, what happened there, and its plugins, read
-//! whether she runs or not; and what came of the person's hand in it, a
-//! thing left in a place with a note, a thing removed, their say on whether
-//! a plugin of it may wake her, and a plugin added from a file, looked at
-//! first, or removed. Each is the person's own act, which asks nobody, and
-//! nothing tells her of it: she finds what was left when she is next told
-//! what is around her there. Its names and notes, and what she says she is
-//! doing, are in her language, and each carries the person's form beside
-//! it when they read another, as a message does.
+//! where, doing what or asleep, what happened there, its plugins and what
+//! is known about it, read whether she runs or not; and what came of the
+//! person's hand in it, a thing left in a place with a note, a thing
+//! removed, their say on whether a plugin of it may wake her, and a plugin
+//! added from a file, looked at first, or removed. Each is the person's own
+//! act, which asks nobody, and nothing tells her of it: she finds what was
+//! left when she is next told what is around her there. Its names and
+//! notes, and what she says she is doing, are in her language, and each
+//! carries the person's form beside it when they read another, as a message
+//! does; what is known about it is as its package words it.
 
 use p02_core::{SpeakerName, Timestamp};
 use p02_shared::Identifier;
@@ -23,7 +24,8 @@ use ts_rs::TS;
     rename_all_fields = "camelCase"
 )]
 pub enum WorldOutcome {
-    Ok(WorldView),
+    // Boxed, since the view is many times the size of a refusal.
+    Ok(Box<WorldView>),
     Refused {
         reason: WorldRefusal,
         message: String,
@@ -47,8 +49,9 @@ pub enum WorldRefusal {
 /// their order, each with its things in the order they came; who is where
 /// and since when, each character the home has by her display name; the
 /// newest 200 lines of its journal, newest first; the kinds a thing can be
-/// left as; and its plugins, its package's, then those the person added,
-/// in the order they added them.
+/// left as; its plugins, its package's, then those the person added, in
+/// the order they added them; and its lore, the passages its package
+/// holds, in their order, none when no package of it is here.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct WorldView {
@@ -59,6 +62,7 @@ pub struct WorldView {
     pub journal: Vec<WorldEntry>,
     pub kinds: Vec<WorldKind>,
     pub plugins: Vec<WorldPlugin>,
+    pub lore: Vec<WorldPassage>,
 }
 
 /// A name or a note of her world: `text`, as her world has it, which she
@@ -244,6 +248,18 @@ pub struct WorldPlugin {
     pub may_wake: bool,
     /// Whether the person added it: only such a plugin can be removed.
     pub added: bool,
+}
+
+/// A passage of what is known about a world, as its package words it: its
+/// name, its file's without `.md`; its title; the words that bring it to
+/// her mind, in their order; and its text, its own line breaks and blank
+/// lines kept.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+pub struct WorldPassage {
+    pub name: String,
+    pub title: String,
+    pub words: Vec<String>,
+    pub text: String,
 }
 
 /// A thing the person leaves her in a place of her world: its name, one

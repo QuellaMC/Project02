@@ -1563,6 +1563,24 @@ button.bubble {
   gap: 8px;
 }
 
+/* A passage on Lore, each part on one line and cut short where it ends: its title, which gives way to nothing but the row's own width, then its first words, quiet, in what the title leaves. */
+.lore-title,
+.lore-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lore-title {
+  flex: 0 1 auto;
+}
+
+.lore-words {
+  flex: 1 1 0;
+  text-align: right;
+}
+
 /* A value that is no setting but what something is, read as plainly as a row's name. */
 .value-label {
   color: var(--label);
@@ -2050,6 +2068,37 @@ img.face {
   color: #ffffff;
 }
 
+/* Words that nothing changes, a pill each, on the card's colour. */
+.word-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.word-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  font-size: 14px;
+}
+
+/* Long text in a card that nothing changes, its line breaks and blank lines as written. */
+.prose {
+  margin: 0;
+  padding: 18px 20px 20px;
+  font-size: 15px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .drill {
   flex: none;
   display: inline-flex;
@@ -2327,6 +2376,15 @@ a.button-pill {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* The titles of what is known about her world in the preview, quiet on one line, cut short where the row ends. */
+.preview-titles {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--secondary);
 }
 
 .preview-end {

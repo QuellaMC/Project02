@@ -223,6 +223,14 @@ export type SettingsPage =
       /** What the daemon said when adding the app did not land. */
       readonly problem?: string;
     }
+  /** What is known about her world, its lore, from her page. */
+  | {readonly kind: 'lore'; readonly characterId: string}
+  /** A passage of her world's lore, by its name, from Lore. */
+  | {
+      readonly kind: 'passage';
+      readonly characterId: string;
+      readonly passage: string;
+    }
   /**
    * A plugin of her world, from her page; while `removing`, asking whether
    * to remove it, with what the daemon said when removing it did not land.
@@ -1391,6 +1399,8 @@ function characterOfPage(page: SettingsPage): string | undefined {
     case 'app':
     case 'get-apps':
     case 'app-file':
+    case 'lore':
+    case 'passage':
     case 'world-plugin':
     case 'plugin-file':
       return page.characterId;

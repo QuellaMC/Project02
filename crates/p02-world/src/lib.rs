@@ -8,6 +8,7 @@ mod host;
 mod kept;
 mod kind;
 mod living;
+mod lore;
 mod need;
 mod plugin;
 mod wake;
@@ -21,6 +22,7 @@ pub use living::{
     Deed, Enough, Entry, Hand, Here, LeaveError, Leaving, LivingWorld, Made, Named, NeedsError,
     Place, PluginView, RemoveError, Thing, TimesError, Used, View, WorldError, Written,
 };
+pub use lore::{Passage, PassageError, brought_to_mind};
 pub use need::{FULL, NeedsDefinition, NeedsDefinitionError, Speed, Step};
 pub use plugin::{MAX_PLUGIN_BYTES, Plugin, it_may};
 pub use wake::{let_wake, next_wake};

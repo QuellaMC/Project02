@@ -173,11 +173,12 @@ function ComesWith({
 /**
  * Where she would live: her world, with how it stands, its places as tiles
  * with how many there are, and its plugins likewise, with what they may
- * do; for a world that is not here, what her file names, and why she would
+ * do, and the titles of what is known about it with how many there are;
+ * for a world that is not here, what her file names, and why she would
  * live in none under it.
  */
 function LivesIn({world}: {readonly world: WorldPreview}) {
-  const {name, standing, places, plugins, note} = worldOffered(world);
+  const {name, standing, places, plugins, lore, note} = worldOffered(world);
 
   return (
     <>
@@ -194,6 +195,13 @@ function LivesIn({world}: {readonly world: WorldPreview}) {
         )}
         {plugins === undefined ? null : (
           <Tiles tiles={plugins.tiles} count={plugins.count} />
+        )}
+        {lore === undefined ? null : (
+          <Cell>
+            <SolidTile icon="book" tint="indigo" size={26} />
+            <span className="label preview-titles">{lore.titles}</span>
+            <span className="value">{lore.count}</span>
+          </Cell>
         )}
       </Group>
       {plugins === undefined ? null : (

@@ -43,8 +43,9 @@ use p02_wire::{
     SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
     StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
     TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
-    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPlace,
-    WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView, WorldWords,
+    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPassage,
+    WorldPlace, WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView,
+    WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -712,6 +713,7 @@ fn written() -> Vec<(&'static str, Value)> {
                         "Keep its own data".to_owned(),
                         "Tell her what is happening there".to_owned(),
                     ],
+                    lore: vec!["The Lamp".to_owned(), "The Bay".to_owned()],
                     standing: WorldStanding::ComesWithHer,
                 })),
             },
@@ -1058,7 +1060,7 @@ fn written() -> Vec<(&'static str, Value)> {
                     .to_owned(),
             },
         ),
-        value("WorldOutcome", &WorldOutcome::Ok(port)),
+        value("WorldOutcome", &WorldOutcome::Ok(Box::new(port))),
         value(
             "WorldOutcome",
             &WorldOutcome::Refused {
@@ -1384,8 +1386,9 @@ fn phone() -> (PhoneApp, Screen) {
 /// times and seen by her, the others with the person's words for their
 /// names, but one that is the same in both; where she is and what she is
 /// doing, a line of the journal about a thing and one that says what she
-/// started, each with the person's words, and a kind, which runs out; and
-/// the thing the person left.
+/// started, each with the person's words, a kind, which runs out, and a
+/// passage of what is known about it, in her words alone; and the thing the
+/// person left.
 #[expect(clippy::too_many_lines, reason = "a thing from each hand")]
 fn world() -> (WorldView, WorldThing) {
     let id = |text: &str| Identifier::new(text).unwrap();
@@ -1509,6 +1512,12 @@ fn world() -> (WorldView, WorldThing) {
                 wakes: true,
                 may_wake: false,
                 added: true,
+            }],
+            lore: vec![WorldPassage {
+                name: "tofu".to_owned(),
+                title: "豆腐屋".to_owned(),
+                words: vec!["豆腐".to_owned(), "Tofu".to_owned()],
+                text: "角の豆腐屋が毎朝作る。\n\n昼には売り切れる。".to_owned(),
             }],
         },
         honey,

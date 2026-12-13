@@ -5,12 +5,12 @@
 //! package's descriptor is read as hers is.
 
 use std::io;
-use std::path::Path;
 
 use p02_shared::PathEntry;
 
 use crate::descriptor::{CharacterDefinition, MAX_DESCRIPTOR_BYTES};
 use crate::discovery::{PackageKind, PackageProblem};
+use crate::folder::{FolderFile, FolderRule, folder_files, is_passed_over};
 
 /// The file that says who she is, the one every package has.
 pub const PACKAGE_DESCRIPTOR: &str = "project02.character.json";
@@ -26,16 +26,24 @@ const PORTRAITS: [&str; 4] = [
     "portrait.webp",
 ];
 
-const MAX_DESCRIPTION_FILES: usize = 32;
-const MAX_DESCRIPTION_NAME: usize = 64;
-const MAX_SECTION_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_PORTRAIT_BYTES: usize = 2 * 1024 * 1024;
+
+/// Her description's folder: `.md` files, 32 at most, of 64 KiB each at
+/// most, each one section of it.
+static DESCRIPTION: FolderRule = FolderRule {
+    kind: PackageKind::Character,
+    ending: "md",
+    most: 32,
+    most_bytes: 64 * 1024,
+    called: "description",
+    too_large_to_be: "part of the character's description",
+};
 
 /// Whether `name`, a path in her folder with `/` between a folder and what
 /// it holds, is one of her package's files: her descriptor, one of her
-/// portrait's names, or what `description/` holds but a name beginning with
-/// a dot, which a file manager leaves in a folder a person opens. Anything
-/// else her folder holds is the person's.
+/// portrait's names, or what `description/` holds but the names its reader
+/// passes over, those beginning with a dot. Anything else her folder holds
+/// is the person's.
 #[must_use]
 pub fn is_package_file(name: &str) -> bool {
     name == PACKAGE_DESCRIPTOR
@@ -43,7 +51,7 @@ pub fn is_package_file(name: &str) -> bool {
         || name
             .strip_prefix(DESCRIPTION_FOLDER)
             .and_then(|inside| inside.strip_prefix('/'))
-            .is_some_and(|file| !file.is_empty() && !file.contains('/') && !file.starts_with('.'))
+            .is_some_and(|file| !file.is_empty() && !file.contains('/') && !is_passed_over(file))
 }
 
 /// What holds a package's files, each named by its path in the package's
@@ -103,144 +111,21 @@ pub(crate) fn descriptor(
 }
 
 /// The sections her description's files hold, in the order of their names
-/// by their bytes; none when her folder has no `description/`.
-fn description(files: &impl PackageFiles) -> Result<Vec<String>, DescriptionError> {
-    match files.entry(DESCRIPTION_FOLDER) {
-        PathEntry::Directory => {}
-        PathEntry::Absent => return Ok(Vec::new()),
-        PathEntry::Unreadable(error) => return Err(DescriptionError::UnreadableFolder(error)),
-        PathEntry::File | PathEntry::Link | PathEntry::Other => {
-            return Err(DescriptionError::NotAFolder);
-        }
-    }
+/// by their bytes, each without the white space at its two ends and never
+/// blank; none when her folder has no `description/`.
+fn description(files: &impl PackageFiles) -> Result<Vec<String>, PackageProblem> {
+    folder_files(files, DESCRIPTION_FOLDER, &DESCRIPTION)?
+        .map(|file| {
+            let FolderFile { path, text, .. } = file?;
+            let section = text.trim();
 
-    let mut entries = files
-        .list(DESCRIPTION_FOLDER)
-        .map_err(DescriptionError::UnreadableFolder)?;
-
-    entries.retain(|(name, _)| is_package_file(&in_description(name)));
-    entries.sort_by(|(left, _), (right, _)| left.cmp(right));
-
-    let named = entries
-        .into_iter()
-        .map(|(name, entry)| {
-            let file = in_description(&name);
-
-            match entry {
-                PathEntry::File if is_description_name(&name) => Ok(file),
-                PathEntry::Unreadable(error) => Err(DescriptionError::Unreadable(file, error)),
-                _ => Err(DescriptionError::NotADescriptionFile(file)),
+            if section.is_empty() {
+                return Err(PackageProblem::BlankSection(path));
             }
+
+            Ok(section.to_owned())
         })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    if named.len() > MAX_DESCRIPTION_FILES {
-        return Err(DescriptionError::TooManyFiles);
-    }
-
-    named.into_iter().map(|file| section(files, file)).collect()
-}
-
-/// The path in her folder of `name`, an entry of `description/`.
-fn in_description(name: &str) -> String {
-    format!("{DESCRIPTION_FOLDER}/{name}")
-}
-
-/// Whether `name`, which does not begin with a dot, is a description
-/// file's: at most 64 of the ASCII letters, digits, `-`, `_` and `.`,
-/// ending in `.md` in any case.
-fn is_description_name(name: &str) -> bool {
-    name.len() <= MAX_DESCRIPTION_NAME
-        && Path::new(name)
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-}
-
-/// The section description file `file` holds: its text, without the white
-/// space at its two ends.
-fn section(files: &impl PackageFiles, file: String) -> Result<String, DescriptionError> {
-    let bytes = match files.read(&file, MAX_SECTION_BYTES + 1) {
-        Ok(bytes) if bytes.len() > MAX_SECTION_BYTES => {
-            return Err(DescriptionError::TooLarge(file));
-        }
-        Ok(bytes) => bytes,
-        Err(error) => return Err(DescriptionError::Unreadable(file, error)),
-    };
-    let Ok(text) = String::from_utf8(bytes) else {
-        return Err(DescriptionError::NotText(file));
-    };
-    let section = text.trim();
-
-    if section.is_empty() {
-        return Err(DescriptionError::Blank(file));
-    }
-
-    Ok(section.to_owned())
-}
-
-/// Why her description's files do not make her description, each naming
-/// the entry of her folder at fault by its path there.
-#[derive(Debug, thiserror::Error)]
-pub enum DescriptionError {
-    #[error("character package description must be a folder")]
-    NotAFolder,
-    #[error("character package description could not be read")]
-    UnreadableFolder(#[source] io::Error),
-    #[error(
-        "character package {0} must be a file named with 1 to 64 ASCII letters, digits, '-', '_' \
-         or '.', ending in .md"
-    )]
-    NotADescriptionFile(String),
-    #[error("character package description must hold 32 description files at most")]
-    TooManyFiles,
-    #[error("character package {0} could not be read")]
-    Unreadable(String, #[source] io::Error),
-    #[error("character package {0} exceeds the size limit of 64 KiB")]
-    TooLarge(String),
-    #[error("character package {0} must be UTF-8 text")]
-    NotText(String),
-    #[error("character package {0} must not be blank")]
-    Blank(String),
-}
-
-impl DescriptionError {
-    /// The entry of her folder at fault, by its path there.
-    pub(crate) fn file(&self) -> &str {
-        match self {
-            Self::NotAFolder | Self::UnreadableFolder(_) | Self::TooManyFiles => DESCRIPTION_FOLDER,
-            Self::NotADescriptionFile(file)
-            | Self::Unreadable(file, _)
-            | Self::TooLarge(file)
-            | Self::NotText(file)
-            | Self::Blank(file) => file,
-        }
-    }
-
-    /// The rule broken, in plain words naming the entry at fault, for a
-    /// person who chose the file rather than wrote it.
-    #[must_use]
-    pub fn plainly(&self) -> String {
-        let file = self.file();
-
-        match self {
-            Self::NotAFolder => format!("This file's {file} is not a folder."),
-            Self::UnreadableFolder(_) | Self::Unreadable(..) => {
-                format!("This file's {file} cannot be read.")
-            }
-            Self::NotADescriptionFile(_) => {
-                format!("This file's {file} is not a description file the app can read.")
-            }
-            Self::TooManyFiles => format!("This file's {file} has more than 32 files."),
-            Self::TooLarge(_) => format!(
-                "This file's {file} is too large to be part of the character's description."
-            ),
-            Self::NotText(_) => format!("This file's {file} is not text."),
-            Self::Blank(_) => format!("This file's {file} is empty."),
-        }
-    }
+        .collect()
 }
 
 /// A picture: its bytes, and the media type they are by their first bytes.

@@ -1465,6 +1465,14 @@ export type WorldNamed = { id: string, name: WorldWords, };
 export type WorldOutcome = { "status": "ok" } & WorldView | { "status": "refused", reason: WorldRefusal, message: string, } | { "status": "failed", message: string, };
 
 /**
+ * A passage of what is known about a world, as its package words it: its
+ * name, its file's without `.md`; its title; the words that bring it to
+ * her mind, in their order; and its text, its own line breaks and blank
+ * lines kept.
+ */
+export type WorldPassage = { name: string, title: string, words: ReadonlyArray<string>, text: string, };
+
+/**
  * A place of a world: its id, its name, its icon and tint, names of the
  * page's own set, which falls back for one it does not know, and the
  * things in it in the order they came.
@@ -1498,9 +1506,10 @@ added: boolean, };
  * The world the character a file holds would live in, as far as her file
  * or the home knows it: its id, its name, which is its id when nothing
  * knows it, its places in order, its plugins in order and what they may do
- * together, a line each, none when nothing knows them, and how it stands.
+ * together, a line each, the titles of its lore in order, none when
+ * nothing knows them, and how it stands.
  */
-export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, plugins: ReadonlyArray<PluginPreview>, pluginsMay: ReadonlyArray<string>, standing: WorldStanding, };
+export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, plugins: ReadonlyArray<PluginPreview>, pluginsMay: ReadonlyArray<string>, lore: ReadonlyArray<string>, standing: WorldStanding, };
 
 export type WorldRefusal = "unknown_character" | "no_world";
 
@@ -1525,10 +1534,11 @@ export type WorldThing = { id: string, name: WorldWords, icon: string, tint: str
  * their order, each with its things in the order they came; who is where
  * and since when, each character the home has by her display name; the
  * newest 200 lines of its journal, newest first; the kinds a thing can be
- * left as; and its plugins, its package's, then those the person added,
- * in the order they added them.
+ * left as; its plugins, its package's, then those the person added, in
+ * the order they added them; and its lore, the passages its package
+ * holds, in their order, none when no package of it is here.
  */
-export type WorldView = { id: Identifier, name: WorldWords, places: ReadonlyArray<WorldPlace>, characters: ReadonlyArray<WorldCharacter>, journal: ReadonlyArray<WorldEntry>, kinds: ReadonlyArray<WorldKind>, plugins: ReadonlyArray<WorldPlugin>, };
+export type WorldView = { id: Identifier, name: WorldWords, places: ReadonlyArray<WorldPlace>, characters: ReadonlyArray<WorldCharacter>, journal: ReadonlyArray<WorldEntry>, kinds: ReadonlyArray<WorldKind>, plugins: ReadonlyArray<WorldPlugin>, lore: ReadonlyArray<WorldPassage>, };
 
 /**
  * A name or a note of her world: `text`, as her world has it, which she

@@ -7,9 +7,11 @@
 //! itself. Before each model call she is told how she is, when there is
 //! anything to say, and then where she is, what is there, where each other
 //! character living there is, and where else she can go, and, as something
-//! she read, what each of the world's plugins tells her; before that, a
-//! turn with a line of the person's tells her world that they wrote, and
-//! nothing else of the line. Her tools let her go somewhere, make something
+//! she read, what each of the world's plugins tells her, and the passages
+//! of the world's lore the person's line brings to mind come back to her as
+//! memories of her own, which the call's record names; before that, a turn
+//! with a line of the person's tells her world that they wrote, and nothing
+//! else of the line. Her tools let her go somewhere, make something
 //! where she is, use something there, say what she starts doing and go to
 //! sleep, each read and written under the lease of the hook that calls it;
 //! any but going to sleep wakes her, and using a thing one of the world's
@@ -33,8 +35,8 @@ use p02_contracts::{
 use p02_core::{CharacterProfile, Timestamp, ago};
 use p02_shared::{Identifier, error_chain, sentence};
 use p02_world::{
-    Here, Kind, LivingWorld, NeedsDefinition, NeedsNow, Place, Resident, Thing, WORLD_PLUGIN,
-    WorldDefinition, WorldError,
+    Here, Kind, LivingWorld, NeedsDefinition, NeedsNow, Passage, Place, Resident, Thing,
+    WORLD_PLUGIN, WorldDefinition, WorldError, brought_to_mind,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -87,9 +89,9 @@ pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>
 /// How a host builds the world she lives in for her, whose package says
 /// `needs` of her needs, none when it says she has none: `package`, the
 /// world's package, is what its living world is made from when it is not
-/// made yet, and brings its plugins, none when no package of it is here;
-/// and `living_there` says who lives there now, and hears when a read
-/// found the world changed by itself.
+/// made yet, and brings its plugins and its lore, none when no package of
+/// it is here; and `living_there` says who lives there now, and hears when
+/// a read found the world changed by itself.
 pub(crate) fn factory(
     package: Option<WorldDefinition>,
     needs: Option<NeedsDefinition>,
@@ -181,8 +183,8 @@ pub(crate) fn factory(
 #[derive(Debug)]
 struct WorldPlugin {
     /// The package of the world she lives in, which its living world is
-    /// made from the first time it is read, with its plugins; none when
-    /// none is here.
+    /// made from the first time it is read and which brings its plugins and
+    /// its lore; none when none is here.
     package: Option<WorldDefinition>,
     /// What her package says of her needs: none when it says she has none.
     needs: Option<NeedsDefinition>,
@@ -238,19 +240,22 @@ impl RuntimePlugin for WorldPlugin {
     /// Says how she is, when there is anything to say, then where she is,
     /// what is there, where each other character living there is, where
     /// else she can go and how she goes, makes, uses, starts something and
-    /// sleeps, and then, each as something she read, what each of the
-    /// world's plugins tells her; a turn with a line of the person's tells
-    /// her world first that they wrote. Telling her is what puts her at the
-    /// world's first place while she has none there yet, and what makes a
-    /// thing new to her there seen. A read that found the world changed by
-    /// itself says so once the lease is let go.
+    /// sleeps, then, each as something she read, what each of the world's
+    /// plugins tells her, and then, each as a memory of her own, the
+    /// passages of the world's lore the person's line brings to mind, which
+    /// its record names; a turn with a line of the person's tells her world
+    /// first that they wrote. Telling her is what puts her at the world's
+    /// first place while she has none there yet, and what makes a thing new
+    /// to her there seen. A read that found the world changed by itself
+    /// says so once the lease is let go.
     async fn before_role_model_call(
         &self,
         context: &HookContext,
     ) -> Result<BeforeRoleModelCallOutput, PluginError> {
-        let wrote = context
+        let line = context
             .turn_text()
-            .is_some_and(|text| text.current_user_message.is_some());
+            .and_then(|text| text.current_user_message.as_ref());
+        let wrote = line.is_some();
         let (package, needs, living_there, her, now) = (
             self.package.clone(),
             self.needs.clone(),
@@ -296,9 +301,24 @@ impl RuntimePlugin for WorldPlugin {
             self.living_there.changed();
         }
 
+        let came = match (&self.package, line) {
+            (Some(package), Some(line)) => brought_to_mind(package.lore(), line.as_str()),
+            _ => Vec::new(),
+        };
         let summary = match herself {
             Some(_) => "Told her how she is and where she is in her world.",
             None => "Told her where she is in her world.",
+        };
+        let titles: Vec<String> = came
+            .iter()
+            .map(|passage| passage.title().to_owned())
+            .collect();
+        let summary = match joined(&titles, "and") {
+            Some(titles) => format!(
+                "{summary} {}",
+                sentence(&format!("{titles} came to her mind"))
+            ),
+            None => summary.to_owned(),
         };
         let context_items = herself
             .map(|herself| note("herself", herself))
@@ -309,6 +329,7 @@ impl RuntimePlugin for WorldPlugin {
                     .into_iter()
                     .map(|(plugin, lines)| Ok(read(plugin, &lines))),
             )
+            .chain(came.into_iter().map(recalled))
             .collect::<Result<_, _>>()?;
 
         Ok(BeforeRoleModelCallOutput {
@@ -316,7 +337,7 @@ impl RuntimePlugin for WorldPlugin {
             curated_sections: Vec::new(),
             evidence: vec![evidence(
                 EvidenceKind::BeforeRoleModelCall,
-                summary.to_owned(),
+                summary,
                 &passed_over,
             )],
         })
@@ -608,6 +629,20 @@ fn read(plugin: Identifier, lines: &[String]) -> ContextItem {
     ContextItem::new(plugin, ContextItemKind::Resource, lines.join("\n"))
 }
 
+/// A passage of the world's lore that came to her mind, which she has as a
+/// memory of her own: by `lore.` and its name, the passage whole.
+fn recalled(passage: &Passage) -> Result<ContextItem, PluginError> {
+    let id = Identifier::new(&format!("lore.{}", passage.name())).map_err(|error| {
+        PluginError::with_source("a passage of her world's lore needs an id", error)
+    })?;
+
+    Ok(ContextItem::new(
+        id,
+        ContextItemKind::Memory,
+        passage.text(),
+    ))
+}
+
 /// What she knows of herself at `now`, each only when it is true: that she
 /// is asleep, and since when; awake, what she said she is doing, and since
 /// when, then how each need of hers at a little or more feels, in their
@@ -680,7 +715,7 @@ fn noted(here: &Here, her: &Identifier, there: &[CharacterProfile], asleep: bool
         .map(|place| format!("{} (\"{}\")", place.name(), place.id()))
         .collect();
 
-    note.push(match either(&others) {
+    note.push(match joined(&others, "or") {
         None => "You can go somewhere else from here.".to_owned(),
         Some(places) => format!("From here you can go to {places}, or somewhere else."),
     });
@@ -722,15 +757,15 @@ fn said(thing: &Thing, her: &Identifier, there: &[CharacterProfile]) -> String {
     }
 }
 
-/// `options` as a choice of them is said: `A`, `A or B`, `A, B or C`; none
-/// when there are none.
-fn either(options: &[String]) -> Option<String> {
-    let (last, rest) = options.split_last()?;
+/// `items` as a person says them, joined by `conjunction`: `A`, `A or B`,
+/// `A, B or C`; none when there are none.
+fn joined(items: &[String], conjunction: &str) -> Option<String> {
+    let (last, rest) = items.split_last()?;
 
     Some(if rest.is_empty() {
         last.clone()
     } else {
-        format!("{} or {last}", rest.join(", "))
+        format!("{} {conjunction} {last}", rest.join(", "))
     })
 }
 

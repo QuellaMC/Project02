@@ -17,6 +17,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  passageMd,
   pluginJs,
   snapshot,
   worldJson,
@@ -26,6 +27,7 @@ import {
   messagesOf,
   reply,
   startModelServer,
+  whatCameBack,
   whatSheRead,
 } from './harness/model-server.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
@@ -260,7 +262,7 @@ it('characters.package-version-upgrade: her first start and each new version of 
   });
 });
 
-it("characters.wren: Wren comes with the app switched off: in a new home she is there, off, with her portrait; switched on, she is sent her description in the order of her files, she is in the first place of Sevenlock, told the day it is there, the host's weekday in the year 212, her need of her own is among her needs, and her phone is a gift from the person; Sevenlock's Weather tells her how it is outside, and on a Wednesday its Barge that the Heron is due, as something she read; and the person's look finds Fishing's rod at the quay", async () => {
+it("characters.wren: Wren comes with the app switched off: in a new home she is there, off, with her portrait; switched on, she is sent her description in the order of her files, she is in the first place of Sevenlock, told the day it is there, the host's weekday in the year 212, her need of her own is among her needs, and her phone is a gift from the person; Sevenlock's Weather tells her how it is outside, and on a Wednesday its Barge that the Heron is due, as something she read; a line that touches none of Sevenlock's lore brings none of it back to her, and a line about the Heron brings back that passage whole, as a memory of her own; and the person's look finds Fishing's rod at the quay, and the eight passages of Sevenlock's lore in their order", async () => {
   const model = await startModelServer();
   const wire = wireOf(
     await startDaemon(
@@ -301,10 +303,12 @@ it("characters.wren: Wren comes with the app switched off: in a new home she is 
     timeZone: afternoon,
   }).format(new Date());
 
-  model.answer(reply('Hello.'));
+  model.answer(reply('Hello.'), reply('Not yet.'));
   await say('Hello?', 'hello');
+  await say('Did the Heron come in today?', 'heron');
 
-  const messages = messagesOf(model.requests[0]);
+  const [hello, heron] = model.requests;
+  const messages = messagesOf(hello);
   const runtime = messages.map(message => String(message.content)).join('\n');
   const [, told, day] =
     /\n- Today is ([A-Z][a-z]+day), March (\d+), 212\.\n/u.exec(runtime) ?? [];
@@ -315,12 +319,20 @@ it("characters.wren: Wren comes with the app switched off: in a new home she is 
   expect(runtime).toContain(
     '\n- Your phone is a gift from Sam. You and Sam write to each other on it.',
   );
-  expect(whatSheRead(model.requests[0])).toEqual([
+  expect(whatSheRead(hello)).toEqual([
     ...(weekday === 'Wednesday'
       ? ['## world · barge', 'The Heron is due tomorrow.']
       : []),
     '## world · weather',
     expect.stringMatching(/^[A-Z][^#]*\.$/u) as string,
+  ]);
+  expect(whatCameBack(hello)).toEqual([]);
+  expect(whatCameBack(heron)).toEqual([
+    '- The Heron is the packet barge, and under the Charter she has the water: every other boat on the stair gives way to the post. She is narrow and green, with a white band at the bow so that the keepers know her from a distance, and her horn is two long notes, which can be heard from the second lock.',
+    '',
+    '  She leaves Carrow on Tuesday, lies at the foot of the stair on Wednesday night, starts up at first light and ties up at the quay by the fourth lock in the middle of Thursday morning. The sack rides in the locked fore-cabin, and her pilot hands it up himself. She goes on to the top lock by evening, and on Friday at first light she comes back down and takes the outgoing post as she passes.',
+    '',
+    '  Ferrin has piloted her for nine years, and his mother before him. Besides the post she carries parcels, small goods for the market, and now and then a passenger on the deck bench, who is always cold.',
   ]);
   expect(await wire.world('wren')).toMatchObject({
     places: expect.arrayContaining([
@@ -334,6 +346,16 @@ it("characters.wren: Wren comes with the app switched off: in a new home she is 
         ]) as unknown,
       }),
     ]) as unknown,
+    lore: [
+      'The Canal Charter',
+      'The Dead Drawer',
+      'The Freeze',
+      'The Heron',
+      'The Hour Bell',
+      'The Lower Reach',
+      'The Seven Locks',
+      'The Upper Water',
+    ].map(title => ({title})),
   });
   expect(await wire.needs('wren')).toMatchObject({
     status: 'ok',
@@ -539,7 +561,7 @@ it("characters.add-from-zip: her folder zipped as a file manager zips it, in one
   expect(existsSync(folder)).toBe(false);
 });
 
-it("characters.add-with-her-world: a zip with her world beside her descriptor previews it as coming with her, with its plugins and what they may do, writing nothing, and adding her brings it into the home's worlds with its plugins, never into her folder, and she lives in it, told what its plugin tells; removing her leaves it; a zip whose world is here already previews it as here, and adding her leaves that world as it is, given no plugin", async () => {
+it("characters.add-with-her-world: a zip with her world beside her descriptor previews it as coming with her, with its plugins and what they may do and the titles of its lore in the order of their files' names, writing nothing, and adding her brings it into the home's worlds with its plugins and its lore as the zip holds them, never into her folder, and she lives in it, told what its plugin tells; removing her leaves it; a zip whose world is here already previews it as here, and adding her leaves that world as it is, given no plugin", async () => {
   const model = await startModelServer();
   const yard = worldOf('the-yard', 'The Yard', 'The Garden');
   const home = createHome({
@@ -556,11 +578,25 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
     "export function tells() { return ['The tide is in.']; }",
     {icon: 'waves', tint: 'teal'},
   );
+  const lamp = passageMd(
+    'The Lamp',
+    ['lamp', 'the light'],
+    'The lamp at the top of the lighthouse is lit at dusk and put out at dawn.',
+  );
+  const bay = passageMd(
+    'The Bay',
+    ['bay', 'the boats'],
+    'The bay below the lighthouse is shallow, and the boats come in on the tide.',
+  ).replaceAll('\n', '\r\n');
   const nova = zipOf({
     'project02.character.json': characterJson('nova', 'Nova', {
       world: 'the-sea',
     }),
-    world: {'project02.world.json': sea, plugins: {'tide.js': tide}},
+    world: {
+      'project02.world.json': sea,
+      plugins: {'tide.js': tide},
+      lore: {'02-the-bay.md': bay, '01-the-lamp.md': lamp},
+    },
   });
   const juno = zipOf({
     'project02.character.json': characterJson('juno', 'Juno', {
@@ -582,6 +618,7 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
       places: [{name: 'The Lighthouse', icon: 'house', tint: 'blue'}],
       plugins: [{name: 'The Tide', icon: 'waves', tint: 'teal'}],
       pluginsMay: ['Keep its own data', 'Tell her what is happening there'],
+      lore: ['The Lamp', 'The Bay'],
       standing: {status: 'comes_with_her'},
     },
   });
@@ -595,6 +632,8 @@ it("characters.add-with-her-world: a zip with her world beside her descriptor pr
   );
   expect(worldFile('the-sea')).toBe(sea);
   expect(worldFile('the-sea', join('plugins', 'tide.js'))).toBe(tide);
+  expect(worldFile('the-sea', join('lore', '01-the-lamp.md'))).toBe(lamp);
+  expect(worldFile('the-sea', join('lore', '02-the-bay.md'))).toBe(bay);
   expect(readdirSync(join(home, 'characters', 'nova'))).toEqual([
     'project02.character.json',
   ]);
@@ -672,7 +711,7 @@ it('characters.world-not-here: a character whose world is nowhere, her file brin
   });
 });
 
-it('characters.add-remove-refusals: a file that is no character, one whose id differs from an installed one only in capital letters, one that brings a world other than hers, one whose world brings a plugin that does not run, and one that comes with the app are refused and nothing is written; the character that comes with the app is not removed, nor one that is not here; and nothing is written or removed through a link', async () => {
+it('characters.add-remove-refusals: a file that is no character, one whose id differs from an installed one only in capital letters, one that brings a world other than hers, one whose world brings a plugin that does not run, one whose world brings a passage of lore that cannot be used, and one that comes with the app are refused and nothing is written; the character that comes with the app is not removed, nor one that is not here; and nothing is written or removed through a link', async () => {
   const home = createHome({
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
@@ -695,6 +734,15 @@ it('characters.add-remove-refusals: a file that is no character, one whose id di
     world: {
       'project02.world.json': worldOf('the-sea', 'The Sea', 'The Lighthouse'),
       plugins: {'tide.js': 'export function tells( {'},
+    },
+  });
+  const untitledPassage = zipOf({
+    'project02.character.json': characterJson('lyra', 'Lyra', {
+      world: 'the-sea',
+    }),
+    world: {
+      'project02.world.json': worldOf('the-sea', 'The Sea', 'The Lighthouse'),
+      lore: {'the-lamp.md': 'The lamp is lit at dusk.\n'},
     },
   });
 
@@ -721,6 +769,12 @@ it('characters.add-remove-refusals: a file that is no character, one whose id di
       message: expect.stringMatching(
         /^This file's world\/plugins\/tide\.js is not a plugin the app can use: the plugin does not run: it threw SyntaxError/u,
       ) as string,
+    });
+    expect(await offer(untitledPassage)).toEqual({
+      status: 'refused',
+      reason: 'invalid',
+      message:
+        'This file\'s world/lore/the-lamp.md is not a passage the app can use: its first line must be "# " and a title of 1 to 64 characters.',
     });
   }
 
