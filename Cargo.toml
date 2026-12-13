@@ -46,7 +46,7 @@ rusqlite = { version = "0.41.1", features = ["bundled"] }
 rust-embed = { version = "8.12.0", features = ["debug-embed", "mime-guess"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 schemars = "=1.2.2"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["float_roundtrip", "preserve_order"] }
 sha2 = { version = "0.11.1", default-features = false }
 socket2 = "0.6.5"
