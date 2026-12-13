@@ -227,7 +227,8 @@ impl PluginHostBuilder {
     }
 
     /// The calendar of the world she lives in, the person's until it is
-    /// given: what her phone tells its dates in.
+    /// given: what her phone tells its dates in, and her world's plugins
+    /// read.
     #[must_use]
     pub fn calendar(mut self, calendar: Calendar) -> Self {
         self.calendar = calendar;
@@ -241,8 +242,8 @@ impl PluginHostBuilder {
     /// with the App Store's catalog, the internet her apps reach, the
     /// person's connections they ask a model through, when her package says
     /// she sleeps and her world's calendar; and the world's, with the world
-    /// she lives in and what her package says of her needs, whatever factory
-    /// comes with them.
+    /// she lives in, what her package says of her needs and her world's
+    /// calendar, whatever factory comes with them.
     #[must_use]
     pub fn plugin(
         mut self,
@@ -320,7 +321,12 @@ impl PluginHostBuilder {
                         living_there,
                     }),
                 ) => (
-                    world::factory(package.clone(), needs.clone(), Arc::clone(living_there)),
+                    world::factory(
+                        package.clone(),
+                        needs.clone(),
+                        Arc::clone(living_there),
+                        self.calendar,
+                    ),
                     Some(Arc::clone(files)),
                 ),
                 _ => (factory, None),

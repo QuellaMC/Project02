@@ -511,6 +511,26 @@ export function Cell({
   );
 }
 
+/** What something may do, a line each beside a shield, under `title`: an app's It May, and what a world's plugins may. */
+export function MayGroup({
+  title,
+  lines,
+}: {
+  readonly title: string;
+  readonly lines: readonly string[];
+}) {
+  return (
+    <Group title={title}>
+      {lines.map(line => (
+        <Cell kind="note" key={line}>
+          <Tile icon="shield" tint="gray" size="note" />
+          <span className="label">{line}</span>
+        </Cell>
+      ))}
+    </Group>
+  );
+}
+
 /** A row that opens something: the whole row is the button, its value and a chevron at its end. */
 export function LinkCell({
   onClick,

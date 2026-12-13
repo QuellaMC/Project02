@@ -4,12 +4,12 @@
 //! caller asks through that connection, so the app never holds what signs
 //! it in.
 
+use p02_box::is_blank;
 use serde::{Deserialize, Serialize};
 
 use crate::account::{Account, AccountKind};
 use crate::asks::Asks;
 use crate::exchange::TEXT_BYTES;
-use crate::manifest::is_blank;
 
 pub(crate) const ASK: &str = "phone.ai.ask takes {instructions, input}: input, the question, as \
                               text that is not blank, and, if it has them, instructions on how \

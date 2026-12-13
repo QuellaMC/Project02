@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use p02_box::{Itself, not_blank, one_line};
 use p02_contracts::ToolInputContract;
 use p02_shared::Identifier;
 use serde::{Deserialize, Serialize};
@@ -150,19 +151,15 @@ impl Manifest {
             return Err(PackageError::Format);
         }
 
-        if !is_lowercase(&authored.id) {
-            return Err(PackageError::IdCase);
+        Itself {
+            id: &authored.id,
+            name: &authored.name,
+            summary: &authored.summary,
+            version: &authored.version,
+            icon: &authored.icon,
+            tint: &authored.tint,
         }
-
-        not_blank("name", &authored.name)?;
-        one_line("summary", &authored.summary)?;
-
-        if numbers(&authored.version).is_none() {
-            return Err(PackageError::Version);
-        }
-
-        not_blank("icon", &authored.icon)?;
-        not_blank("tint", &authored.tint)?;
+        .check()?;
 
         let asks = Asks {
             wakes: authored.wakes,
@@ -190,26 +187,6 @@ impl Manifest {
             actions,
         })
     }
-}
-
-/// The three numbers of `version`, as `1.0.0` writes them with dots, each
-/// written as the number it is; none for anything else. They order
-/// versions as they are read: `1.10.0` is after `1.9.0`.
-pub(crate) fn numbers(version: &str) -> Option<[u32; 3]> {
-    let mut read = [0; 3];
-    let mut written = version.split('.');
-
-    for number in &mut read {
-        let text = written.next()?;
-
-        *number = text.parse().ok()?;
-
-        if number.to_string() != text {
-            return None;
-        }
-    }
-
-    written.next().is_none().then_some(read)
 }
 
 fn views(authored: Vec<AuthoredView>) -> Result<Vec<View>, PackageError> {
@@ -271,41 +248,6 @@ fn actions(authored: Vec<AuthoredAction>, views: &[View]) -> Result<Vec<Action>,
             })
         })
         .collect()
-}
-
-/// Refuses `text`, what `field` of the manifest holds, when it is blank.
-fn not_blank(field: &str, text: &str) -> Result<(), PackageError> {
-    if is_blank(text) {
-        Err(PackageError::Blank(field.to_owned()))
-    } else {
-        Ok(())
-    }
-}
-
-/// Refuses `text`, what `field` of the manifest holds, unless it is one
-/// line that is not blank.
-fn one_line(field: &str, text: &str) -> Result<(), PackageError> {
-    if is_one_line(text) {
-        Ok(())
-    } else {
-        Err(PackageError::NotOneLine(field.to_owned()))
-    }
-}
-
-pub(crate) fn is_blank(text: &str) -> bool {
-    text.trim().is_empty()
-}
-
-/// Whether `text` is one line that is not blank.
-pub(crate) fn is_one_line(text: &str) -> bool {
-    !is_blank(text) && !text.contains(['\n', '\r'])
-}
-
-/// Whether `id` is in lowercase: an id names an app's files, and a volume
-/// that folds case, the default on macOS and Windows, would give two ids
-/// one file.
-pub(crate) fn is_lowercase(id: &Identifier) -> bool {
-    id.as_str() == id.collision_key()
 }
 
 /// `name` as an action is named: lowercase letters, digits and `_`,

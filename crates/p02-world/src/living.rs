@@ -30,7 +30,9 @@
 
 use std::collections::BTreeMap;
 use std::iter;
+use std::sync::Arc;
 
+use p02_box::Now;
 use p02_contracts::{LeasedFiles, StoreError};
 use p02_core::{LanguageTag, SpeakerName, Timestamp, VisibleText};
 use p02_shared::Identifier;
@@ -42,6 +44,7 @@ use crate::body::{NeedsNow, Relief, Resident};
 use crate::definition::{PlaceDefinition, WorldDefinition};
 use crate::kind::{Kind, PLAIN_ICON, PLAIN_TINT};
 use crate::need::NeedsDefinition;
+use crate::plugin::Plugin;
 
 const WORLD: &str = "world.json";
 const JOURNAL: &str = "journal.jsonl";
@@ -231,8 +234,9 @@ pub struct Named {
 /// her words; the language the person's words kept with it are in, as
 /// their setting said it when they were made, none for Automatic; whom it
 /// is read for, with what her package says of her needs when it says she
-/// has any; and whether anything happened there by itself since it was
-/// last written.
+/// has any; whether anything happened there by itself since it was last
+/// written; and the plugins of its package, which run while the package is
+/// at hand.
 #[derive(Debug)]
 pub struct LivingWorld {
     name: String,
@@ -245,6 +249,7 @@ pub struct LivingWorld {
     her: Identifier,
     her_needs: Option<NeedsDefinition>,
     happened_by_itself: bool,
+    plugins: Vec<Arc<Plugin>>,
 }
 
 /// `world.json` as it is written.
@@ -715,7 +720,8 @@ impl LivingWorld {
     /// brought up to `now`; and everyone else it keeps lives there no
     /// longer from `now` on. Her needs are made to agree with her package;
     /// every other character's needs stay as they are kept, or unmade,
-    /// since her package is not at hand.
+    /// since her package is not at hand. The package's plugins are the
+    /// world's while it is read; without a package at hand it has none.
     ///
     /// # Errors
     ///
@@ -750,6 +756,8 @@ impl LivingWorld {
             }
             (None, None) => return Err(StoreError::Store(Box::new(Unmade))),
         };
+
+        world.plugins = package.map_or_else(Vec::new, |package| package.plugins().to_vec());
 
         let (lines, moved) = world.live(residents, now);
 
@@ -834,6 +842,25 @@ impl LivingWorld {
         let place = self.her_place().clone();
 
         self.told(files, place)
+    }
+
+    /// What each of its plugins that tells her anything tells her at `now`,
+    /// where she is, in their order: the plugin's id and its lines. A
+    /// plugin whose call fails tells nothing, and its failure is said among
+    /// what was passed over.
+    pub fn tells(&mut self, now: &Now) -> Vec<(Identifier, Vec<String>)> {
+        let place = self.her().place.clone();
+        let mut told = Vec::new();
+
+        for plugin in &self.plugins {
+            match plugin.tells(&self.her, &place, now) {
+                Ok(lines) if lines.is_empty() => {}
+                Ok(lines) => told.push((plugin.id().clone(), lines)),
+                Err(failure) => self.passed_over.push(failure),
+            }
+        }
+
+        told
     }
 
     /// She goes to `place` at `now`: a place of the world's, named by its id
@@ -1413,6 +1440,7 @@ impl LivingWorld {
             her: her.clone(),
             her_needs: her_needs.cloned(),
             happened_by_itself: false,
+            plugins: Vec::new(),
         })
     }
 
@@ -1460,6 +1488,7 @@ impl LivingWorld {
             her: her.clone(),
             her_needs: her_needs.cloned(),
             happened_by_itself: false,
+            plugins: Vec::new(),
         })
     }
 
@@ -1868,6 +1897,9 @@ fn written(note: &str) -> Result<String, LeaveError> {
 
 #[cfg(test)]
 mod tests {
+    use jiff::tz::TimeZone;
+    use p02_core::{Calendar, WallClock};
+
     use crate::body::{Doing, Sleep};
 
     use super::*;
@@ -3626,5 +3658,114 @@ mod tests {
                 .to_string(),
             "she has no needs"
         );
+    }
+
+    /// What each plugin of the world tells her where she is, by what its
+    /// `tells` answers, in their order: up to three lines, each one line
+    /// that is not blank, of 200 characters at most, or nothing. Any other
+    /// answer, or a call that fails, tells nothing and is said among what
+    /// was passed over; a world read with no package at hand has no plugin.
+    #[test]
+    fn its_plugins_tell_her_what_they_answer_and_a_failed_call_is_said_among_what_was_passed_over()
+    {
+        let plugin = |id: &str, script: &str| {
+            Plugin::made(&format!(
+                "export const manifest = {{format: 'project02.world-plugin.v1', id: '{id}', name: \
+                 'The {id}', summary: 'A plugin.', version: '1.0.0', icon: 'cloud', tint: 'blue'}};
+                 {script}"
+            ))
+            .unwrap()
+        };
+        let telling = |answers: &str| {
+            plugin(
+                "rain",
+                &format!("export function tells({{ her }}) {{ {answers} }}"),
+            )
+        };
+        let now = Now::new(morning(), WallClock::new(TimeZone::UTC, Calendar::THEIRS));
+        let told = |package: &WorldDefinition| {
+            let mut files = Files::default();
+            let mut world = LivingWorld::read(
+                &mut files,
+                Some(package),
+                &mira(),
+                None,
+                &both(),
+                &morning(),
+            )
+            .unwrap();
+            let told: Vec<(String, Vec<String>)> = world
+                .tells(&now)
+                .into_iter()
+                .map(|(plugin, lines)| (plugin.to_string(), lines))
+                .collect();
+
+            (told, world.passed_over().to_vec())
+        };
+        let untold = "The rain's tells failed: its answer is not up to three lines, each one line \
+                      that is not blank, of 200 characters at most";
+
+        for (answers, lines) in [
+            ("return ['It rains.'];", Ok(vec!["It rains."])),
+            (
+                "return [`${her.id} is in ${her.place}.`, 'The barge is late.', 'Gulls.'];",
+                Ok(vec!["mira is in flat.", "The barge is late.", "Gulls."]),
+            ),
+            ("", Ok(Vec::new())),
+            ("return null;", Ok(Vec::new())),
+            ("return [];", Ok(Vec::new())),
+            ("return ['One.', 'Two.', 'Three.', 'Four.'];", Err(untold)),
+            (&format!("return ['{}'];", "a".repeat(201)), Err(untold)),
+            ("return ['Two\\nlines.'];", Err(untold)),
+            ("return [' '];", Err(untold)),
+            ("return 'It rains.';", Err(untold)),
+            ("return [7];", Err(untold)),
+            (
+                "throw new Error('storm');",
+                Err("The rain's tells failed: it threw Error: storm"),
+            ),
+        ] {
+            let expected = match lines {
+                Ok(lines) if lines.is_empty() => (Vec::new(), Vec::new()),
+                Ok(lines) => (
+                    vec![(
+                        "rain".to_owned(),
+                        lines.into_iter().map(str::to_owned).collect(),
+                    )],
+                    Vec::new(),
+                ),
+                Err(failure) => (Vec::new(), vec![failure.to_owned()]),
+            };
+
+            assert_eq!(
+                told(&port().with_plugins(vec![telling(answers)])),
+                expected,
+                "{answers}"
+            );
+        }
+
+        let quiet = plugin("fishing", "export function used() {}");
+        let barge = plugin(
+            "barge",
+            "export function tells() { return ['The barge is in.']; }",
+        );
+        let both_told = port().with_plugins(vec![telling("return ['It rains.'];"), quiet, barge]);
+
+        assert_eq!(
+            told(&both_told).0,
+            [
+                ("rain".to_owned(), vec!["It rains.".to_owned()]),
+                ("barge".to_owned(), vec!["The barge is in.".to_owned()]),
+            ]
+        );
+
+        let mut files = Files::default();
+
+        hers(&mut files, &morning());
+
+        let mut without =
+            LivingWorld::read(&mut files, None, &mira(), None, &both(), &morning()).unwrap();
+
+        assert_eq!(without.tells(&now), Vec::new());
     }
 }

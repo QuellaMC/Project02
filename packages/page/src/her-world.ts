@@ -19,6 +19,12 @@ export type WorldOffered = {
     readonly tiles: WorldPreview['places'];
     readonly count: string;
   };
+  /** Its plugins, a tile each, how many there are, and what they may do, a line each; none for a world with no plugin. */
+  readonly plugins?: {
+    readonly tiles: WorldPreview['plugins'];
+    readonly count: string;
+    readonly may: WorldPreview['pluginsMay'];
+  };
   /** Why she would live in no world, in the daemon's sentence, for one that is neither. */
   readonly note?: string;
 };
@@ -32,6 +38,8 @@ export type WorldShown = {
 export function worldOffered({
   name,
   places,
+  plugins,
+  pluginsMay,
   standing,
 }: WorldPreview): WorldOffered {
   return {
@@ -46,13 +54,22 @@ export function worldOffered({
         }),
     ...(places.length === 0
       ? {}
+      : {places: {tiles: places, count: counted(places, 'Place')}}),
+    ...(plugins.length === 0
+      ? {}
       : {
-          places: {
-            tiles: places,
-            count: `${String(places.length)} ${places.length === 1 ? 'Place' : 'Places'}`,
+          plugins: {
+            tiles: plugins,
+            count: counted(plugins, 'Plugin'),
+            may: pluginsMay,
           },
         }),
   };
+}
+
+/** How many of `items` there are, as a row's value says it: `1 Place`, `3 Places`. */
+function counted(items: readonly unknown[], one: string): string {
+  return `${String(items.length)} ${one}${items.length === 1 ? '' : 's'}`;
 }
 
 /** The character whose world a page shows: her page. */

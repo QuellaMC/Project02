@@ -22,7 +22,7 @@ const london: Clock = {
   timeZone: 'Europe/London',
 };
 
-/** Sevenlock as a file brings it, with three of its places. */
+/** Sevenlock as a file brings it, with three of its places and two plugins. */
 const sevenlock: WorldPreview = {
   id: 'sevenlock',
   name: 'Sevenlock',
@@ -31,6 +31,11 @@ const sevenlock: WorldPreview = {
     {name: 'The Canal', icon: 'drop', tint: 'teal'},
     {name: 'Her Attic', icon: 'bed', tint: 'indigo'},
   ],
+  plugins: [
+    {name: 'Weather', icon: 'cloud', tint: 'blue'},
+    {name: 'The Barge', icon: 'box', tint: 'brown'},
+  ],
+  pluginsMay: ['Keep their own data', 'Tell her what is happening there'],
   standing: {status: 'comes_with_her'},
 };
 
@@ -74,24 +79,36 @@ function port(shared: boolean): WorldOutcome {
 }
 
 describe('her world in the settings window', () => {
-  it("draws the world a file brings by its name and how it stands, its places as tiles with how many there are, and for one that is not here what the file names with the daemon's sentence", () => {
+  it("draws the world a file brings by its name and how it stands, its places and its plugins as tiles with how many there are and what its plugins may do, and for one that is not here what the file names with the daemon's sentence", () => {
     expect(worldOffered(sevenlock)).toEqual({
       name: 'Sevenlock',
       standing: 'Comes with Her',
       places: {tiles: sevenlock.places, count: '3 Places'},
+      plugins: {
+        tiles: sevenlock.plugins,
+        count: '2 Plugins',
+        may: sevenlock.pluginsMay,
+      },
     });
     expect(
       worldOffered({
         ...sevenlock,
         places: sevenlock.places.slice(0, 1),
+        plugins: sevenlock.plugins.slice(0, 1),
         standing: {status: 'already_here'},
       }),
-    ).toMatchObject({standing: 'Already Here', places: {count: '1 Place'}});
+    ).toMatchObject({
+      standing: 'Already Here',
+      places: {count: '1 Place'},
+      plugins: {count: '1 Plugin'},
+    });
     expect(
       worldOffered({
         id: 'the-yard',
         name: 'the-yard',
         places: [],
+        plugins: [],
+        pluginsMay: [],
         standing: {
           status: 'not_here',
           message: 'Her world "the-yard" is not here.',

@@ -55,8 +55,9 @@ pub use needs::{
 };
 pub use packages::{
     AddCharacterOutcome, AddCharacterRefusal, CharacterFeature, CharacterInstalled,
-    CharacterPreviewOutcome, CharacterPreviewRefusal, PlacePreview, Portrait, PortraitOutcome,
-    PortraitRefusal, RemoveCharacterOutcome, RemoveCharacterRefusal, WorldPreview, WorldStanding,
+    CharacterPreviewOutcome, CharacterPreviewRefusal, PlacePreview, PluginPreview, Portrait,
+    PortraitOutcome, PortraitRefusal, RemoveCharacterOutcome, RemoveCharacterRefusal, WorldPreview,
+    WorldStanding,
 };
 pub use pairing::{
     PairingAnswer, PairingDecision, PairingOutcome, PairingRefusal, PairingRequest,

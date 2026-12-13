@@ -2,7 +2,8 @@
 //! third holder of a package's files, or her descriptor alone. It is judged
 //! in memory as a folder of the home is, and kept as it was judged, to be
 //! written to her folder; a zip may bring the world she lives in beside
-//! it, judged as a world's package is, to be written among the home's.
+//! it, with its plugins, judged as a world's package is and kept as it was
+//! judged, to be written among the home's.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,12 +38,14 @@ pub struct OfferedPackage {
     files: BTreeMap<String, Vec<u8>>,
 }
 
-/// A world a character file brings: what its package says, and its
-/// descriptor as it was judged, which is what adding her writes.
+/// A world a character file brings: what its package says, and its files
+/// as they were judged, its descriptor and its plugins, which are what
+/// adding her writes.
 #[derive(Debug)]
 pub struct OfferedWorld {
     pub definition: WorldDefinition,
-    bytes: Vec<u8>,
+    /// Its package's files, each by its path in the world's folder.
+    files: BTreeMap<String, Vec<u8>>,
 }
 
 impl OfferedPackage {
@@ -50,8 +53,8 @@ impl OfferedPackage {
     /// her folder zipped: her package is at the archive's root when her
     /// descriptor is there, or else in the one folder at its root that
     /// holds one. Any other file is her descriptor alone. Of a zip only her
-    /// package's files and her world's descriptor are read, each within its
-    /// own bound, and nothing is written anywhere.
+    /// package's files and her world's descriptor and plugins are read,
+    /// each within its own bound, and nothing is written anywhere.
     ///
     /// # Errors
     ///
@@ -109,16 +112,20 @@ impl OfferedPackage {
 }
 
 impl OfferedWorld {
-    /// Its descriptor, as it was judged.
-    #[must_use]
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
+    /// Its package's files, its descriptor and its plugins, each by its
+    /// path in the world's folder with `/` between a folder and what it
+    /// holds.
+    pub fn files(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.files
+            .iter()
+            .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
     }
 }
 
 /// The world `files` bring beside her descriptor, in `world/`, judged as a
-/// world's package is: none when they bring none, and refused when it is
-/// not `hers`, the world her descriptor names.
+/// world's package is, with the files read to judge it: none when they
+/// bring none, and refused when it is not `hers`, the world her descriptor
+/// names.
 fn brought(
     files: &impl PackageFiles,
     hers: Option<&Identifier>,
@@ -129,7 +136,11 @@ fn brought(
         return Ok(None);
     }
 
-    let (definition, bytes) = judge_world(files, &name)?;
+    let kept = Kept {
+        holder: files,
+        files: RefCell::default(),
+    };
+    let definition = judge_world(&kept, &name)?;
 
     if hers != Some(definition.id()) {
         return Err(OfferedPackageError::OtherWorld {
@@ -137,7 +148,15 @@ fn brought(
         });
     }
 
-    Ok(Some(OfferedWorld { definition, bytes }))
+    let within = format!("{WORLD_FOLDER}/");
+    let files = kept
+        .files
+        .into_inner()
+        .into_iter()
+        .filter_map(|(name, bytes)| Some((name.strip_prefix(&within)?.to_owned(), bytes)))
+        .collect();
+
+    Ok(Some(OfferedWorld { definition, files }))
 }
 
 /// Why a person's file holds no package that can be added: the first fault
@@ -166,6 +185,7 @@ impl OfferedPackageError {
             Self::Package(PackageProblem::Descriptor(error)) => error.plainly().to_owned(),
             Self::Package(PackageProblem::Description(error)) => error.plainly(),
             Self::Package(PackageProblem::World(error)) => error.plainly().to_owned(),
+            Self::Package(PackageProblem::Plugins(error)) => error.plainly(),
             Self::Package(
                 PackageProblem::UnreadableDescriptor(PackageKind::World, _)
                 | PackageProblem::DescriptorNotAFile(PackageKind::World),
@@ -508,6 +528,64 @@ mod tests {
             ["You are Nova.", "You were born by the sea."]
         );
         assert_eq!(offered.portrait(), None);
+    }
+
+    #[test]
+    fn a_world_beside_her_descriptor_comes_with_its_plugins_as_they_were_read() {
+        let mut descriptor: serde_json::Value = serde_json::from_slice(&descriptor()).unwrap();
+
+        descriptor["world"] = json!("lagoon");
+
+        let descriptor = descriptor.to_string();
+        let world = json!({
+            "format": "project02.world.v1",
+            "id": "lagoon",
+            "name": "The Lagoon",
+            "places": [{"id": "quay", "name": "The Quay"}],
+        })
+        .to_string();
+        let barge = format!(
+            "export const manifest = {};\nexport function tells() {{ return ['The barge is in.']; \
+             }}\n",
+            json!({
+                "format": "project02.world-plugin.v1",
+                "id": "barge",
+                "name": "The Barge",
+                "summary": "Supplies at the quay every week",
+                "version": "1.0.0",
+                "icon": "box",
+                "tint": "brown",
+            })
+        );
+        let offered = OfferedPackage::read(&zipped([
+            ("nova/project02.character.json", descriptor.as_bytes()),
+            ("nova/world/project02.world.json", world.as_bytes()),
+            ("nova/world/plugins/barge.js", barge.as_bytes()),
+            ("nova/world/plugins/.DS_Store", b"\0\x01".as_slice()),
+        ]))
+        .unwrap();
+        let brought = offered.world.as_ref().unwrap();
+
+        assert_eq!(
+            brought
+                .definition
+                .plugins()
+                .iter()
+                .map(|plugin| plugin.name())
+                .collect::<Vec<_>>(),
+            ["The Barge"]
+        );
+        assert_eq!(
+            brought.files().collect::<BTreeMap<_, _>>(),
+            BTreeMap::from([
+                ("plugins/barge.js", barge.as_bytes()),
+                (WORLD_DESCRIPTOR, world.as_bytes()),
+            ])
+        );
+        assert_eq!(
+            offered.files().map(|(name, _)| name).collect::<Vec<_>>(),
+            [PACKAGE_DESCRIPTOR]
+        );
     }
 
     #[test]

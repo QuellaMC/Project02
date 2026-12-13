@@ -29,6 +29,7 @@ import {
   Group,
   Icon,
   Label,
+  MayGroup,
   PageHeader,
   SelectBox,
   SubHeader,
@@ -181,7 +182,7 @@ export function AppPage({
           </Cell>
         </Group>
       )}
-      <ItMay lines={app.itMay} />
+      <MayGroup title="It May" lines={app.itMay} />
       {shown.wake === undefined ? null : (
         <Group footer={shown.wake}>
           <Cell kind="switch">
@@ -206,20 +207,6 @@ export function AppPage({
         <RemoveApp ctx={ctx} page={page} app={app.name} her={name} />
       ) : null}
     </>
-  );
-}
-
-/** What an app may do, a line each on a shield, as its page and the preview of its file list them. */
-function ItMay({lines}: {readonly lines: readonly string[]}) {
-  return (
-    <Group title="It May">
-      {lines.map(line => (
-        <Cell kind="note" key={line}>
-          <Tile icon="shield" tint="gray" size="note" />
-          <span className="label">{line}</span>
-        </Cell>
-      ))}
-    </Group>
   );
 }
 
@@ -661,7 +648,7 @@ export function AppFilePage({
         />
         <p className="preview-about">{preview.summary}</p>
       </div>
-      <ItMay lines={preview.itMay} />
+      <MayGroup title="It May" lines={preview.itMay} />
       {replaces === undefined ? null : <p className="page-note">{replaces}</p>}
       <p className="app-warning">{unreadWarning}</p>
       <div className="preview-end">

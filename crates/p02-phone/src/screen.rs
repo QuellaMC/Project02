@@ -4,11 +4,11 @@
 
 use std::ops::RangeInclusive;
 
+use p02_box::is_blank;
 use p02_shared::{Credentials, JsonLimits, bound_json};
 use p02_wire::{Screen, ScreenItem, ScreenRange, ScreenRow};
 use serde_json::Value;
 
-use crate::manifest::is_blank;
 use crate::net::URL_CHARS;
 
 /// How many cells a strip holds.

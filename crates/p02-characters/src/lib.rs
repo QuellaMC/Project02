@@ -19,4 +19,4 @@ pub use offered::{OfferedPackage, OfferedPackageError, OfferedWorld};
 pub use package::{
     DESCRIPTION_FOLDER, DescriptionError, PACKAGE_DESCRIPTOR, Picture, is_package_file,
 };
-pub use world::{ParseWorldError, WORLD_DESCRIPTOR};
+pub use world::{ParseWorldError, PluginsError, WORLD_DESCRIPTOR, WORLD_PLUGINS};

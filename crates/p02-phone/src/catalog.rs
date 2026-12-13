@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use p02_box::{Itself, is_one_line, version_numbers};
 use p02_shared::Identifier;
 use p02_wire::StoreAppStatus;
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,6 @@ use crate::app::App;
 use crate::asks::Asks;
 use crate::error::CatalogError;
 use crate::installed::Listed;
-use crate::manifest::{is_blank, is_lowercase, is_one_line, numbers};
 use crate::phone::Phone;
 
 /// The format of a catalog the phone reads.
@@ -95,12 +95,15 @@ impl CatalogApp {
     /// The app `entry` lists, when it keeps every rule.
     pub(crate) fn of(entry: &Value) -> Option<Self> {
         let app = Self::deserialize(entry).ok()?;
-        let kept = is_lowercase(&app.id)
-            && !is_blank(&app.name)
-            && is_one_line(&app.summary)
-            && !is_blank(&app.icon)
-            && !is_blank(&app.tint)
-            && numbers(&app.version).is_some()
+        let itself = Itself {
+            id: &app.id,
+            name: &app.name,
+            summary: &app.summary,
+            version: &app.version,
+            icon: &app.icon,
+            tint: &app.tint,
+        };
+        let kept = itself.check().is_ok()
             && is_one_line(&app.changes)
             && app.asks.check().is_ok()
             && digest(&app.sha256).is_some();
@@ -166,7 +169,7 @@ impl CatalogApp {
     pub fn status(&self, on_phone: &[Listed]) -> StoreAppStatus {
         match on_phone.iter().find(|listed| listed.id == self.id) {
             None => StoreAppStatus::NotOnPhone,
-            Some(listed) if numbers(&listed.version) < numbers(&self.version) => {
+            Some(listed) if version_numbers(&listed.version) < version_numbers(&self.version) => {
                 StoreAppStatus::Update
             }
             Some(_) => StoreAppStatus::Installed,

@@ -1,20 +1,21 @@
 //! The world package: the world she lives in, which her settings name and
 //! the home keeps, and her body there. Its store is that world's files in
 //! the home, which her host hands it in the place of a store of her own,
-//! beside what her package says of her needs and a way to ask who lives
-//! there now, which every read of the world is told. Before each model call
-//! she is told how she is, when there is anything to say, and then where
-//! she is, what is there, where each other character living there is, and
-//! where else she can go; before that, a turn with a line of the person's
-//! tells her world that they wrote, and nothing else of the line. Her tools
-//! let her go somewhere, make something where she is, use something there,
-//! say what she starts doing and go to sleep, each read and written under
-//! the lease of the hook that calls it; any but going to sleep wakes her. A
-//! thing the person left she is told of as new the first time she is told
-//! what is where it is, with their note, and whenever she is told of it,
-//! whom it is for when they left it for one of those living there; nobody
-//! tells her who left it, and nothing tells her when it is left or taken
-//! away.
+//! beside what her package says of her needs, a way to ask who lives there
+//! now, which every read of the world is told, and her world's calendar.
+//! Before each model call she is told how she is, when there is anything to
+//! say, and then where she is, what is there, where each other character
+//! living there is, and where else she can go, and, as something she read,
+//! what each of the world's plugins tells her; before that, a turn with a
+//! line of the person's tells her world that they wrote, and nothing else
+//! of the line. Her tools let her go somewhere, make something where she
+//! is, use something there, say what she starts doing and go to sleep, each
+//! read and written under the lease of the hook that calls it; any but
+//! going to sleep wakes her. A thing the person left she is told of as new
+//! the first time she is told what is where it is, with their note, and
+//! whenever she is told of it, whom it is for when they left it for one of
+//! those living there; nobody tells her who left it, and nothing tells her
+//! when it is left or taken away.
 
 use std::fmt;
 use std::sync::Arc;
@@ -26,10 +27,10 @@ use p02_contracts::{
     EvidenceStatus, FactoryInput, FileStore, HookContext, LeasedStore, PluginError, ProvidedTool,
     RuntimePlugin, ToolCall, ToolCallOutcome,
 };
-use p02_core::{CharacterProfile, Timestamp, ago};
+use p02_core::{Calendar, CharacterProfile, Timestamp, WallClock, ago, where_they_are};
 use p02_shared::{Identifier, error_chain, sentence};
 use p02_world::{
-    Here, Kind, LivingWorld, NeedsDefinition, NeedsNow, Place, Resident, Thing, WORLD_PLUGIN,
+    Here, Kind, LivingWorld, NeedsDefinition, NeedsNow, Now, Place, Resident, Thing, WORLD_PLUGIN,
     WorldDefinition, WorldError,
 };
 use serde::Deserialize;
@@ -78,12 +79,14 @@ pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>
 /// How a host builds the world she lives in for her, whose package says
 /// `needs` of her needs, none when it says she has none: `package`, the
 /// world's package, is what its living world is made from when it is not
-/// made yet, none when no package of it is here; `living_there` says who
-/// lives there now.
+/// made yet, and brings its plugins, none when no package of it is here;
+/// `living_there` says who lives there now; and its plugins read the time
+/// in `calendar`, her world's.
 pub(crate) fn factory(
     package: Option<WorldDefinition>,
     needs: Option<NeedsDefinition>,
     living_there: Arc<dyn LivingThere>,
+    calendar: Calendar,
 ) -> Box<Factory> {
     Box::new(move |_input: &FactoryInput<'_>| {
         let kinds: Vec<&str> = Kind::ALL.iter().map(|kind| kind.name()).collect();
@@ -92,6 +95,7 @@ pub(crate) fn factory(
             package: package.clone(),
             needs: needs.clone(),
             living_there: Arc::clone(&living_there),
+            calendar,
             tools: vec![
                 tool(
                     GO,
@@ -171,11 +175,14 @@ pub(crate) fn factory(
 #[derive(Debug)]
 struct WorldPlugin {
     /// The package of the world she lives in, which its living world is
-    /// made from the first time it is read; none when none is here.
+    /// made from the first time it is read, with its plugins; none when
+    /// none is here.
     package: Option<WorldDefinition>,
     /// What her package says of her needs: none when it says she has none.
     needs: Option<NeedsDefinition>,
     living_there: Arc<dyn LivingThere>,
+    /// Her world's calendar, which its plugins read the time in.
+    calendar: Calendar,
     tools: Vec<ProvidedTool>,
 }
 
@@ -227,10 +234,11 @@ impl RuntimePlugin for WorldPlugin {
     /// Says how she is, when there is anything to say, then where she is,
     /// what is there, where each other character living there is, where
     /// else she can go and how she goes, makes, uses, starts something and
-    /// sleeps; a turn with a line of the person's tells her world first that
-    /// they wrote. Telling her is what puts her at the world's first place
-    /// while she has none there yet, and what makes a thing new to her there
-    /// seen.
+    /// sleeps, and then, each as something she read, what each of the
+    /// world's plugins tells her; a turn with a line of the person's tells
+    /// her world first that they wrote. Telling her is what puts her at the
+    /// world's first place while she has none there yet, and what makes a
+    /// thing new to her there seen.
     async fn before_role_model_call(
         &self,
         context: &HookContext,
@@ -238,42 +246,49 @@ impl RuntimePlugin for WorldPlugin {
         let wrote = context
             .turn_text()
             .is_some_and(|text| text.current_user_message.is_some());
-        let (package, needs, living_there, her, now) = (
+        let (package, needs, living_there, calendar, her, now) = (
             self.package.clone(),
             self.needs.clone(),
             Arc::clone(&self.living_there),
+            self.calendar,
             context.turn()?.character.id.clone(),
             Timestamp::now(),
         );
         let told = her.clone();
-        let (herself, here, asleep, passed_over, there) = leased(store(context)?, move |files| {
-            let there = living_there.now();
-            let mut living = LivingWorld::read(
-                files,
-                package.as_ref(),
-                &told,
-                needs.as_ref(),
-                &ids(&there),
-                &now,
-            )?;
+        let (herself, here, plugins_told, asleep, passed_over, there) =
+            leased(store(context)?, move |files| {
+                let there = living_there.now();
+                let mut living = LivingWorld::read(
+                    files,
+                    package.as_ref(),
+                    &told,
+                    needs.as_ref(),
+                    &ids(&there),
+                    &now,
+                )?;
 
-            if wrote {
-                living.person_wrote(files, &now)?;
-            }
+                if wrote {
+                    living.person_wrote(files, &now)?;
+                }
 
-            let needs = living.needs(files, &now)?;
-            let herself = how_she_is(living.her(), needs, &now);
-            let here = living.here(files, &now)?;
+                let needs = living.needs(files, &now)?;
+                let herself = how_she_is(living.her(), needs, &now);
+                let here = living.here(files, &now)?;
+                let plugins_told = living.tells(&Now::new(
+                    now.clone(),
+                    WallClock::new(where_they_are(), calendar),
+                ));
 
-            Ok((
-                herself,
-                here,
-                living.is_asleep(),
-                living.passed_over().to_vec(),
-                there,
-            ))
-        })
-        .await?;
+                Ok((
+                    herself,
+                    here,
+                    plugins_told,
+                    living.is_asleep(),
+                    living.passed_over().to_vec(),
+                    there,
+                ))
+            })
+            .await?;
         let summary = match herself {
             Some(_) => "Told her how she is and where she is in her world.",
             None => "Told her where she is in her world.",
@@ -282,6 +297,11 @@ impl RuntimePlugin for WorldPlugin {
             .map(|herself| note("herself", herself))
             .into_iter()
             .chain([note("here", noted(&here, &her, &there, asleep))])
+            .chain(
+                plugins_told
+                    .into_iter()
+                    .map(|(plugin, lines)| Ok(read(plugin, &lines))),
+            )
             .collect::<Result<_, _>>()?;
 
         Ok(BeforeRoleModelCallOutput {
@@ -550,6 +570,12 @@ fn note(id: &str, text: String) -> Result<ContextItem, PluginError> {
         .map_err(|error| PluginError::with_source("a note of her world's needs an id", error))?;
 
     Ok(ContextItem::new(id, ContextItemKind::RuntimeNote, text))
+}
+
+/// What one of the world's plugins, of id `plugin`, tells her, which she
+/// reads as something she looked at: its lines, one to a line.
+fn read(plugin: Identifier, lines: &[String]) -> ContextItem {
+    ContextItem::new(plugin, ContextItemKind::Resource, lines.join("\n"))
 }
 
 /// What she knows of herself at `now`, each only when it is true: that she

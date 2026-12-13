@@ -2912,6 +2912,7 @@ version = "0.0.0"
 dependencies = [
  "jiff",
  "p02-core",
+ "p02-shared",
  "rquickjs",
  "serde",
  "serde_json",
@@ -3194,9 +3195,11 @@ name = "p02-world"
 version = "0.0.0"
 dependencies = [
  "jiff",
+ "p02-box",
  "p02-contracts",
  "p02-core",
  "p02-shared",
+ "rquickjs",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

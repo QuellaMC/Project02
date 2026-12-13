@@ -53,13 +53,16 @@ pub enum CharacterPreviewOutcome {
 
 /// The world the character a file holds would live in, as far as her file
 /// or the home knows it: its id, its name, which is its id when nothing
-/// knows it, its places in order, none when nothing knows them, and how it
-/// stands.
+/// knows it, its places in order, its plugins in order and what they may do
+/// together, a line each, none when nothing knows them, and how it stands.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct WorldPreview {
     pub id: Identifier,
     pub name: String,
     pub places: Vec<PlacePreview>,
+    pub plugins: Vec<PluginPreview>,
+    pub plugins_may: Vec<String>,
     pub standing: WorldStanding,
 }
 
@@ -67,6 +70,15 @@ pub struct WorldPreview {
 /// tint it is drawn with.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 pub struct PlacePreview {
+    pub name: String,
+    pub icon: String,
+    pub tint: String,
+}
+
+/// A plugin of the world a preview shows: its name, and the icon and the
+/// tint it is drawn with.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+pub struct PluginPreview {
     pub name: String,
     pub icon: String,
     pub tint: String,

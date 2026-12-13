@@ -2315,8 +2315,8 @@ a.button-pill {
   margin-top: 10px;
 }
 
-/* Her world's places in the preview, their tiles side by side. */
-.preview-places {
+/* Her world's places in the preview, and its plugins, the tiles of each side by side. */
+.preview-tiles {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;

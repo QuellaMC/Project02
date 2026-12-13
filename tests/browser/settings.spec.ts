@@ -11,6 +11,7 @@ import {
   createHome,
   level,
   needsStood,
+  pluginJs,
   worldJson,
   zipOf,
 } from '../conformance/harness/home.ts';
@@ -1378,7 +1379,7 @@ test('page.settings-advanced: the Advanced switch shows what most people never n
   await expect(page.getByText('No character uses it right now.')).toBeVisible();
 });
 
-test('page.add-character: a character file, her folder zipped with her world beside her, shows who she is, what she comes with, and where she lives, her world coming with her; Add brings her into the sidebar and she answers in the chat; removed, she leaves the window, and added again her chat is still hers and her world already here', async ({
+test('page.add-character: a character file, her folder zipped with her world beside her, shows who she is, what she comes with, and where she lives, her world coming with her, with its places, its plugins and what they may do; Add brings her into the sidebar and she answers in the chat; removed, she leaves the window, and added again her chat is still hers and her world already here', async ({
   page,
 }) => {
   const {model, home, daemon} = await miraHome({});
@@ -1408,6 +1409,13 @@ test('page.add-character: a character file, her folder zipped with her world bes
             {id: 'beach', name: 'The Beach', icon: 'waves', tint: 'cyan'},
           ],
         }),
+        plugins: {
+          'weather.js': pluginJs(
+            'weather',
+            'Weather',
+            "export function tells() { return ['It is windy.']; }",
+          ),
+        },
       },
     },
   });
@@ -1437,7 +1445,12 @@ test('page.add-character: a character file, her folder zipped with her world bes
   await expect(
     livesIn.getByRole('img', {name: 'The Lighthouse, The Beach'}),
   ).toBeVisible();
-  await expect(livesIn.locator('.value')).toHaveText('2 Places');
+  await expect(livesIn.getByRole('img', {name: 'Weather'})).toBeVisible();
+  await expect(livesIn.locator('.value')).toHaveText(['2 Places', '1 Plugin']);
+  await expect(group(page, 'Its Plugins May').locator('.label')).toHaveText([
+    'Keep its own data',
+    'Tell her what is happening there',
+  ]);
   expect(addedTo(home)).toEqual([]);
 
   await page.getByRole('button', {name: 'Add Nova'}).click();

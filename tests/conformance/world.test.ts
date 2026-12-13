@@ -11,6 +11,7 @@ import {
   createHome,
   level,
   needsStood,
+  pluginJs,
   worldJson,
 } from './harness/home.ts';
 import {
@@ -22,6 +23,7 @@ import {
   startModelServer,
   systemLines,
   toolResults,
+  whatSheRead,
   type Answer,
   type ModelRequest,
   type ModelServer,
@@ -270,6 +272,61 @@ it('world.from-her-file: a character whose file held her world inside it, as fil
     name: {text: 'The Yard'},
     characters: [{id: 'juno', place: 'garden'}],
   });
+});
+
+it("world.plugins-tell: what a plugin of her world tells her, which may name her and the place she is in, comes to her as something she read, and her world's notes are as they were; a plugin whose telling fails tells her nothing, and her turn goes on", async () => {
+  const model = await startModelServer();
+  const home = createHome({
+    'config.json': configJson({project02: model.settings}),
+    characters: {
+      juno: {
+        'project02.character.json': characterJson('juno', 'Juno', {
+          world: 'the-yard',
+        }),
+      },
+    },
+    worlds: {
+      'the-yard': {
+        ...yardPackage['the-yard'],
+        plugins: {
+          'rain.js': pluginJs(
+            'rain',
+            'The Rain',
+            'export function tells({her}) {\n' +
+              "  return ['It is raining on the yard.', her.id + ' hears it in ' + her.place + '.'];\n" +
+              '}',
+          ),
+          'storm.js': pluginJs(
+            'storm',
+            'The Storm',
+            "export function tells() { throw new Error('no storm today'); }",
+          ),
+        },
+      },
+    },
+  });
+  const say = await converse(wireOf(await startDaemon(home)), 'juno');
+
+  model.answer(reply('hi.'));
+
+  expect(await say('Hello?', 'hello')).toMatchObject({
+    status: 'completed',
+    messages: [{}, {speakerId: 'juno'}],
+  });
+
+  expect(whatSheRead(model.requests[0])).toEqual([
+    '## world · rain',
+    'It is raining on the yard.',
+    'juno hears it in kitchen.',
+  ]);
+  expect(whereShe(model.requests[0])).toBe(
+    `- You are in The Kitchen. Here: Kettle. From here you can go to The Garden ("garden"), or somewhere else. ${how}`,
+  );
+  expect(
+    systemLines(model.requests[0]).filter(
+      line => line.includes('raining') || line.includes('storm'),
+    ),
+  ).toEqual([]);
 });
 
 it("world.go: she goes to a place of her world's by its name in any case, and to somewhere new, which her world then holds; each answer says where she is and what is there, and her next turn's note says she is there", async () => {

@@ -3732,6 +3732,26 @@
       ],
       "description": "How a plugin's row on a settings page is drawn, as its manifest\ndeclares it."
     },
+    "PluginPreview": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "tint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "icon",
+        "tint"
+      ],
+      "description": "A plugin of the world a preview shows: its name, and the icon and the\ntint it is drawn with."
+    },
     "Portrait": {
       "type": "object",
       "properties": {
@@ -5757,6 +5777,18 @@
             "$ref": "#/$defs/PlacePreview"
           }
         },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PluginPreview"
+          }
+        },
+        "pluginsMay": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "standing": {
           "$ref": "#/$defs/WorldStanding"
         }
@@ -5765,9 +5797,11 @@
         "id",
         "name",
         "places",
+        "plugins",
+        "pluginsMay",
         "standing"
       ],
-      "description": "The world the character a file holds would live in, as far as her file\nor the home knows it: its id, its name, which is its id when nothing\nknows it, its places in order, none when nothing knows them, and how it\nstands."
+      "description": "The world the character a file holds would live in, as far as her file\nor the home knows it: its id, its name, which is its id when nothing\nknows it, its places in order, its plugins in order and what they may do\ntogether, a line each, none when nothing knows them, and how it stands."
     },
     "WorldRefusal": {
       "oneOf": [

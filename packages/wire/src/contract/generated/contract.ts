@@ -905,6 +905,12 @@ order: number,
 connection?: string, };
 
 /**
+ * A plugin of the world a preview shows: its name, and the icon and the
+ * tint it is drawn with.
+ */
+export type PluginPreview = { name: string, icon: string, tint: string, };
+
+/**
  * A portrait: its media type, `image/png`, `image/jpeg` or `image/webp`,
  * and its bytes in base64.
  */
@@ -1425,10 +1431,10 @@ export type WorldPlace = { id: Identifier, name: WorldWords, icon: string, tint:
 /**
  * The world the character a file holds would live in, as far as her file
  * or the home knows it: its id, its name, which is its id when nothing
- * knows it, its places in order, none when nothing knows them, and how it
- * stands.
+ * knows it, its places in order, its plugins in order and what they may do
+ * together, a line each, none when nothing knows them, and how it stands.
  */
-export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, standing: WorldStanding, };
+export type WorldPreview = { id: Identifier, name: string, places: ReadonlyArray<PlacePreview>, plugins: ReadonlyArray<PluginPreview>, pluginsMay: ReadonlyArray<string>, standing: WorldStanding, };
 
 export type WorldRefusal = "unknown_character" | "no_world";
 

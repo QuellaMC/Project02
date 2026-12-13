@@ -11,7 +11,7 @@ const layers = {
   'p02-core': ['p02-shared'],
   'p02-wire': ['p02-core', 'p02-shared'],
   'p02-telegram': ['p02-wire', 'p02-core', 'p02-shared'],
-  'p02-box': ['p02-core'],
+  'p02-box': ['p02-core', 'p02-shared'],
 };
 
 const metadata = JSON.parse(
