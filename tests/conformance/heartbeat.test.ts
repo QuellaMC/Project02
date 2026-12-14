@@ -381,7 +381,9 @@ it("heartbeat.tools: a moment in which she uses a tool and says nothing ends wit
     messagesOf(prompt).some(
       message =>
         message.role === 'system' &&
-        message.content?.includes('You feel curious.') === true,
+        /You last noted how you felt, [a-z0-9 ]+: curious\./.test(
+          message.content ?? '',
+        ),
     ),
   ).toBe(true);
   expect(conversationIn(prompt)).toMatchObject([
