@@ -211,7 +211,7 @@ it('connectors.telegram-redelivery-idempotent: a message Telegram hands on again
   ]);
 });
 
-it('connectors.telegram-private-text-only: nothing is carried from a group chat or from a message without text, and a sticker in a private chat is told the bot reads only text', async () => {
+it('connectors.telegram-private-text-only: nothing is carried from a group chat or from a message without text, and a sticker in a private chat is told that only text reaches her', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': homeSettings(model, [alice]),
@@ -231,7 +231,7 @@ it('connectors.telegram-private-text-only: nothing is carried from a group chat 
   await telegram.shows(
     miraBot.token,
     alice.id,
-    'I can only read text here for now.',
+    'Only text reaches Mira here for now.',
   );
   // A line carried after both: once its reply is in, either of them
   // carried would be in the log before it.
@@ -243,7 +243,7 @@ it('connectors.telegram-private-text-only: nothing is carried from a group chat 
   expect(model.requests).toHaveLength(1);
 });
 
-it("connectors.telegram-turn-ended-told: the chat a line came from is told why it got no answer, in the daemon's words: its character not running, or a turn that ended without a reply", async () => {
+it("connectors.telegram-turn-ended-told: the chat a line came from is told why it got no answer, in the daemon's words: its character not running, whose chat is never shown her typing, or a turn that ended without a reply", async () => {
   const model = await startModelServer();
   // Nova's own settings hold a value that stops her: her bot runs, and she
   // does not.
@@ -288,6 +288,12 @@ it("connectors.telegram-turn-ended-told: the chat a line came from is told why i
     alice.id,
     `Nova is not available right now: ${unavailable.message}`,
   );
+  expect(
+    telegram
+      .calls(novaBot.token)
+      .filter(call => call.body['chat_id'] === alice.id)
+      .map(call => call.method),
+  ).toEqual(['sendMessage']);
 
   model.answer({status: 401, body: {error: {message: 'Who are you?'}}});
   telegram.push(miraBot.token, messageFrom(alice, 1, 'Hello, Mira.'));

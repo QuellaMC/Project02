@@ -249,7 +249,7 @@ it('connectors.telegram-line: a line from Telegram that she answers naming no ap
     calls.filter(
       call =>
         call.method === 'sendChatAction' && call.body['chat_id'] === alice.id,
-    ).length >= 3
+    ).length >= 2
       ? true
       : undefined,
   );

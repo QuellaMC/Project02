@@ -77,7 +77,7 @@ it('connectors.telegram-retry-after: a message Telegram answers 429 with a retry
   await startDaemon(home);
 
   const telegram = await startTelegramServer([miraBot]);
-  const hello = "Hi, I'm Mira. Write to me here.";
+  const hello = 'What you write here reaches Mira.';
   const run = connector(['--store', home], telegram.env);
 
   await run.printed(miraAnswers);
