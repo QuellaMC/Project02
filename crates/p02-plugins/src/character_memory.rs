@@ -35,11 +35,10 @@ const OPERATIONS: u64 = 8;
 const SEPARATOR: &str = "\n§\n";
 
 const DESCRIPTION: &str = "Write in your notebook what you want to keep: about the one you write \
-     with, about the two of you, and about your own days, so that what you said last week is \
-     still true. You see your notebook every time, so keep it short. add writes a new entry; \
-     replace and remove pick one entry by old_text, words that are in it and in no other. What \
-     you write shows from your next conversation on. If it does not fit, nothing is written: \
-     shorten or take out entries first.";
+     with, about the two of you, and about your own days. You see your notebook every time, and \
+     it holds only so much. add writes a new entry; replace and remove pick one entry by \
+     old_text, words that are in it and in no other. What you write shows from your next \
+     conversation on. If it does not fit, nothing is written: shorten or take out entries first.";
 
 /// The package's factory: it reads no config.
 pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> {

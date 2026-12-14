@@ -6,16 +6,15 @@ use crate::package::tool;
 pub(super) const CONFIG: &str = "runtime.plugin.config";
 pub(super) const UPDATE: &str = "runtime.plugin.config.update";
 
-const LIST_DESCRIPTION: &str = "List plugins available to you in the current turn or inspect the \
-     installed plugin catalog. Call this when you need canonical plugin inventory.";
+const LIST_DESCRIPTION: &str = "List plugins: the ones at hand right now, or every one installed.";
 
-const CONFIG_DESCRIPTION: &str = "Inspect one installed plugin config using manifest metadata and \
-     redacted authored and effective values. Secret values are never returned.";
+const CONFIG_DESCRIPTION: &str = "Show the settings of one installed plugin: each field with what \
+     was set and what is in effect. Secret values are never shown.";
 
-const UPDATE_DESCRIPTION: &str = "Set or unset one declared non-secret, agent-mutable plugin config \
-     field after exact user approval. This cannot change activation, permissions, paths, secrets, \
-     or Project02 host settings. An approved change is written at once and is in effect from \
-     your very next response on.";
+const UPDATE_DESCRIPTION: &str = "Set or unset one setting of a plugin, of those you may change, \
+     once the one you write with has said yes to exactly that change. This cannot switch a plugin \
+     on or off, or change permissions, paths, secrets or the app's own settings. A change they \
+     say yes to is written at once and is in effect from then on.";
 
 const VALUE_DESCRIPTION: &str = "New JSON value. Required for set and unavailable for unset. Must \
      match the target field's declared valueType and allowedValues as returned by \

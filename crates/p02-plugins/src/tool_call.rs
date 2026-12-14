@@ -217,14 +217,14 @@ impl Slot {
             ConfirmationDecision::Denied => refused(
                 "approval_denied",
                 format!(
-                    "Tool \"{}\" was denied by the user, so it did nothing.",
+                    "The one you write with said no to \"{}\", so nothing was done.",
                     tool.name()
                 ),
             ),
             ConfirmationDecision::Cancelled => refused(
                 "approval_cancelled",
                 format!(
-                    "Approval for tool \"{}\" was cancelled, so it did nothing.",
+                    "No answer came on \"{}\" before this was stopped, so nothing was done.",
                     tool.name()
                 ),
             ),

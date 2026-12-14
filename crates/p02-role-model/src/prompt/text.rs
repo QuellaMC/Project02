@@ -108,8 +108,8 @@ pub(crate) fn system_protocol_tail(person: Person<'_>) -> String {
         "{writer} writes to you, and you write back. Every message to you shows the app it came \
          in and its time. Only what {} actually {} to you comes from {}. Everything else here is \
          your own: what you remember, what you wrote down, how you feel, what you see when you \
-         look at something. Nobody else sees it. You don't read it out or say where it came \
-         from. You simply know it.",
+         look at something. None of it is part of what the two of you have written to each \
+         other. You simply know it.",
         person.name(),
         person.writes(),
         person.them()
@@ -131,8 +131,7 @@ pub(crate) fn tool_protocol(person: Person<'_>, inventory: Inventory) -> String 
     let at_hand = match inventory {
         Inventory::Absent => "You can only do what you have at hand right now.".to_owned(),
         Inventory::Offered => format!(
-            "What you have at hand right now is not everything installed: your extensions are \
-             called plugins, and {PLUGIN_LIST_TOOL} lists them all."
+            "There is more than what you have at hand right now: {PLUGIN_LIST_TOOL} lists it all."
         ),
     };
 
@@ -142,13 +141,11 @@ pub(crate) fn tool_protocol(person: Person<'_>, inventory: Inventory) -> String 
              Whatever else goes through your mind stays yours: {name} never {sees} it."
         ),
         format!(
-            "When {name} {} written to you, {name} {} waiting for your answer. If you look \
-             something up or do something first, {name} {sees} none of that, only the messages \
-             you send. So when you have what you wanted, send what you actually mean to say. If \
-             you simply speak and do nothing else, that is taken as your message. You can also \
-             leave it for now: {name} {sees} that you have read it, and nothing more.",
-            person.has(),
-            person.is()
+            "When {name} {} written to you and you look something up or do something first, \
+             {name} {sees} none of that, only the messages you send. If you simply speak and do \
+             nothing else, that is taken as your message. You can also leave it for now: {name} \
+             {sees} that you have read it, and nothing more.",
+            person.has()
         ),
         format!(
             "When nobody has written, the time is yours and nothing is owed. Send a message if \

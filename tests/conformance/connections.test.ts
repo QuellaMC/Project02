@@ -298,7 +298,7 @@ it("connections.ask-to-sign-in: she installs an app that asks a model, its card 
       toolName: 'phone.sign_in',
       reason: 'approval_denied',
       message:
-        'Tool "phone.sign_in" was denied by the user, so it did nothing.',
+        'The one you write with said no to "phone.sign_in", so nothing was done.',
     },
     {
       status: 'accepted',
