@@ -279,13 +279,13 @@ export const sampler: App = {
 }`,
 };
 
-/** ChatGPT, which asks a stronger model her questions through a connection of the person's. */
+/** ChatGPT, which she asks her questions through a connection of the person's. */
 export const chatgpt: Kept = {
   manifest: {
     id: 'chatgpt',
     name: 'ChatGPT',
-    summary: 'Ask a stronger model for help',
-    version: '1.0.0',
+    summary: 'Ask ChatGPT a question',
+    version: '1.0.1',
     icon: 'bulb',
     tint: 'indigo',
     wakes: false,
