@@ -870,37 +870,25 @@ test("page.settings-needs: her page's last row in Mind & Body says her needs are
   needsStood(home, 'the-port', 'mira', {
     hunger: level(50_000),
     tiredness: level(70_000),
-    boredom: level(90_000),
   });
   await page.goto(daemon.url);
   await page.getByRole('button', {name: 'Settings for Mira'}).click();
   await expect(row.locator('.value')).toHaveText('On');
   await row.click();
   await expect(
-    page.getByText('She gets hungry, tired and bored, and wants company.', {
-      exact: true,
-    }),
+    page.getByText('She gets hungry and tired.', {exact: true}),
   ).toBeVisible();
   await expect(needs).toHaveAttribute('aria-checked', 'true');
   await expect(now.locator('.label')).toHaveText([
     'At The Flat',
     'Hunger',
     'Tiredness',
-    'Boredom',
-    'Loneliness',
   ]);
   await expect(now.locator('.value')).toHaveText([/^since \d/u]);
-  await expect(now.locator('.need-word')).toHaveText([
-    'A Little',
-    'Strong',
-    'Very Strong',
-    'Quiet',
-  ]);
+  await expect(now.locator('.need-word')).toHaveText(['A Little', 'Strong']);
   for (const [need, strength] of [
     ['Hunger', '50'],
     ['Tiredness', '70'],
-    ['Boredom', '90'],
-    ['Loneliness', '0'],
   ] as const) {
     await expect(now.getByRole('meter', {name: need})).toHaveAttribute(
       'aria-valuenow',
@@ -908,7 +896,7 @@ test("page.settings-needs: her page's last row in Mind & Body says her needs are
     );
   }
 
-  await expect(like.getByRole('combobox')).toHaveCount(4);
+  await expect(like.getByRole('combobox')).toHaveCount(2);
   await expect(hunger.locator('option')).toHaveText([
     'Slowly',
     'Normally',
@@ -940,8 +928,8 @@ test("page.settings-needs: her page's last row in Mind & Body says her needs are
 
   await row.click();
   await needs.click();
-  await expect(now.getByRole('meter')).toHaveCount(4);
-  await expect(like.getByRole('combobox')).toHaveCount(4);
+  await expect(now.getByRole('meter')).toHaveCount(2);
+  await expect(like.getByRole('combobox')).toHaveCount(2);
 });
 
 test('page.settings-no-needs: a character whose package brings no world has no Needs row and no World on her page', async ({

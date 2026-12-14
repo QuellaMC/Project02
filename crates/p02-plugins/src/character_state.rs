@@ -8,9 +8,8 @@
 //! an older build wrote, or one that does not read is folded anew from the
 //! log, and a line of the log that is no patch is passed over and said.
 //! What a line says of anything else is let go: of her energy, what she was
-//! doing and how much she wanted company, which the state kept before her
-//! body in her world did. A line kept before a patch had its time stands,
-//! and is told without one.
+//! doing and how much she wanted company, which the state once kept. A line
+//! kept before a patch had its time stands, and is told without one.
 
 use std::sync::Arc;
 

@@ -74,7 +74,7 @@ export function NeedsPage({
           ctx.session.goTo({kind: 'character', characterId});
         }}
         title="Needs"
-        blurb="She gets hungry, tired and bored, and wants company."
+        blurb="She gets hungry and tired."
       />
       {needs === undefined ? null : needs.status === 'ok' ? (
         <NeedsCards

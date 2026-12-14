@@ -620,17 +620,6 @@ it('heartbeat.fell-asleep: once she has fallen asleep by herself, worn out, the 
   });
 });
 
-it("heartbeat.lonely: a moment of her own, which no line of the person's begins, leaves her loneliness as it stands: she is told she feels very lonely", async () => {
-  const model = await startModelServer();
-  const {wire, events} = await needing(model, {loneliness: level(90_000)});
-
-  model.answer(nothing);
-  await conversationOf(wire, 'mira');
-  await nextMoment(events);
-
-  expect(herself(model.requests[0])).toBe('- You feel very lonely.');
-});
-
 it('heartbeat.not-before-met: a character whose thread was never opened has no moment, and after a restart with no client opening anything, one whose thread was has hers a heartbeat after her start', async () => {
   const model = await startModelServer();
   const home = createHome({

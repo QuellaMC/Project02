@@ -656,7 +656,7 @@ mod tests {
                 json!({"words": [{"hers": "ダーリン"}], "tone": 42, "voice": "low"}),
             ),
             ("/world", json!("the-port")),
-            ("/needs", json!({"ratios": {"hunger": 1.5}})),
+            ("/needs", json!({"ratios": {"hunger": 1.5, "thirst": 2}})),
         ]);
         let definition = CharacterDefinition::read_descriptor(&bytes).unwrap();
         let config = definition.plugins.config();
@@ -912,10 +912,6 @@ mod tests {
             (
                 needs("/needs/ratios", json!([1.5])),
                 "needs.ratios must be an object keyed by need id",
-            ),
-            (
-                needs("/needs/ratios", json!({"thirst": 1})),
-                "needs.ratios key \"thirst\" names no need she has",
             ),
             (
                 needs("/needs/ratios", json!({"sweet-tooth": 4.5})),

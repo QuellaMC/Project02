@@ -9,18 +9,16 @@
 //! living there is with her, and where else she can go, and, as something
 //! she read, what each of the world's plugins tells her, and the passages
 //! of the world's lore the person's line brings to mind come back to her as
-//! memories of her own, which the call's record names; before that, a turn
-//! with a line of the person's tells her world that they wrote, and nothing
-//! else of the line. Her tools let her go somewhere, make something
-//! where she is, use something there, say what she starts doing and go to
-//! sleep, each read and written under the lease of the hook that calls it;
-//! any but going to sleep wakes her, and using a thing one of the world's
-//! plugins put tells her what the plugin answers, when it answers. A thing
-//! the person left or a plugin put she is told of as new the first time she
-//! is told what is where it is, with the person's note, and whenever she is
-//! told of it, whom it is for when the person left it for one of those
-//! living there; nobody tells her who left it, and nothing tells her when
-//! it is left or taken away.
+//! memories of her own, which the call's record names. Her tools let her go
+//! somewhere, make something where she is, use something there, say what
+//! she starts doing and go to sleep, each read and written under the lease
+//! of the hook that calls it; any but going to sleep wakes her, and using a
+//! thing one of the world's plugins put tells her what the plugin answers,
+//! when it answers. A thing the person left or a plugin put she is told of
+//! as new the first time she is told what is where it is, with the person's
+//! note, and whenever she is told of it, whom it is for when the person
+//! left it for one of those living there; nobody tells her who left it, and
+//! nothing tells her when it is left or taken away.
 
 use std::fmt;
 use std::sync::Arc;
@@ -242,11 +240,10 @@ impl RuntimePlugin for WorldPlugin {
     /// sleeps, then, each as something she read, what each of the world's
     /// plugins tells her, and then, each as a memory of her own, the
     /// passages of the world's lore the person's line brings to mind, which
-    /// its record names; a turn with a line of the person's tells her world
-    /// first that they wrote. Telling her is what puts her at the world's
-    /// first place while she has none there yet, and what makes a thing new
-    /// to her there seen. A read that found the world changed by itself
-    /// says so once the lease is let go.
+    /// its record names. Telling her is what puts her at the world's first
+    /// place while she has none there yet, and what makes a thing new to
+    /// her there seen. A read that found the world changed by itself says
+    /// so once the lease is let go.
     async fn before_role_model_call(
         &self,
         context: &HookContext,
@@ -254,7 +251,6 @@ impl RuntimePlugin for WorldPlugin {
         let line = context
             .turn_text()
             .and_then(|text| text.current_user_message.as_ref());
-        let wrote = line.is_some();
         let (package, needs, living_there, her, now) = (
             self.package.clone(),
             self.needs.clone(),
@@ -274,11 +270,6 @@ impl RuntimePlugin for WorldPlugin {
                     &ids(&there),
                     &now,
                 )?;
-
-                if wrote {
-                    living.person_wrote(files, &now)?;
-                }
-
                 let needs = living.needs(files, &now)?;
                 let herself = how_she_is(living.her(), needs, &now);
                 let here = living.here(files, &now)?;

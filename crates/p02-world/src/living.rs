@@ -1075,9 +1075,9 @@ impl LivingWorld {
 
     /// She goes to `place` at `now`: a place of the world's, named by its id
     /// or its name in any case, or else somewhere new of that name, which
-    /// the world then holds. Going to another place ends what she was doing
-    /// and eases her boredom; going where she is moves nothing. She is told
-    /// what is where she is then, as [`LivingWorld::here`] tells her.
+    /// the world then holds. Going to another place ends what she was
+    /// doing; going where she is moves nothing. She is told what is where
+    /// she is then, as [`LivingWorld::here`] tells her.
     ///
     /// # Errors
     ///
@@ -1106,7 +1106,6 @@ impl LivingWorld {
 
         if self.her().place != place.id {
             self.her_mut().went(place.id.clone(), now);
-            self.ease(Relief::Went, now);
             lines.push(self.line(now, self.hand(), Deed::Went, &place, None));
         }
 
@@ -1116,7 +1115,7 @@ impl LivingWorld {
 
     /// She makes a thing called `name`, of `kind`, where she is, at `now`:
     /// enough for `times` times when it is food or drink, once when none is
-    /// given. It stays there, and making it eases her boredom.
+    /// given. It stays there.
     ///
     /// # Errors
     ///
@@ -1152,10 +1151,9 @@ impl LivingWorld {
         things.push(thing.clone());
         files.write_json(&place.file(), &json!({"things": things}))?;
 
-        let eased = self.ease(Relief::Made, now);
         let made = self.line(now, self.hand(), Deed::Made, &place, Some(&thing));
 
-        self.record(files, woke.is_some() || eased, &lines(woke, made))?;
+        self.record(files, woke.is_some(), &lines(woke, made))?;
         Ok(Made { place, thing })
     }
 
@@ -1219,7 +1217,7 @@ impl LivingWorld {
 
     /// She says she starts doing `what` at `now`, in her words: it stands
     /// until she starts something else, goes to another place, or sleeps,
-    /// and starting it eases her boredom.
+    /// and starting it eases what it eases.
     ///
     /// # Errors
     ///
@@ -1267,24 +1265,6 @@ impl LivingWorld {
         let line = self.line(now, self.hand(), Deed::WentToSleep, self.her_place(), None);
 
         self.record(files, true, &[line])
-    }
-
-    /// The person wrote to her, at `now`: it eases her loneliness and her
-    /// boredom, and wakes her not.
-    ///
-    /// # Errors
-    ///
-    /// The store's, when it fails.
-    pub fn person_wrote(
-        &mut self,
-        files: &mut dyn LeasedFiles,
-        now: &Timestamp,
-    ) -> Result<(), StoreError> {
-        self.settle(files, now)?;
-
-        let eased = self.ease(Relief::WrittenTo, now);
-
-        self.record(files, eased, &[])
     }
 
     /// Her needs as they stand at `now`, each named as her package names
@@ -3812,7 +3792,6 @@ mod tests {
         let eleven = at("2026-11-26T11:00:00.000Z");
 
         world.go_to_sleep(&mut files, &eleven).unwrap();
-        world.person_wrote(&mut files, &eleven).unwrap();
         world.here(&mut files, &eleven).unwrap();
         assert!(matches!(
             world.use_thing(&mut files, "Spoon", &eleven),
@@ -3822,8 +3801,7 @@ mod tests {
         assert_eq!(
             (files.documents.clone(), files.logs.clone()),
             asleep,
-            "going to sleep again, being written to, being told where she is, or a deed refused, \
-             wakes her not"
+            "going to sleep again, being told where she is, or a deed refused, wakes her not"
         );
         assert_eq!(
             files.documents[WORLD]["characters"]["mira"],
@@ -3911,74 +3889,41 @@ mod tests {
         );
 
         let noon = at("2026-12-07T12:00:00.000Z");
-        // Her hunger, tiredness, boredom, loneliness and sweet tooth at
-        // `now`.
+        // Her hunger, tiredness and sweet tooth at `now`.
         let felt = |world: &mut LivingWorld, files: &mut Files, now: &str| {
             strengths(world, files, &at(now))
         };
 
         assert_eq!(
             felt(&mut world, &mut files, "2026-12-07T12:00:00.000Z"),
-            [52_000, 21_200, 60_000, 16_000, 40_000]
+            [52_000, 21_200, 40_000]
         );
         world.use_thing(&mut files, "Milk", &noon).unwrap();
         assert_eq!(
             felt(&mut world, &mut files, "2026-12-07T12:00:00.000Z"),
-            [27_000, 21_200, 60_000, 16_000, 40_000],
+            [27_000, 21_200, 40_000],
             "a drink"
         );
         world.use_thing(&mut files, "Bread", &noon).unwrap();
         assert_eq!(
             felt(&mut world, &mut files, "2026-12-07T12:00:00.000Z"),
-            [0, 21_200, 60_000, 16_000, 40_000],
+            [0, 21_200, 40_000],
             "food"
-        );
-        world.start(&mut files, "Reading", &noon).unwrap();
-        assert_eq!(
-            felt(&mut world, &mut files, "2026-12-07T12:00:00.000Z"),
-            [0, 21_200, 0, 16_000, 40_000],
-            "starting something"
-        );
-        world
-            .go(&mut files, "studio", &at("2026-12-07T13:00:00.000Z"))
-            .unwrap();
-        assert_eq!(
-            felt(&mut world, &mut files, "2026-12-07T13:00:00.000Z"),
-            [13_000, 26_500, 0, 20_000, 50_000],
-            "going to another place"
-        );
-
-        let two = at("2026-12-07T14:00:00.000Z");
-
-        world.go(&mut files, "studio", &two).unwrap();
-        assert_eq!(
-            felt(&mut world, &mut files, "2026-12-07T14:00:00.000Z"),
-            [26_000, 31_800, 15_000, 24_000, 60_000],
-            "going where she is"
-        );
-        world
-            .make(&mut files, "Paper crane", Kind::OTHER, None, &two)
-            .unwrap();
-        assert_eq!(
-            felt(&mut world, &mut files, "2026-12-07T14:00:00.000Z"),
-            [26_000, 31_800, 0, 24_000, 60_000],
-            "making something"
         );
 
         let three = at("2026-12-07T15:00:00.000Z");
 
-        world.person_wrote(&mut files, &three).unwrap();
+        world.go(&mut files, "studio", &three).unwrap();
         assert_eq!(
             felt(&mut world, &mut files, "2026-12-07T15:00:00.000Z"),
-            [39_000, 37_100, 0, 0, 70_000],
-            "being written to"
+            [39_000, 37_100, 70_000]
         );
         world
             .use_thing(&mut files, "chocolate CAKE", &three)
             .unwrap();
         assert_eq!(
             felt(&mut world, &mut files, "2026-12-07T15:00:00.000Z"),
-            [0, 37_100, 0, 0, 0],
+            [0, 37_100, 0],
             "using a thing whose name holds a word her own need is eased by"
         );
         world
@@ -3986,7 +3931,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             felt(&mut world, &mut files, "2026-12-07T16:00:00.000Z"),
-            [13_000, 42_400, 0, 4_000, 0],
+            [13_000, 42_400, 0],
             "starting something whose name holds it"
         );
     }
@@ -4024,8 +3969,6 @@ mod tests {
                 "levels": {
                     "hunger": level(0, 150),
                     "tiredness": level(0, 100),
-                    "boredom": level(0, 100),
-                    "loneliness": level(0, 100),
                 },
             }),
             "made"
@@ -4047,8 +3990,6 @@ mod tests {
                 "levels": {
                     "hunger": level(65_000, 200),
                     "tiredness": level(15_900, 100),
-                    "boredom": level(45_000, 100),
-                    "loneliness": level(12_000, 100),
                     "sweet-tooth": {"strength": 0, "ratio": 200, "hours": 12},
                 },
             }),
@@ -4071,17 +4012,20 @@ mod tests {
             "another character's, whose package is not at hand, stand as kept"
         );
 
-        read(&mut files, &mira(), Some(&plain), noon);
+        // A level kept for a need of the list's that the list no longer has.
+        files.documents.get_mut(WORLD).unwrap()["characters"]["mira"]["needs"]["levels"]["thirst"] =
+            level(5_000, 100);
+
+        assert_eq!(
+            read(&mut files, &mira(), Some(&plain), noon).passed_over(),
+            [] as [String; 0]
+        );
         assert_eq!(
             kept(&files, "mira")["levels"]
                 .as_object()
                 .map(|levels| levels.keys().cloned().collect::<Vec<_>>()),
-            Some(
-                ["hunger", "tiredness", "boredom", "loneliness"]
-                    .map(str::to_owned)
-                    .to_vec()
-            ),
-            "a need she no longer has is let go"
+            Some(["hunger", "tiredness"].map(str::to_owned).to_vec()),
+            "a need she no longer has is let go without a word, of her own or of the list's"
         );
 
         read(&mut files, &mira(), None, noon);
@@ -4111,7 +4055,7 @@ mod tests {
             .unwrap();
 
         let three = at("2026-12-07T15:00:00.000Z");
-        let off = [26_000, 10_600, 30_000, 8_000];
+        let off = [26_000, 10_600];
 
         assert!(!world.needs(&mut files, &three).unwrap().unwrap().on);
         assert_eq!(
@@ -4119,7 +4063,7 @@ mod tests {
             off,
             "they stand still"
         );
-        world.person_wrote(&mut files, &three).unwrap();
+        world.use_thing(&mut files, "Teapot", &three).unwrap();
         assert_eq!(
             strengths(&mut world, &mut files, &three),
             off,
@@ -4129,7 +4073,7 @@ mod tests {
         world.switch_needs(&mut files, true, &three).unwrap();
         assert_eq!(
             strengths(&mut world, &mut files, &at("2026-12-07T16:00:00.000Z")),
-            [39_000, 15_900, 45_000, 12_000],
+            [39_000, 15_900],
             "they go on from where they stood"
         );
 

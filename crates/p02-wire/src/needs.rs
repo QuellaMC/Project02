@@ -49,9 +49,9 @@ pub enum NeedsRefusal {
 
 /// Her needs as the person reads them: whether they are on; she, as her
 /// world's window has her, and the name of the place she is in; each need
-/// she has, the four every character with needs has and then her own; and
-/// the steps a need's strength reads as and the speeds it can grow at, each
-/// in order, from the weakest and the slowest.
+/// she has, the hunger and tiredness every character with needs has and
+/// then her own; and the steps a need's strength reads as and the speeds it
+/// can grow at, each in order, from the weakest and the slowest.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 pub struct NeedsView {
     pub on: bool,

@@ -21,9 +21,6 @@
   },
   "world": "sevenlock",
   "needs": {
-    "ratios": {
-      "boredom": 1.5
-    },
     "own": [
       {
         "id": "restless-feet",

@@ -89,44 +89,9 @@ impl Need {
         ],
     };
 
-    pub(crate) const BOREDOM: Self = Self {
-        id: "boredom",
-        name: "Boredom",
-        grows: "Gets Bored",
-        icon: "hourglass",
-        tint: "teal",
-        awake: 15_000,
-        asleep: -50_000,
-        feels: [
-            "You are a little bored.",
-            "You are bored.",
-            "You are very bored.",
-        ],
-    };
-
-    pub(crate) const LONELINESS: Self = Self {
-        id: "loneliness",
-        name: "Loneliness",
-        grows: "Gets Lonely",
-        icon: "people",
-        tint: "blue",
-        awake: 4_000,
-        asleep: 0,
-        feels: [
-            "You would like some company.",
-            "You feel lonely.",
-            "You feel very lonely.",
-        ],
-    };
-
     /// Every need every character with needs has, in the order she is told
     /// of them and the person reads them.
-    pub(crate) const ALL: [Self; 4] = [
-        Self::HUNGER,
-        Self::TIREDNESS,
-        Self::BOREDOM,
-        Self::LONELINESS,
-    ];
+    pub(crate) const ALL: [Self; 2] = [Self::HUNGER, Self::TIREDNESS];
 
     /// The need of the list whose id is `id`, none when no need of it is.
     pub(crate) fn listed(id: &str) -> Option<Self> {
@@ -368,8 +333,6 @@ pub enum NeedsDefinitionError {
     InvalidEasedBy(usize),
     #[error("needs.ratios must be an object keyed by need id")]
     RatiosNotAnObject,
-    #[error("needs.ratios key \"{0}\" names no need she has")]
-    UnknownRatio(String),
     #[error("needs.ratios[\"{0}\"] must be a number from 0.25 to 4")]
     InvalidRatio(String),
 }
@@ -409,9 +372,6 @@ impl NeedsDefinitionError {
                 "This file does not give a need of the character's own from 1 to 16 words for \
                  what eases it."
             }
-            Self::UnknownRatio(_) => {
-                "This file says how quickly a need grows that the character does not have."
-            }
             Self::InvalidRatio(_) => {
                 "This file says a need of the character's grows more slowly than a quarter of \
                  the usual pace, or more quickly than four times it."
@@ -422,7 +382,7 @@ impl NeedsDefinitionError {
 
 impl NeedsDefinition {
     /// Reads `value`, a descriptor's `needs`. What it holds that needs do
-    /// not know is not read.
+    /// not know is not read, nor is a ratio of a need she does not have.
     ///
     /// # Errors
     ///
@@ -450,20 +410,18 @@ impl NeedsDefinition {
                 .as_object()
                 .ok_or(NeedsDefinitionError::RatiosNotAnObject)?
                 .iter()
-                .map(|(key, ratio)| {
-                    let need = Identifier::new(key)
-                        .ok()
-                        .filter(|id| {
-                            Need::listed(id.as_str()).is_some()
-                                || own.iter().any(|need| need.id == *id)
-                        })
-                        .ok_or_else(|| NeedsDefinitionError::UnknownRatio(key.clone()))?;
-                    let ratio = ratio
-                        .as_f64()
-                        .filter(|ratio| (0.25..=4.0).contains(ratio))
-                        .ok_or_else(|| NeedsDefinitionError::InvalidRatio(key.clone()))?;
+                .filter_map(|(key, ratio)| {
+                    let need = Identifier::new(key).ok().filter(|id| {
+                        Need::listed(id.as_str()).is_some() || own.iter().any(|need| need.id == *id)
+                    })?;
 
-                    Ok((need, hundredths(ratio)))
+                    Some(
+                        ratio
+                            .as_f64()
+                            .filter(|ratio| (0.25..=4.0).contains(ratio))
+                            .map(|ratio| (need, hundredths(ratio)))
+                            .ok_or_else(|| NeedsDefinitionError::InvalidRatio(key.clone())),
+                    )
                 })
                 .collect::<Result<_, _>>()?,
         };
