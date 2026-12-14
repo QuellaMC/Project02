@@ -1,11 +1,13 @@
 //! What the packages compiled into the daemon share.
 
 use std::error::Error;
+use std::time::Duration;
 
 use p02_contracts::{
     EvidenceKind, EvidenceNote, EvidenceStatus, FileStore, LeasedStore, PluginError, ProvidedTool,
     StoreError, ToolCall, ToolCallOutcome, ToolInputContract, ToolPreparation,
 };
+use p02_core::{Timestamp, ago};
 use p02_shared::Identifier;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -108,4 +110,12 @@ pub(crate) async fn leased<T: Send + 'static>(
     blocking(move || -> Result<T, FilesError> { store.with_lease(|leased| Ok(work(leased)))? })
         .await?
         .map_err(PluginError::from)
+}
+
+/// How long before `now` it was `then`, as a person says it: just now when
+/// a clock went back.
+pub(crate) fn since(then: &Timestamp, now: &Timestamp) -> String {
+    let elapsed = u64::try_from(now.unix_millis() - then.unix_millis()).unwrap_or(0);
+
+    ago(Duration::from_millis(elapsed))
 }

@@ -325,13 +325,14 @@ struct Document<'a> {
 /// Where she is, as she is told of it: her place, what is in it in the
 /// order it came, each thing as it stood before she was told, so that what
 /// was new to her says so, the world's other places, in its order, and
-/// each other character living there, by her id, with the place she is in.
+/// each other character living there who is in that place with her, by her
+/// id: where the rest are, nothing tells her.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Here {
     pub place: Place,
     pub things: Vec<Thing>,
     pub others: Vec<Place>,
-    pub characters: Vec<(Identifier, Place)>,
+    pub with_her: Vec<Identifier>,
 }
 
 /// Everything a person sees of a world: its name, its places in their
@@ -2150,18 +2151,20 @@ impl LivingWorld {
             .filter(|other| other.id != place.id)
             .cloned()
             .collect();
-        let characters = self
+        let with_her = self
             .characters
             .iter()
-            .filter(|(character, resident)| **character != her && resident.lives_there())
-            .map(|(character, _)| (character.clone(), self.place_of(character).clone()))
+            .filter(|(character, resident)| {
+                **character != her && resident.lives_there() && resident.place == place.id
+            })
+            .map(|(character, _)| character.clone())
             .collect();
 
         Ok(Here {
             place,
             things,
             others,
-            characters,
+            with_her,
         })
     }
 
@@ -3732,7 +3735,10 @@ mod tests {
             view.places[1].1.iter().map(Thing::name).collect::<Vec<_>>(),
             ["Proofs", "Kite"]
         );
-        assert_eq!(world.here(&mut files, &at(eight)).unwrap().characters, []);
+        assert_eq!(
+            world.go(&mut files, "studio", &at(eight)).unwrap().with_her,
+            []
+        );
         assert_eq!(
             world
                 .leave(
@@ -3787,13 +3793,8 @@ mod tests {
             ["went", "made"]
         );
         assert_eq!(
-            back.here(&mut files, &at(two_days_on))
-                .unwrap()
-                .characters
-                .iter()
-                .map(|(character, place)| (character.as_str(), place.id().as_str()))
-                .collect::<Vec<_>>(),
-            [("mira", "flat")]
+            back.here(&mut files, &at(two_days_on)).unwrap().with_her,
+            [mira()]
         );
     }
 

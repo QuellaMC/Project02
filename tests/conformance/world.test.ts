@@ -194,6 +194,10 @@ function togetherHome(model: ModelServer): string {
   });
 }
 
+/** What her note says of the yard's garden, before how she acts, to one there with nobody. */
+const aloneInTheGarden =
+  '- You are in The Garden. Here: Bench; Apple tree. From here you can go to The Kitchen ("kitchen"), or somewhere else.';
+
 /** Who lives in the world `characterId` lives in, each with the place she is in, as a client reads it. */
 async function whoIsWhere(
   wire: Wire,
@@ -1539,7 +1543,7 @@ it("world.changed: the stream says the world is to be read again, naming it, aft
   await events.next(changed);
 });
 
-it('world.together: two characters whose packages name one world both live there, each told where the other is; a thing the person leaves for one of them each is told is for her, and the view says so', async () => {
+it('world.together: two characters whose packages name one world both live there, each told of the other while they are in one place, and not where she went; a thing the person leaves for one of them each is told is for her, and the view says so', async () => {
   const model = await startModelServer();
   const wire = wireOf(await startDaemon(togetherHome(model)));
   const sayJuno = await converse(wire, 'juno');
@@ -1572,7 +1576,7 @@ it('world.together: two characters whose packages name one world both live there
     `- You are in The Kitchen. Here: Kettle; Honey (food, 1 left), for you, which was not here before. Juno is here with you. ${fromTheKitchen} ${how}`,
   );
   expect(whereShe(model.requests[2])).toBe(
-    `- You are in The Kitchen. Here: Kettle; Honey (food, 1 left), for Nell, which was not here before. Nell is in The Garden. ${fromTheKitchen} ${how}`,
+    `- You are in The Kitchen. Here: Kettle; Honey (food, 1 left), for Nell, which was not here before. ${fromTheKitchen} ${how}`,
   );
   expect(await whoIsWhere(wire, 'juno')).toEqual([
     'juno in kitchen',
@@ -1590,9 +1594,12 @@ it("world.moved: Lives In offers the worlds that are here by name, her package's
   model.answer(
     calling(['world_go', {place: 'garden'}]),
     reply('Out in the garden.'),
+    calling(['world_go', {place: 'garden'}]),
+    reply('Coming out.'),
     reply('Quiet here.'),
   );
   await sayNell('Where are you?', 'where');
+  await sayJuno('Go and sit with her.', 'sit');
 
   expect(await hostField(wire, nell, 'livesIn')).toMatchObject({
     label: 'Lives In',
@@ -1616,18 +1623,16 @@ it("world.moved: Lives In offers the worlds that are here by name, her package's
 
   expect(await wire.world('nell')).toMatchObject({name: {text: 'The Port'}});
   expect(await whoIsWhere(wire, 'nell')).toContain('nell in flat');
-  expect(await whoIsWhere(wire, 'juno')).toEqual(['juno in kitchen']);
+  expect(await whoIsWhere(wire, 'juno')).toEqual(['juno in garden']);
 
   await sayJuno('Anyone about?', 'about');
 
-  expect(whereShe(model.requests[2])).toBe(
-    `- You are in The Kitchen. Here: Kettle. From here you can go to The Garden ("garden"), or somewhere else. ${how}`,
-  );
+  expect(whereShe(model.requests[4])).toBe(`${aloneInTheGarden} ${how}`);
 
   await saveConfig(wire, nell, {kind: 'unset', path: 'project02.livesIn'});
 
   expect(await whoIsWhere(wire, 'juno')).toEqual([
-    'juno in kitchen',
+    'juno in garden',
     'nell in garden',
   ]);
 });
@@ -1649,9 +1654,12 @@ it('world.switched-off: switched off, she is not in her world: her world and her
   model.answer(
     calling(['world_go', {place: 'garden'}]),
     reply('Out in the garden.'),
+    calling(['world_go', {place: 'garden'}]),
+    reply('Coming out.'),
     reply('Quiet here.'),
   );
   await sayNell('Where are you?', 'where');
+  await sayJuno('Go and sit with her.', 'sit');
 
   const events = await openEvents(daemon);
 
@@ -1668,18 +1676,16 @@ it('world.switched-off: switched off, she is not in her world: her world and her
     reason: 'no_needs',
     message: switchedOff,
   });
-  expect(await whoIsWhere(wire, 'juno')).toEqual(['juno in kitchen']);
+  expect(await whoIsWhere(wire, 'juno')).toEqual(['juno in garden']);
 
   await sayJuno('Anyone about?', 'about');
 
-  expect(whereShe(model.requests[2])).toBe(
-    `- You are in The Kitchen. Here: Kettle. From here you can go to The Garden ("garden"), or somewhere else. ${how}`,
-  );
+  expect(whereShe(model.requests[4])).toBe(`${aloneInTheGarden} ${how}`);
 
   await enabled(true);
 
   expect(await whoIsWhere(wire, 'juno')).toEqual([
-    'juno in kitchen',
+    'juno in garden',
     'nell in garden',
   ]);
 });
