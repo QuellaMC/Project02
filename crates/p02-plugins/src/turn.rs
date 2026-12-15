@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use p02_contracts::{TurnIdentity, TurnText};
-use p02_core::EventIdentity;
+use p02_core::{EventIdentity, SpeakerName};
 use tokio_util::sync::CancellationToken;
 
 /// What the runtime hands the host for one turn: who and when, what was
@@ -58,6 +58,12 @@ impl Turn {
 
     pub(crate) fn shared_identity(&self) -> Option<Arc<TurnIdentity>> {
         self.identity.clone()
+    }
+
+    /// The name the person she talks with chose: none while they chose
+    /// none, and at her end.
+    pub(crate) fn person(&self) -> Option<&SpeakerName> {
+        self.identity.as_ref()?.person.as_ref()
     }
 
     pub(crate) fn shared_text(&self) -> Option<Arc<TurnText>> {

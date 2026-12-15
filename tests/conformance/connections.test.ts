@@ -297,8 +297,7 @@ it("connections.ask-to-sign-in: she installs an app that asks a model, its card 
       status: 'rejected',
       toolName: 'phone.sign_in',
       reason: 'approval_denied',
-      message:
-        'The one you write with said no to "phone.sign_in", so nothing was done.',
+      message: 'Sam said no to "phone.sign_in", so nothing was done.',
     },
     {
       status: 'accepted',

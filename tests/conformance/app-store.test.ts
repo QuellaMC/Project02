@@ -418,7 +418,7 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   expect(toolResults(model.requests.at(-1))).toEqual([
     refused(
       'approval_denied',
-      'The one you write with said no to "phone.install", so nothing was done.',
+      'Sam said no to "phone.install", so nothing was done.',
     ),
   ]);
   expect(appsOf(await wire.phone('mira'))).toEqual([
