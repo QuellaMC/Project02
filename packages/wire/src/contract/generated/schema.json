@@ -5924,6 +5924,9 @@
         },
         "doing": {
           "$ref": "#/$defs/WorldWords"
+        },
+        "kept": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -5932,7 +5935,7 @@
         "what",
         "place"
       ],
-      "description": "A line of a world's journal: when, whose deed it was, what happened,\nthe place and the thing it was about, and, on a line that says she\nstarted doing something, what she started, in her words."
+      "description": "A line of a world's journal: when, whose deed it was, what happened,\nthe place and the thing it was about, on a line that says she started\ndoing something, what she started, in her words, and whether her world\nwas kept in step with what she wrote by it, absent when it was not."
     },
     "WorldHand": {
       "oneOf": [

@@ -1176,6 +1176,7 @@ export function parentOf(page: SettingsPage): SettingsPage | undefined {
       return {kind: 'advanced'};
     case 'service':
     case 'translator':
+    case 'world-keeper':
       return {kind: 'model'};
     case 'account':
       return page.from === undefined

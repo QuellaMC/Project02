@@ -158,6 +158,8 @@ export type SettingsPage =
   | {readonly kind: 'needs'; readonly characterId: string}
   /** What does the translating, from AI Model. */
   | {readonly kind: 'translator'}
+  /** What keeps her world in step with what she writes, from AI Model. */
+  | {readonly kind: 'world-keeper'}
   /** A bot's page: the home's own, or a character's. */
   | {
       readonly kind: 'bot';

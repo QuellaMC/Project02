@@ -114,12 +114,13 @@ export type Who =
   | {readonly kind: 'person' | 'world' | 'plugin'; readonly name: string}
   | {readonly kind: 'character'; readonly id: string; readonly name: string};
 
-/** A line of the journal as the window says it: who, what happened, after the name of a plugin whose deed it was, the name it was written with as the window draws it, none for a line of her sleep, and when. */
+/** A line of the journal as the window says it: who, what happened, after the name of a plugin whose deed it was, the name it was written with as the window draws it, none for a line of her sleep, when, and that her world was kept in step with what she wrote by it, only when it was. */
 export type Line = {
   readonly who: Who;
   readonly what: string;
   readonly name?: Drawn;
   readonly when: string;
+  readonly kept?: boolean;
 };
 
 /** A character living there: her name, what she is in the middle of, and since when, as her row says them. */
@@ -764,6 +765,7 @@ function lineOf(
     what: who.kind === 'plugin' ? `${who.name} ${deed.toLowerCase()}` : deed,
     ...(named === undefined ? {} : {name: drawnWords(named, language)}),
     when,
+    ...(entry.kept === true ? {kept: true} : {}),
   };
 }
 

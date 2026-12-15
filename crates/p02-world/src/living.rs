@@ -75,7 +75,7 @@ const MOST_RUNG: usize = 64;
 const MOST_NOTE: usize = 280;
 
 /// The most times a thing is enough for.
-const MOST_TIMES: u32 = 12;
+pub const MOST_TIMES: u32 = 12;
 
 /// How many of the journal's newest lines a person sees.
 const NEWEST_LINES: usize = 200;
@@ -210,9 +210,9 @@ pub enum Deed {
 
 /// A line of a world's journal: when, whose deed it was, what happened,
 /// the place and the thing it was about, what she started on a line that
-/// says she did, and, when it keeps the person's words for a name, the
-/// language they are in, as their setting said it when they were made,
-/// none for Automatic.
+/// says she did, when it keeps the person's words for a name, the language
+/// they are in, as their setting said it when they were made, none for
+/// Automatic, and whether it was written from her words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub when: Timestamp,
@@ -230,6 +230,10 @@ pub struct Entry {
         skip_serializing_if = "Option::is_none"
     )]
     pub translated_into: Option<LanguageTag>,
+    /// Whether her world was kept in step with what she wrote by this
+    /// line: she said she did it, and did not do it in her world herself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 /// A place or a thing as a line of the journal names it: by its id, and by
@@ -254,8 +258,9 @@ pub struct Named {
 /// their setting said it when they were made, none for Automatic; whom it
 /// is read for, with what her package says of her needs when it says she
 /// has any; whether anything happened there by itself since it was last
-/// written; its plugins, its package's while the package is at hand, then
-/// those the person added; and its calendar, which they read the time in.
+/// written; whether what she does in it is kept from her words; its
+/// plugins, its package's while the package is at hand, then those the
+/// person added; and its calendar, which they read the time in.
 #[derive(Debug)]
 pub struct LivingWorld {
     name: String,
@@ -268,6 +273,7 @@ pub struct LivingWorld {
     her: Identifier,
     her_needs: Option<NeedsDefinition>,
     happened_by_itself: bool,
+    kept: bool,
     plugins: Plugins,
     calendar: Calendar,
 }
@@ -366,7 +372,8 @@ pub struct PluginView {
     pub may_wake: bool,
 }
 
-/// A thing she made, and the place it is in.
+/// A thing she made, or the one already there that her words mean, and
+/// the place it is in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Made {
     pub place: Place,
@@ -1021,6 +1028,16 @@ impl LivingWorld {
         &self.characters[&self.her]
     }
 
+    /// What she does in it from now on is kept from her words, rather than
+    /// done by her in it: the lines her deeds write say so, and so do those
+    /// of the waking they cause, but not what happens by itself meanwhile;
+    /// where she goes, what is new to her stays new, since she is not told
+    /// of it; and nothing is made that is already where she is, since her
+    /// words may say again what her world already shows.
+    pub fn kept_from_her_words(&mut self) {
+        self.kept = true;
+    }
+
     /// Where she is and what is there, at `now`, as she is told of it: what
     /// was new to her there she has seen from now on.
     ///
@@ -1077,7 +1094,8 @@ impl LivingWorld {
     /// or its name in any case, or else somewhere new of that name, which
     /// the world then holds. Going to another place ends what she was
     /// doing; going where she is moves nothing. She is told what is where
-    /// she is then, as [`LivingWorld::here`] tells her.
+    /// she is then, as [`LivingWorld::here`] tells her, unless it is kept
+    /// from her words.
     ///
     /// # Errors
     ///
@@ -1106,7 +1124,7 @@ impl LivingWorld {
 
         if self.her().place != place.id {
             self.her_mut().went(place.id.clone(), now);
-            lines.push(self.line(now, self.hand(), Deed::Went, &place, None));
+            lines.push(self.deed(now, Deed::Went, &place, None));
         }
 
         self.record(files, !lines.is_empty(), &lines)?;
@@ -1115,7 +1133,9 @@ impl LivingWorld {
 
     /// She makes a thing called `name`, of `kind`, where she is, at `now`:
     /// enough for `times` times when it is food or drink, once when none is
-    /// given. It stays there.
+    /// given. It stays there. Kept from her words, a thing of that name, in
+    /// any case, that is already there is the one they mean, and nothing is
+    /// made.
     ///
     /// # Errors
     ///
@@ -1138,6 +1158,15 @@ impl LivingWorld {
         let place = self.her_place().clone();
         let mut things = self.things_in(files, &place)?;
 
+        if self.kept
+            && let Some(there) = things.iter().find(|thing| same(&thing.name, name.as_str()))
+        {
+            return Ok(Made {
+                place,
+                thing: there.clone(),
+            });
+        }
+
         if things.len() >= MOST_THINGS {
             return Err(WorldError::NoRoomForThing { place: place.name });
         }
@@ -1151,7 +1180,7 @@ impl LivingWorld {
         things.push(thing.clone());
         files.write_json(&place.file(), &json!({"things": things}))?;
 
-        let made = self.line(now, self.hand(), Deed::Made, &place, Some(&thing));
+        let made = self.deed(now, Deed::Made, &place, Some(&thing));
 
         self.record(files, woke.is_some(), &lines(woke, made))?;
         Ok(Made { place, thing })
@@ -1206,7 +1235,7 @@ impl LivingWorld {
         }
 
         let eased = self.ease(Relief::Used(thing.kind, &thing.name), now);
-        let used = self.line(now, self.hand(), deed, &place, Some(&thing));
+        let used = self.deed(now, deed, &place, Some(&thing));
 
         self.record(files, woke.is_some() || eased, &lines(woke, used))?;
 
@@ -1239,7 +1268,7 @@ impl LivingWorld {
 
         let started = Entry {
             doing: Some(what.as_str().to_owned()),
-            ..self.line(now, self.hand(), Deed::Started, self.her_place(), None)
+            ..self.deed(now, Deed::Started, self.her_place(), None)
         };
 
         Ok(self.record(files, true, &lines(woke, started))?)
@@ -1262,7 +1291,7 @@ impl LivingWorld {
             return Ok(());
         }
 
-        let line = self.line(now, self.hand(), Deed::WentToSleep, self.her_place(), None);
+        let line = self.deed(now, Deed::WentToSleep, self.her_place(), None);
 
         self.record(files, true, &[line])
     }
@@ -1647,6 +1676,7 @@ impl LivingWorld {
             her: her.clone(),
             her_needs: her_needs.cloned(),
             happened_by_itself: false,
+            kept: false,
             plugins: Plugins::default(),
             calendar: Calendar::THEIRS,
         })
@@ -1696,6 +1726,7 @@ impl LivingWorld {
             her: her.clone(),
             her_needs: her_needs.cloned(),
             happened_by_itself: false,
+            kept: false,
             plugins: Plugins::default(),
             calendar: Calendar::THEIRS,
         })
@@ -2032,7 +2063,7 @@ impl LivingWorld {
     fn woken(&mut self, now: &Timestamp) -> Option<Entry> {
         let woke = self.her_mut().woke(now);
 
-        woke.then(|| self.line(now, self.hand(), Deed::WokeUp, self.her_place(), None))
+        woke.then(|| self.deed(now, Deed::WokeUp, self.her_place(), None))
     }
 
     /// Her needs eased at `now` by `relief`, as her package says of them.
@@ -2054,6 +2085,16 @@ impl LivingWorld {
     /// Her hand, as her deeds are hers.
     fn hand(&self) -> Hand {
         Hand::Character(self.her.clone())
+    }
+
+    /// The line that says she did `what` at `place`, at `when`, to `thing`
+    /// when it was done to one, as [`LivingWorld::line`] writes it, and
+    /// whether it is kept from her words.
+    fn deed(&self, when: &Timestamp, what: Deed, place: &Place, thing: Option<&Thing>) -> Entry {
+        Entry {
+            kept: self.kept,
+            ..self.line(when, self.hand(), what, place, thing)
+        }
     }
 
     fn her_place(&self) -> &Place {
@@ -2104,12 +2145,13 @@ impl LivingWorld {
 
     /// `place`, where she is, with what is in it and the world's other
     /// places, as she is told of it: each thing as it stood before, and
-    /// what was new to her there seen by her from now on.
+    /// what was new to her there seen by her from now on, unless what she
+    /// does is kept from her words, which tells her nothing.
     fn told(&mut self, files: &mut dyn LeasedFiles, place: Place) -> Result<Here, StoreError> {
         let things = self.things_in(files, &place)?;
         let her = self.her.clone();
 
-        if things.iter().any(|thing| thing.is_new_to(&her)) {
+        if !self.kept && things.iter().any(|thing| thing.is_new_to(&her)) {
             let seen: Vec<Thing> = things
                 .iter()
                 .cloned()
@@ -2184,6 +2226,7 @@ impl LivingWorld {
             thing,
             doing: None,
             translated_into: self.translated_into.clone().filter(|_| translated),
+            kept: false,
         }
     }
 
@@ -3855,6 +3898,111 @@ mod tests {
             slept = format!("2026-11-26T{}:00:00.000Z", hour + 1);
             world.go_to_sleep(&mut files, &at(&slept)).unwrap();
         }
+    }
+
+    #[test]
+    fn what_is_kept_from_her_words_says_so_on_her_deeds_and_the_waking_they_cause_alone() {
+        let mut files = Files::default();
+        let ordinary = needs(&json!({}));
+        let read = |files: &mut Files, now: &Timestamp| {
+            LivingWorld::read(
+                files,
+                Some(&port()),
+                &mira(),
+                Some(&ordinary),
+                &[mira()],
+                now,
+            )
+            .unwrap()
+        };
+        let (six, asleep_by_herself) = (
+            at("2026-12-07T06:00:00.000Z"),
+            at("2026-12-08T03:00:00.000Z"),
+        );
+        let mut world = read(&mut files, &six);
+
+        world
+            .leave(&mut files, "studio", leaving("Honey", "food", None), &six)
+            .unwrap();
+        world.kept_from_her_words();
+        world.go(&mut files, "studio", &asleep_by_herself).unwrap();
+        world
+            .make(
+                &mut files,
+                "Tea",
+                Kind::named("drink").unwrap(),
+                Some(2),
+                &asleep_by_herself,
+            )
+            .unwrap();
+
+        assert_eq!(
+            files.logs[JOURNAL]
+                .iter()
+                .map(|line| (line["what"].as_str().unwrap(), line.get("kept")))
+                .collect::<Vec<_>>(),
+            [
+                ("left", None),
+                ("fell_asleep", None),
+                ("woke_up", Some(&json!(true))),
+                ("went", Some(&json!(true))),
+                ("made", Some(&json!(true))),
+            ]
+        );
+
+        let view = read(&mut files, &asleep_by_herself)
+            .view(&mut files, None, &asleep_by_herself)
+            .unwrap();
+
+        assert_eq!(
+            view.journal
+                .iter()
+                .map(|line| (line.what, line.kept))
+                .collect::<Vec<_>>(),
+            [
+                (Deed::Made, true),
+                (Deed::Went, true),
+                (Deed::WokeUp, true),
+                (Deed::FellAsleep, false),
+                (Deed::Left, false),
+            ],
+            "a line without it reads as not kept"
+        );
+        assert!(
+            view.places[1]
+                .1
+                .iter()
+                .any(|thing| thing.is_new_to(&mira())),
+            "she was not told of what is where she went"
+        );
+    }
+
+    #[test]
+    fn what_is_kept_from_her_words_makes_nothing_that_is_already_where_she_is() {
+        let mut files = Files::default();
+        let mut world = hers(&mut files, &morning());
+        let drink = Kind::named("drink").unwrap();
+        let tea = world
+            .make(&mut files, "Tea", drink, Some(3), &morning())
+            .unwrap();
+
+        world.kept_from_her_words();
+
+        assert_eq!(
+            world
+                .make(&mut files, " tea ", drink, None, &morning())
+                .unwrap(),
+            tea,
+            "her words mean the tea that is there"
+        );
+        assert_eq!(
+            files.documents["places/flat.json"]["things"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(files.logs[JOURNAL].len(), 1);
     }
 
     #[test]

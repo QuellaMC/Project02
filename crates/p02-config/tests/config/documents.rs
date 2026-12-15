@@ -191,3 +191,34 @@ fn a_hand_written_document_keeps_every_value_its_fields_take() {
         "  Robin  "
     );
 }
+
+/// The world keeper's service and model are the home's, put in place of
+/// her service and its model.
+#[test]
+fn the_world_keepers_service_and_model_are_the_homes_in_place_of_hers() {
+    let world = World::new();
+
+    world.write_home(&document(json!({"project02": {
+        "keeperProvider": "chatgpt",
+        "keeperModel": "gpt-6.1-terra",
+    }})));
+
+    let settings = world.resolve(&of("mira")).settings();
+    let host = settings.host();
+    let keeper = host.keeper().unwrap();
+
+    assert_eq!(
+        (
+            keeper.role_model_provider,
+            keeper.chatgpt_model.as_deref(),
+            host.role_model_provider,
+            host.chatgpt_model.as_deref(),
+        ),
+        (
+            Some(RoleModelProvider::Chatgpt),
+            Some("gpt-6.1-terra"),
+            None,
+            None
+        )
+    );
+}

@@ -382,6 +382,43 @@ const TRANSLATOR_MODEL: HostSetting<String> = HostSetting {
     must_be: Some("a non-empty string"),
 };
 
+const KEEPER_PROVIDER: HostSetting<RoleModelProvider> = HostSetting {
+    name: "keeperProvider",
+    field: || {
+        json!({
+            "label": "Service",
+            "description": "Who keeps a character's world in step with what she writes: one of \
+                the services, as roleModelProvider names them, on its settings here. Nobody does \
+                while left unset.",
+            "scope": "global_only",
+            "secret": false,
+            "valueType": "enum",
+            "allowedValues": provider_ids(),
+            "choices": provider_names(),
+            "redactionLabels": [],
+        })
+    },
+    read: provider,
+    must_be: None,
+};
+
+const KEEPER_MODEL: HostSetting<String> = HostSetting {
+    name: "keeperModel",
+    field: || {
+        json!({
+            "label": "Model",
+            "description": "The model of the world keeper's service to ask; that service's model \
+                as the settings have it when left unset. Without keeperProvider it has no effect.",
+            "scope": "global_only",
+            "secret": false,
+            "valueType": "string",
+            "redactionLabels": [],
+        })
+    },
+    read: text,
+    must_be: Some("a non-empty string"),
+};
+
 const CONTEXT_WINDOW_TOKENS: HostSetting<NonZeroU64> = HostSetting {
     name: "contextWindowTokens",
     field: || {
@@ -593,10 +630,10 @@ fn text(value: &Value) -> Option<String> {
 /// The host's settings in the order the settings page shows them: what a
 /// person decides first, their name and the language they read, the service
 /// and each service's own fields in the order the services are listed, the
-/// translator's service and model, then the knobs, then what is each
-/// character's own: her switch, her heartbeat, the world she lives in, the
-/// language she speaks and her translation notes.
-static SETTINGS: [&dyn Setting; 20] = [
+/// translator's service and model and the world keeper's, then the knobs,
+/// then what is each character's own: her switch, her heartbeat, the world
+/// she lives in, the language she speaks and her translation notes.
+static SETTINGS: [&dyn Setting; 22] = [
     &USER_DISPLAY_NAME,
     &USER_LANGUAGE,
     &ROLE_MODEL_PROVIDER,
@@ -610,6 +647,8 @@ static SETTINGS: [&dyn Setting; 20] = [
     &NVIDIA_BASE_URL,
     &TRANSLATOR_PROVIDER,
     &TRANSLATOR_MODEL,
+    &KEEPER_PROVIDER,
+    &KEEPER_MODEL,
     &CONTEXT_WINDOW_TOKENS,
     &ENABLED,
     &HEARTBEAT,
@@ -1000,6 +1039,11 @@ pub struct HostSettings {
     pub translator_provider: Option<RoleModelProvider>,
     /// The model of that service her translator asks, when one is chosen.
     pub translator_model: Option<String>,
+    /// The service the world keeper asks, when one is chosen; see
+    /// [`HostSettings::keeper`].
+    pub keeper_provider: Option<RoleModelProvider>,
+    /// The model of that service the world keeper asks, when one is chosen.
+    pub keeper_model: Option<String>,
     pub context_window_tokens: NonZeroU64,
     /// Whether the character is switched on.
     pub enabled: bool,
@@ -1034,6 +1078,8 @@ impl HostSettings {
             nvidia_base_url: NVIDIA_BASE_URL.value(fields),
             translator_provider: TRANSLATOR_PROVIDER.value(fields),
             translator_model: TRANSLATOR_MODEL.value(fields),
+            keeper_provider: KEEPER_PROVIDER.value(fields),
+            keeper_model: KEEPER_MODEL.value(fields),
             context_window_tokens: CONTEXT_WINDOW_TOKENS.value_or_default(fields),
             enabled: ENABLED.value(fields) == Some(true),
             heartbeat: HEARTBEAT.value_or_default(fields),
@@ -1044,17 +1090,29 @@ impl HostSettings {
     }
 
     /// The settings her translator's own model is built from, while they
-    /// choose it a service: hers, with that service in place of hers and,
-    /// when they choose its model, that model in place of the service's.
-    /// None while it asks the model she speaks with.
+    /// choose it a service. None while it asks the model she speaks with.
     #[must_use]
     pub fn translator(&self) -> Option<Self> {
-        let provider = self.translator_provider?;
+        self.helper(self.translator_provider, self.translator_model.as_deref())
+    }
+
+    /// The settings the world keeper's own model is built from, while they
+    /// choose it a service. None while nobody keeps her world.
+    #[must_use]
+    pub fn keeper(&self) -> Option<Self> {
+        self.helper(self.keeper_provider, self.keeper_model.as_deref())
+    }
+
+    /// The settings a helper's own model is built from, while `provider` is
+    /// chosen for it: hers, with that service in place of hers and, with
+    /// `model` chosen too, that model in place of the service's.
+    fn helper(&self, provider: Option<RoleModelProvider>, model: Option<&str>) -> Option<Self> {
+        let provider = provider?;
         let mut settings = self.clone();
 
         settings.role_model_provider = Some(provider);
 
-        if let Some(model) = self.translator_model.clone() {
+        if let Some(model) = model.map(str::to_owned) {
             match provider {
                 RoleModelProvider::Chatgpt => settings.chatgpt_model = Some(model),
                 RoleModelProvider::Openai => settings.openai_model = model,
@@ -1111,6 +1169,8 @@ impl fmt::Debug for HostSettings {
             .field("nvidia_base_url", &self.nvidia_base_url)
             .field("translator_provider", &self.translator_provider)
             .field("translator_model", &self.translator_model)
+            .field("keeper_provider", &self.keeper_provider)
+            .field("keeper_model", &self.keeper_model)
             .field("context_window_tokens", &self.context_window_tokens)
             .field("enabled", &self.enabled)
             .field("heartbeat", &self.heartbeat)

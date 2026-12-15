@@ -4,19 +4,20 @@
 //! switched off lives in none, and time stands still for her there until
 //! she is switched on again. Everything a person sees of it;
 //! whether she is asleep there, which her heartbeat asks, and when a plugin
-//! of it next wakes her, which her actor waits for; her needs, as her page
-//! reads them; and the person's hand in it, a thing left in a place with a
-//! note, a thing removed, whoever it is from, her needs switched off or on,
-//! the speed one of them grows at, whether a plugin of it may wake her, and
-//! a plugin they add from a file, looked at first, or one they added
-//! removed. Each is their own act, which asks nobody, made under a lease of
-//! the world's files, and each that changed the world says so on the
-//! stream, as do a call of hers that changed it and any read of it that
-//! finds something happened there by itself, a look of the daemon's or a
-//! turn of hers; the actor of each character who runs hears it too, so that
-//! one who lives there reads again when it next wakes her. Nothing tells
-//! her: she finds what was left when she is next told what is around her
-//! there, and feels her needs as they are.
+//! of it next wakes her, which her actor waits for; her world as her world
+//! keeper reads it and writes in it; her needs, as her page reads them; and
+//! the person's hand in it, a thing left in a place with a note, a thing
+//! removed, whoever it is from, her needs switched off or on, the speed one
+//! of them grows at, whether a plugin of it may wake her, and a plugin they
+//! add from a file, looked at first, or one they added removed. Each is
+//! their own act, which asks nobody, made under a lease of the world's
+//! files, and each that changed the world says so on the stream, as do a
+//! call of hers that changed it, what her keeper wrote of her words, and
+//! any read of it that finds something happened there by itself, a look of
+//! the daemon's or a turn of hers; the actor of each character who runs
+//! hears it too, so that one who lives there reads again when it next
+//! wakes her. Nothing tells her: she finds what was left when she is next
+//! told what is around her there, and feels her needs as they are.
 //!
 //! While her translator stands between her and the person, by the rule
 //! that says so for their messages, her world is in her language and the
@@ -32,7 +33,7 @@ use std::sync::Arc;
 
 use p02_characters::{CharacterDefinition, Discovery, discover};
 use p02_config::{CharacterSettings, HostSettings, WorldHere};
-use p02_contracts::{FileStoreBackend, LeasedFiles, RoleModelAdapter};
+use p02_contracts::{FileStoreBackend, LeasedFiles, RoleModelAdapter, StoreError};
 use p02_core::{Calendar, CharacterProfile, LanguageTag, Timestamp, where_they_are};
 use p02_plugins::LivingThere;
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
@@ -532,13 +533,29 @@ impl Daemon {
 /// is as she is, and the stream says so; no while she has none, or it
 /// cannot be read. Read on the calling thread, which waits on the disk.
 pub(crate) fn asleep(daemon: &Daemon, character: &Identifier) -> bool {
+    in_her_world(daemon, character, |living, _, _| Ok(living.is_asleep())).unwrap_or(false)
+}
+
+/// What `work` makes of the world `character` of `daemon` lives in now,
+/// read and written as a look of the daemon's and the person's acts are,
+/// under one lease of its files on the calling thread, which waits on the
+/// disk; or the sentence that says why her world was not reached.
+pub(crate) fn in_her_world<T>(
+    daemon: &Daemon,
+    character: &Identifier,
+    work: impl FnOnce(&mut LivingWorld, &mut dyn LeasedFiles, &Timestamp) -> Result<T, StoreError>,
+) -> Result<T, String> {
     HerWorld::of(
         daemon,
         &discover(daemon.world().home.root()),
         character.as_str(),
     )
-    .and_then(|her| her.with(|living, _, _| Ok(living.is_asleep())))
-    .unwrap_or(false)
+    .and_then(|her| {
+        her.with(|living, files, now| {
+            work(living, files, now).map_err(|error| Unreached::Failed(unreached(&error)))
+        })
+    })
+    .map_err(Unreached::said)
 }
 
 /// When a plugin of `hers`, the world her settings say she lives in, next
@@ -1146,9 +1163,9 @@ fn hand(hand: &Hand, plugins: &[Arc<Plugin>]) -> WorldHand {
 /// with, each with the person's form it kept of that name, their words for
 /// it only while `translated`; or, where it kept none, the person's form of
 /// the place or the thing of its id among `places` while it goes by that
-/// name; whose deed it was, as [`hand`] gives it among `plugins`; and what
-/// she started, in her words, with theirs for it among `doings`, on a line
-/// that says she did.
+/// name; whose deed it was, as [`hand`] gives it among `plugins`; what she
+/// started, in her words, with theirs for it among `doings`, on a line that
+/// says she did; and whether it was kept from her words.
 fn entry(
     entry: Entry,
     places: &[WorldPlace],
@@ -1188,6 +1205,7 @@ fn entry(
             .thing
             .map(|named_thing| named(named_thing, thing, translated)),
         doing: entry.doing.map(|what| done(&what, doings)),
+        kept: entry.kept,
     }
 }
 

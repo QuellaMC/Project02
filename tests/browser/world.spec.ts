@@ -533,6 +533,45 @@ test('page.world-journal: the journal says what happened by day, newest first: w
   ]);
 });
 
+test('page.world-kept: a line of the journal her world keeper wrote from her words says From her words after what it says, and a line of her own does not', async ({
+  page,
+}) => {
+  const model = await startModelServer();
+  const daemon = await startDaemon(
+    createHome({
+      'config.json': configJson({
+        project02: {...model.settings, keeperProvider: 'nvidia'},
+      }),
+      'character-data': {
+        mira: {'config.json': configJson({project02: {heartbeat: 'off'}})},
+      },
+    }),
+  );
+  const say = await converse(wireOf(daemon), 'mira');
+  const today = page
+    .locator('.ui-section')
+    .filter({has: page.getByRole('heading', {name: 'Today', exact: true})})
+    .locator('.ui-row');
+
+  model.answer(
+    calling(['world_go', {place: 'studio'}]),
+    reply('At the studio.'),
+    reply('Making tea.'),
+    completion(JSON.stringify([{do: 'make', name: 'Tea', kind: 'drink'}])),
+  );
+  await say('Where are you?', 'where');
+  await say('What are you up to?', 'up');
+  await page.goto(worldOf(daemon, 'mira'));
+  await tab(page, 'Journal').click();
+  await expect(linesUnder(page, 'Today')).toHaveText([
+    'Mira: Made Tea',
+    'Mira: Went to The Studio',
+  ]);
+  await expect(today.filter({hasText: 'From her words'})).toHaveText([
+    /Mira: Made Tea\s*From her words/u,
+  ]);
+});
+
 test('page.world-shared: with two living in one world, her page says whom she lives with; the person leaves a thing for one of them, which its row and its card say; and the journal narrows to the lines of one of them, or of the person', async ({
   page,
 }) => {

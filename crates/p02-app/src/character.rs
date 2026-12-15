@@ -9,6 +9,7 @@
 //! reads whether she is to stop.
 
 use std::num::NonZeroU64;
+use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -19,7 +20,10 @@ use p02_config::{
     materialize,
 };
 use p02_contracts::{CharacterStorage, FileStoreBackend, Rang, RoleModelAdapter};
-use p02_core::{AppNames, Calendar, SpeakerName, Timestamp, VisibleText};
+use p02_core::{
+    AppNames, Calendar, ConversationId, SpeakerName, Timestamp, VisibleMessage, VisibleMessageRole,
+    VisibleText,
+};
 use p02_phone::SetRing;
 use p02_plugins::{PHONE_PLUGIN, PluginHost};
 use p02_role_model::{
@@ -36,6 +40,7 @@ use p02_wire::{
     CharacterState, Diagnostic, Event, MaintenanceFailure, OpenOutcome, OpenRefusal, PhoneRing,
     PlanAccount, RoleModelProvider, RunningTurn, TurnRefusal, TurnStamp, TurnStatus,
 };
+use p02_world::WORLD_PLUGIN;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
@@ -46,6 +51,7 @@ use crate::confirmation::Broker;
 use crate::connections::PersonConnections;
 use crate::daemon::{Daemon, WeakDaemon, World, blocking};
 use crate::history;
+use crate::keeper::Keeper;
 use crate::outcome::{duplicate, running_turn, storage_failure, told};
 use crate::phone::HerChats;
 use crate::reconcile::settings_now;
@@ -285,11 +291,12 @@ fn not_ready(id: &Identifier, health: &CharacterHealth) -> String {
 /// What she is built of, from her package and her settings as they were
 /// when she was built: who she is, her data, the name the person goes by,
 /// the model she answers with, or what she needs for one, the model her
-/// translator asks, or what it needs for one, the plugins she answers with,
-/// her model's window, and those settings, the world she lives in among
-/// them, the calendar of that world, which her dates are told in, and the
-/// home's sign-in to the plan she or her translator thinks with, if either
-/// does, which her next request compares with what they are then.
+/// translator asks, or what it needs for one, her world keeper while her
+/// settings choose it a service, the plugins she answers with, her model's
+/// window, and those settings, the world she lives in among them, the
+/// calendar of that world, which her dates are told in, and the home's
+/// sign-in to the plan she, her translator or her keeper thinks with, if
+/// any does, which her next request compares with what they are then.
 #[derive(Debug)]
 struct Built {
     character: Character,
@@ -298,6 +305,7 @@ struct Built {
     context_window: NonZeroU64,
     model: Result<Arc<dyn RoleModelAdapter>, String>,
     translator: Result<Arc<dyn RoleModelAdapter>, String>,
+    keeper: Option<Keeper>,
     host: PluginHost,
     settings: CharacterSettings,
     calendar: Calendar,
@@ -659,7 +667,12 @@ impl Actor {
     /// the end announced, so a client that hears it and sends the line
     /// again is answered as her thread has it, and finds her phone as the
     /// turn left it. A turn the runtime fails leaves her failed, and she is
-    /// built again behind it; her inbox failing fails her.
+    /// built again behind it; her inbox failing fails her. Last, while her
+    /// settings choose her a world keeper and she lives in a world, a turn
+    /// that completed with a message of hers, in which she did nothing in
+    /// her world herself, and left her standing, has her world kept in step
+    /// with what she wrote: her turn is over before her world follows, and
+    /// nothing of hers begins until it has.
     async fn take(
         &mut self,
         mut parts: Parts,
@@ -675,14 +688,21 @@ impl Actor {
         }
 
         let taken = self.turn(&mut parts, adapter, &turn, &cause).await;
+        let acted = taken.as_ref().is_ok_and(|taken| taken.acted);
         let data = parts.built.data.clone();
         let phone = parts.built.phone();
         let hers = parts.built.settings.world().cloned();
+        let keeping = parts
+            .built
+            .keeper
+            .clone()
+            .zip(hers.as_ref().map(|hers| hers.id.clone()));
+        let conversation = turn.conversation_id.clone();
 
         self.parts = Some(parts);
         self.quiet = Some(Instant::now());
 
-        let (ending, failure) = self.ended(taken);
+        let (ending, failure, said) = self.ended(taken);
         let (removed, told) = match cause {
             Cause::Line(line) => (blocking(move || data.unqueue(&line)).await, Vec::new()),
             Cause::Rang(told) => (Ok(()), told),
@@ -708,31 +728,36 @@ impl Actor {
                 self.her.publish(Change::Failed(failure));
                 self.restart().await;
             }
-            (Ok(()), None) => {}
+            (Ok(()), None) => {
+                if let Some((keeper, world)) = keeping
+                    && !acted
+                    && said
+                        .iter()
+                        .any(|message| message.role == VisibleMessageRole::Character)
+                {
+                    self.keep(&keeper, &world, &said, &conversation).await;
+                }
+            }
         }
     }
 
     /// Takes `turn` through her thread on `parts`, opened before it begins,
-    /// with `adapter` her model, as `cause` began it. While it runs she
-    /// still hears what she is asked: an open of her thread is answered at
-    /// once, and so is a start, since she runs.
+    /// with `adapter` her model, as `cause` began it, while she still hears
+    /// what she is asked, as [`meanwhile`] has it.
     async fn turn(
         &mut self,
         parts: &mut Parts,
         adapter: Arc<dyn RoleModelAdapter>,
         turn: &RunningTurn,
         cause: &Cause,
-    ) -> Result<(Delivery, bool), Ending> {
+    ) -> Result<Taken, Ending> {
         let Parts { built, thread } = parts;
         let thread = self
             .hold(thread, &built.character)
             .await
             .map_err(|error| Ending::failed(error_sentence(&error), false))?;
-        let opened = OpenOutcome::Opened {
-            conversation_id: thread.id().clone(),
-            character_id: self.her.id.clone(),
-        };
-        let mut taking = std::pin::pin!(take_turn(
+        let conversation = thread.id().clone();
+        let taking = pin!(take_turn(
             &self.her,
             thread,
             built,
@@ -740,24 +765,45 @@ impl Actor {
             turn.clone(),
             cause
         ));
+        // She looks in her inbox, and reads her phone's rings and her
+        // world's next wake, again once the turn ends.
+        let (taken, _) = meanwhile(&mut self.commands, &self.her, &conversation, taking).await;
 
-        loop {
-            tokio::select! {
-                biased;
-                taken = &mut taking => break Ok(taken),
-                Some(command) = self.commands.recv() => match command {
-                    Command::Open(answer) => {
-                        let _ = answer.send(opened.clone());
-                    }
-                    Command::Start(answer) => {
-                        let _ = answer.send(());
-                    }
-                    // She looks in her inbox, and reads her phone's rings
-                    // and her world's next wake, again once the turn ends.
-                    Command::Queued | Command::PhoneChanged | Command::WorldChanged(_) => {}
-                    Command::Maintenance(message) => self.her.note_maintenance(message),
-                },
-            }
+        Ok(taken)
+    }
+
+    /// Keeps the world of id `world` she lives in in step with `said`, what
+    /// a turn of hers committed, as `keeper` does, while she still hears
+    /// what she is asked, as [`meanwhile`] has it, her thread with the
+    /// person being `conversation`; her stop abandons it. Why it could not,
+    /// she notes as maintenance; and what she reads again once free she
+    /// reads again once it is done. What the keeper changed of her world
+    /// reaches her as a change of the person's does, and she reads again
+    /// when her world next wakes her.
+    async fn keep(
+        &mut self,
+        keeper: &Keeper,
+        world: &Identifier,
+        said: &[VisibleMessage],
+        conversation: &ConversationId,
+    ) {
+        let (kept, later) = {
+            let keeping = pin!(self.her.stop.run_until_cancelled(keeper.keep(
+                &self.her.daemon,
+                &self.her.id,
+                world,
+                said
+            )));
+
+            meanwhile(&mut self.commands, &self.her, conversation, keeping).await
+        };
+
+        if let Some(Err(reason)) = kept {
+            self.her.note_maintenance(keeper.unkept(&reason));
+        }
+
+        for command in later {
+            self.handle(command).await;
         }
     }
 
@@ -913,12 +959,17 @@ impl Actor {
         }
     }
 
-    /// How `taken` ended its turn, and the sentence of the runtime's
-    /// failure of it, which fails her.
-    fn ended(&self, taken: Result<(Delivery, bool), Ending>) -> (Ending, Option<String>) {
-        let (delivery, committed) = match taken {
+    /// How `taken` ended its turn, the sentence of the runtime's failure of
+    /// it, which fails her, and the messages it committed, none but for a
+    /// turn that completed.
+    fn ended(&self, taken: Result<Taken, Ending>) -> (Ending, Option<String>, Vec<VisibleMessage>) {
+        let Taken {
+            delivery,
+            committed,
+            ..
+        } = match taken {
             Ok(taken) => taken,
-            Err(ending) => return (ending, None),
+            Err(ending) => return (ending, None, Vec::new()),
         };
 
         match delivery {
@@ -932,23 +983,34 @@ impl Actor {
                     true,
                 ),
                 None,
+                Vec::new(),
             ),
-            Delivery::LineRefused(turn) => {
-                (Ending::rejected(turn.reason, turn.message, false), None)
-            }
-            Delivery::Rejected(turn) => (Ending::rejected(turn.reason, turn.message, true), None),
+            Delivery::LineRefused(turn) => (
+                Ending::rejected(turn.reason, turn.message, false),
+                None,
+                Vec::new(),
+            ),
+            Delivery::Rejected(turn) => (
+                Ending::rejected(turn.reason, turn.message, true),
+                None,
+                Vec::new(),
+            ),
             Delivery::Completed(CompletedTurn {
+                messages,
                 post_commit_failures,
-                ..
             }) => {
                 self.her.noted(&post_commit_failures);
 
-                (Ending::completed(), None)
+                (Ending::completed(), None, messages)
             }
             Delivery::Failed(error) => {
                 let message = error_sentence(&error);
 
-                (Ending::failed(message.clone(), committed), Some(message))
+                (
+                    Ending::failed(message.clone(), committed),
+                    Some(message),
+                    Vec::new(),
+                )
             }
         }
     }
@@ -1411,13 +1473,23 @@ impl Parts {
     }
 }
 
+/// A turn as her actor took it.
+struct Taken {
+    /// What the runtime made of it.
+    delivery: Delivery,
+    /// Whether its line was heard committed, as a moment, with none to
+    /// commit, always is.
+    committed: bool,
+    /// Whether she did something in her world herself: a call of hers to
+    /// its tools came back accepted.
+    acted: bool,
+}
+
 /// Takes `turn` through `thread`, as `built` answers it through `adapter`:
 /// the turn of a line, when `cause` is one, or else a moment of her own,
-/// which tells her what rang. What the runtime made of it, and whether its
-/// line was heard committed, as a moment, with none to commit, always is.
-/// The stream is told the turn as it goes: a moment as it begins, then
-/// each message and tool call, and the turn as it runs whenever that
-/// changes.
+/// which tells her what rang. The stream is told the turn as it goes: a
+/// moment as it begins, then each message and tool call, and the turn as
+/// it runs whenever that changes.
 async fn take_turn(
     her: &Her,
     thread: &mut Conversation,
@@ -1425,13 +1497,20 @@ async fn take_turn(
     adapter: Arc<dyn RoleModelAdapter>,
     turn: RunningTurn,
     cause: &Cause,
-) -> (Delivery, bool) {
+) -> Taken {
     let line = cause.line();
     let committed = AtomicBool::new(line.is_none());
+    let acted = AtomicBool::new(false);
     let running = Mutex::new(turn);
     let listener = |progress: Progress| {
-        if matches!(progress, Progress::UserMessage { .. }) {
-            committed.store(true, Ordering::Relaxed);
+        match &progress {
+            Progress::UserMessage { .. } => committed.store(true, Ordering::Relaxed),
+            Progress::ToolCallCompleted {
+                plugin_id,
+                accepted: true,
+                ..
+            } if plugin_id.as_str() == WORLD_PLUGIN => acted.store(true, Ordering::Relaxed),
+            _ => {}
         }
 
         let events = told(
@@ -1477,7 +1556,49 @@ async fn take_turn(
     };
 
     her.broker.running(None);
-    (delivery, committed.into_inner())
+
+    Taken {
+        delivery,
+        committed: committed.into_inner(),
+        acted: acted.into_inner(),
+    }
+}
+
+/// What `busy` comes to, run to its end while `her` still hears what she
+/// is asked on `commands`: an open of her thread is answered at once as
+/// `conversation`, her thread with the person, a start too, since she
+/// runs, and maintenance is noted; what she reads again once free, a line
+/// queued for her, her phone or a world changed, is handed back in the
+/// order it came.
+async fn meanwhile<T>(
+    commands: &mut mpsc::UnboundedReceiver<Command>,
+    her: &Her,
+    conversation: &ConversationId,
+    mut busy: Pin<&mut impl Future<Output = T>>,
+) -> (T, Vec<Command>) {
+    let mut later = Vec::new();
+
+    loop {
+        tokio::select! {
+            biased;
+            done = &mut busy => break (done, later),
+            Some(command) = commands.recv() => match command {
+                Command::Open(answer) => {
+                    let _ = answer.send(OpenOutcome::Opened {
+                        conversation_id: conversation.clone(),
+                        character_id: her.id.clone(),
+                    });
+                }
+                Command::Start(answer) => {
+                    let _ = answer.send(());
+                }
+                Command::Maintenance(message) => her.note_maintenance(message),
+                again @ (Command::Queued | Command::PhoneChanged | Command::WorldChanged(_)) => {
+                    later.push(again);
+                }
+            },
+        }
+    }
 }
 
 /// Assembles character `id` from what the disk holds now: her package, her
@@ -1529,6 +1650,13 @@ fn assemble(
     let calendar = calendar_of(world, Some(&settings))?;
     let signed_in = plan_sign_in(world, settings.host());
     let translator = translator(world, &daemon, settings.host(), signed_in.as_ref());
+    let keeper = settings.host().keeper().map(|own| {
+        Keeper::new(
+            model(world, &daemon, &own, signed_in.as_ref()),
+            definition.profile.display_name.clone(),
+            &settings.host().user_display_name,
+        )
+    });
     let model = model(world, &daemon, settings.host(), signed_in.as_ref());
     let cautions: Vec<&str> = resolution.cautions().map(Diagnostic::message).collect();
     let connections = PersonConnections::new(Arc::clone(world), daemon.clone(), stop);
@@ -1587,6 +1715,7 @@ fn assemble(
             context_window: settings.host().context_window_tokens,
             model,
             translator,
+            keeper,
             host,
             settings,
             calendar,
@@ -1596,13 +1725,17 @@ fn assemble(
 }
 
 /// Whom the home is signed in to a ChatGPT plan as, while `host` chooses
-/// the plan for her or for her translator: what their models depend on
-/// beyond her settings.
+/// the plan for her, for her translator or for her world keeper: what
+/// their models depend on beyond her settings.
 pub(crate) fn plan_sign_in(world: &World, host: &HostSettings) -> Option<PlanAccount> {
-    [host.role_model_provider, host.translator_provider]
-        .contains(&Some(RoleModelProvider::Chatgpt))
-        .then(|| world.chatgpt.account())
-        .flatten()
+    [
+        host.role_model_provider,
+        host.translator_provider,
+        host.keeper_provider,
+    ]
+    .contains(&Some(RoleModelProvider::Chatgpt))
+    .then(|| world.chatgpt.account())
+    .flatten()
 }
 
 /// Her model: the service her settings choose, as [`built`] builds it, a

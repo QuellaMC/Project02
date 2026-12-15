@@ -542,6 +542,7 @@ fn inspect_reports_where_the_settings_come_from_the_host_values_and_each_connect
             "openaiApiKey": "sk-home",
             "nvidiaApiKey": "nvapi-home",
             "translatorProvider": "anthropic",
+            "keeperProvider": "nvidia",
             "contextWindowTokens": 4096,
         },
         "connectors": {"telegram": {"config": {
@@ -574,6 +575,7 @@ fn inspect_reports_where_the_settings_come_from_the_host_values_and_each_connect
             "anthropicModel": "claude-opus-5-5",
             "nvidiaApiKey": "[redacted]",
             "translatorProvider": "anthropic",
+            "keeperProvider": "nvidia",
             "contextWindowTokens": 4096,
             "heartbeatMinutes": 5,
             "language": "ja",

@@ -1329,6 +1329,58 @@ test("page.settings-translator: on AI Model, a service and a model chosen for wh
   await expect(model).toHaveCount(0);
 });
 
+test("page.settings-world-keeper: on AI Model, Helpers holds the World Keeper once a service is connected, saying Off; its page offers the services connected, a service chosen is in the home's settings and its row names it, a model chosen is too, and Off takes both away", async ({
+  page,
+}) => {
+  const {home, daemon} = await miraHome({project02: {openaiApiKey: 'sk-home'}});
+  const helpers = group(page, 'Helpers');
+  const keeper = link(helpers, 'World Keeper');
+  const service = page.getByRole('combobox', {name: 'Service'});
+  const model = page.getByRole('combobox', {name: 'Model'});
+
+  await page.goto(daemon.url);
+  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await entry(page, 'AI Model').click();
+  await expect(helpers.locator('.group-footer')).toHaveText(
+    'Each does one job beside her, in requests of its own that she never sees.',
+  );
+  await expect(link(helpers, 'Translator')).toHaveCount(0);
+  await expect(keeper).toContainText('Off');
+  await keeper.click();
+  await expect(page.getByRole('heading', {name: 'World Keeper'})).toBeVisible();
+  await expect(service.locator('option')).toHaveText([
+    'Off',
+    'OpenAI API',
+    'NVIDIA',
+  ]);
+  await expect(model).toHaveCount(0);
+
+  await service.selectOption('openai');
+  await expect
+    .poll(() => homeConfig(home))
+    .toMatchObject({project02: {keeperProvider: 'openai'}});
+  await page
+    .getByRole('main')
+    .getByRole('button', {name: 'AI Model', exact: true})
+    .click();
+  await expect(keeper).toContainText('OpenAI API');
+
+  await keeper.click();
+  await expect(model.locator('option:checked')).toHaveText('GPT-6 Luna');
+  await model.selectOption('gpt-6.1-terra');
+  await expect
+    .poll(() => homeConfig(home))
+    .toMatchObject({
+      project02: {keeperProvider: 'openai', keeperModel: 'gpt-6.1-terra'},
+    });
+  await service.selectOption('');
+  await expect
+    .poll(() => homeConfig(home))
+    .not.toHaveProperty(['project02', 'keeperProvider']);
+  expect(homeConfig(home)).not.toHaveProperty(['project02', 'keeperModel']);
+  await expect(model).toHaveCount(0);
+});
+
 test('page.settings-advanced: the Advanced switch shows what most people never need and survives a reload, a row holding a value shows without it, and the plugin list opens what the app knows of a plugin', async ({
   page,
 }) => {

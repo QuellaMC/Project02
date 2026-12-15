@@ -1480,6 +1480,7 @@ fn world() -> (WorldView, WorldThing) {
                     place: named("flat", &flat),
                     thing: Some(named(&honey.id, &honey.name)),
                     doing: None,
+                    kept: false,
                 },
                 WorldEntry {
                     when: at.clone(),
@@ -1488,6 +1489,7 @@ fn world() -> (WorldView, WorldThing) {
                     place: named("flat", &flat),
                     thing: None,
                     doing: Some(tea),
+                    kept: true,
                 },
             ],
             kinds: vec![WorldKind {

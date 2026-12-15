@@ -163,6 +163,8 @@ it("config.view-global: the home's view lists the host fields the home may set i
       unset('nvidiaBaseUrl'),
       unset('translatorProvider'),
       unset('translatorModel'),
+      unset('keeperProvider'),
+      unset('keeperModel'),
       {
         name: 'contextWindowTokens',
         authored: {configured: false},

@@ -1,5 +1,13 @@
 import {describe, expect, it} from 'vitest';
 
+import {
+  helperChanges,
+  helperChoice,
+  helpersOffered,
+  helperWords,
+  translator,
+  worldKeeper,
+} from './helpers.ts';
 import {placeholderOf} from './settings-model.ts';
 import {home, operationFor, rowKey} from './settings.ts';
 import type {Settings} from './store.ts';
@@ -9,14 +17,8 @@ import {
   notesHeld,
   notesShown,
   notesText,
-  sameAsHers,
   toneRow,
   translated,
-  translatorChanges,
-  translatorChoice,
-  translatorModelRow,
-  translatorRow,
-  translatorWords,
   wordsRow,
   yourLanguageRow,
 } from './translator.ts';
@@ -266,6 +268,25 @@ describe('the translator in the settings', () => {
     );
   });
 
+  it('offers on AI Model the helpers that apply: the translator while a character of the home speaks another language, and the world keeper once a service is connected', () => {
+    const kana = {...mira, id: 'kana', displayName: 'Kana', language: 'ja'};
+    const connected = settingsOf({home: homeView()});
+    const unconnected = settingsOf({
+      home: {
+        ...homeView(),
+        services: [service('openai', 'OpenAI API', false)],
+      },
+    });
+
+    expect(helpersOffered(connected, [mira])).toEqual([worldKeeper]);
+    expect(helpersOffered(connected, [mira, kana])).toEqual([
+      translator,
+      worldKeeper,
+    ]);
+    expect(helpersOffered(unconnected, [mira, kana])).toEqual([translator]);
+    expect(helpersOffered(unconnected, [mira])).toEqual([]);
+  });
+
   it("offers what does the translating: Same AI Model as Hers while no service is chosen, the services connected and the one chosen, and with one chosen its model, offered that service's models in their words and showing the model that service has in the home's settings; another service takes away the model chosen, and Same AI Model as Hers takes away both", () => {
     const of = (held: Readonly<Record<string, JsonValue>> = {}) =>
       settingsOf({home: homeView(held)});
@@ -279,7 +300,7 @@ describe('the translator in the settings', () => {
       translatorModel: 'gpt-6.1-terra',
     });
     const modelOf = (settings: Settings) => {
-      const {model} = translatorChoice(settings);
+      const {model} = helperChoice(settings, translator);
 
       if (model === undefined) {
         throw new Error('Expected a model.');
@@ -288,10 +309,9 @@ describe('the translator in the settings', () => {
       return model;
     };
 
-    expect(translatorChoice(of())).toEqual({options: connected});
-    expect(translatorWords(of())).toBe(sameAsHers);
-    expect(sameAsHers).toBe('Same AI Model as Hers');
-    expect(translatorWords(openai)).toBe('OpenAI API');
+    expect(helperChoice(of(), translator)).toEqual({options: connected});
+    expect(helperWords(of(), translator)).toBe('Same AI Model as Hers');
+    expect(helperWords(openai, translator)).toBe('OpenAI API');
     expect(modelOf(openai)).toMatchObject({
       name: 'translatorModel',
       authored: {configured: false},
@@ -317,24 +337,24 @@ describe('the translator in the settings', () => {
     ).toBe('meta/llama');
     // One chosen while it is not connected is offered too.
     expect(
-      translatorChoice(of({translatorProvider: 'anthropic'})).options,
+      helperChoice(of({translatorProvider: 'anthropic'}), translator).options,
     ).toEqual([
       connected[0],
       {value: 'anthropic', label: 'Claude API'},
       connected[1],
     ]);
-    expect(translatorChoice(settingsOf({}))).toEqual({options: []});
+    expect(helperChoice(settingsOf({}), translator)).toEqual({options: []});
 
-    expect(translatorChanges(openai, 'nvidia')).toEqual([
-      {row: translatorRow, value: 'nvidia'},
+    expect(helperChanges(openai, translator, 'nvidia')).toEqual([
+      {row: translator.service, value: 'nvidia'},
     ]);
-    expect(translatorChanges(terra, 'nvidia')).toEqual([
-      {row: translatorModelRow},
-      {row: translatorRow, value: 'nvidia'},
+    expect(helperChanges(terra, translator, 'nvidia')).toEqual([
+      {row: translator.model},
+      {row: translator.service, value: 'nvidia'},
     ]);
-    expect(translatorChanges(terra, undefined)).toEqual([
-      {row: translatorModelRow},
-      {row: translatorRow},
+    expect(helperChanges(terra, translator, undefined)).toEqual([
+      {row: translator.model},
+      {row: translator.service},
     ]);
   });
 });

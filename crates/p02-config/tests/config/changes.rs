@@ -202,6 +202,8 @@ fn a_host_value_its_rule_refuses_is_refused_and_the_refusal_never_repeats_it() {
         ("project02.roleModelProvider", json!("deterministic")),
         ("project02.translatorProvider", json!("deterministic")),
         ("project02.translatorModel", json!("   ")),
+        ("project02.keeperProvider", json!("deterministic")),
+        ("project02.keeperModel", json!("   ")),
         (
             "project02.nvidiaBaseUrl",
             json!(format!("ftp://{marker}.example.test/v1")),
@@ -244,6 +246,8 @@ fn a_host_value_its_rule_refuses_is_refused_and_the_refusal_never_repeats_it() {
         ("project02.userLanguage", json!("zh-Hant-TW")),
         ("project02.translatorProvider", json!("anthropic")),
         ("project02.translatorModel", json!("claude-haiku-5-5")),
+        ("project02.keeperProvider", json!("openai")),
+        ("project02.keeperModel", json!("gpt-6-luna")),
     ] {
         world.save(
             &home(),

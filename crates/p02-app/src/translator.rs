@@ -15,6 +15,7 @@ use p02_core::{BlankTextError, LanguageTag, SpeakerName, VisibleMessageRole, Vis
 use p02_role_model::Person;
 use p02_runtime::{Said, Translation};
 use p02_shared::sentence;
+use serde_json::Value;
 
 /// The most a translation is asked to hold.
 const MAX_OUTPUT_CHARS: NonZeroUsize = NonZeroUsize::new(16_384).expect("16,384 is not zero");
@@ -389,7 +390,7 @@ impl Between {
 
 /// What a request calls the person who goes by `name`: [`UNNAMED`] while
 /// they have chosen no name.
-fn called(name: &SpeakerName) -> String {
+pub(crate) fn called(name: &SpeakerName) -> String {
     match Person::of(name) {
         Person::Named(name) => name.to_string(),
         Person::Unnamed => UNNAMED.to_owned(),
@@ -423,38 +424,45 @@ fn translation(answer: TextCompletion, written: &VisibleText) -> Translation {
 /// What `answer` comes to for `count` words of her world put into another
 /// language in one request: the translation of each, in their order, made
 /// into a text as a person sees one; or why none came. It is the JSON array
-/// of strings the answer holds, from its first `[` to its last `]`, so a
-/// fence or a word around it does not matter.
+/// of strings the answer holds, as [`array_in`] finds it.
 fn listed(answer: TextCompletion, count: usize) -> Result<Vec<String>, String> {
+    array_in(answer, UNSUPPORTED, UNLISTED)?
+        .iter()
+        .map(|word| {
+            word.as_str()
+                .and_then(|word| VisibleText::normalize(word).ok())
+                .map(|word| word.as_str().to_owned())
+        })
+        .collect::<Option<Vec<String>>>()
+        .filter(|words| words.len() == count)
+        .ok_or_else(|| UNLISTED.to_owned())
+}
+
+/// The JSON array a plain completion's `answer` holds, from its first `[`
+/// to its last `]`, so a fence or a word around it does not matter; or why
+/// none came, in a sentence: the service's failure, a blank answer,
+/// `unsupported` for a model with no plain completion, or `unlisted` when
+/// it holds no array.
+pub(crate) fn array_in(
+    answer: TextCompletion,
+    unsupported: &str,
+    unlisted: &str,
+) -> Result<Vec<Value>, String> {
     let text = match answer {
         TextCompletion::Completed { text, .. } => text,
         TextCompletion::Failed { reason } => return Err(reason),
-        TextCompletion::Unsupported => return Err(UNSUPPORTED.to_owned()),
+        TextCompletion::Unsupported => return Err(unsupported.to_owned()),
     };
 
     if text.trim().is_empty() {
         return Err(BLANK.to_owned());
     }
 
-    let listed: Option<Vec<String>> = text
-        .find('[')
+    text.find('[')
         .zip(text.rfind(']'))
         .and_then(|(start, end)| text.get(start..=end))
-        .and_then(|array| serde_json::from_str(array).ok());
-
-    listed
-        .filter(|words| words.len() == count)
-        .and_then(|words| {
-            words
-                .iter()
-                .map(|word| {
-                    VisibleText::normalize(word)
-                        .ok()
-                        .map(|word| word.as_str().to_owned())
-                })
-                .collect()
-        })
-        .ok_or_else(|| UNLISTED.to_owned())
+        .and_then(|array| serde_json::from_str(array).ok())
+        .ok_or_else(|| unlisted.to_owned())
 }
 
 #[cfg(test)]

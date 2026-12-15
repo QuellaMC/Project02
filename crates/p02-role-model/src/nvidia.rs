@@ -27,7 +27,7 @@ use stream::{Completion, Flow, StreamFold};
 /// What the person and a failure's words call the service.
 const NVIDIA: &str = "NVIDIA";
 const CLOUD: &str = "https://integrate.api.nvidia.com/v1";
-const DEFAULT_MODEL: &str = "nvidia/nemotron-3.5-lightning-30b-a3b";
+const DEFAULT_MODEL: &str = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 const MAX_TOKENS: u32 = 16_384;
 const REASONING_BUDGET: u32 = 16_384;
 
