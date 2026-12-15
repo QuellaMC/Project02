@@ -20,7 +20,8 @@ pub use definition::{WorldDefinition, WorldDefinitionError, lowercase_id};
 pub use kind::Kind;
 pub use living::{
     Deed, Enough, Entry, Hand, Here, LeaveError, Leaving, LivingWorld, MOST_TIMES, Made, Named,
-    NeedsError, Place, PluginView, RemoveError, Thing, TimesError, Used, View, WorldError, Written,
+    NeedsError, Place, PluginView, RemoveError, RemovePlaceError, Thing, TimesError, Used, View,
+    WorldError, Written,
 };
 pub use lore::{Passage, PassageError, brought_to_mind};
 pub use need::{FULL, NeedsDefinition, NeedsDefinitionError, Speed, Step};

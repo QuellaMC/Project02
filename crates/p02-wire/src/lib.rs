@@ -75,7 +75,8 @@ pub use text::{BotUsername, ParseBotUsernameError, ParseShortError, ParseTextErr
 pub use world::{
     LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, PluginAddOutcome, PluginAddRefusal,
     PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeBody,
-    PluginWakeOutcome, PluginWakeRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter,
-    WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
-    WorldPassage, WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
+    PluginWakeOutcome, PluginWakeRefusal, RemovePlaceOutcome, RemovePlaceRefusal,
+    RemoveThingOutcome, RemoveThingRefusal, WorldCharacter, WorldDeed, WorldDoing, WorldEnough,
+    WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPassage, WorldPlace,
+    WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
 };

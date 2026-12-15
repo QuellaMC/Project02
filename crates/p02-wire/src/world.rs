@@ -2,13 +2,14 @@
 //! where, doing what or asleep, what happened there, its plugins and what
 //! is known about it, read whether she runs or not; and what came of the
 //! person's hand in it, a thing left in a place with a note, a thing
-//! removed, their say on whether a plugin of it may wake her, and a plugin
-//! added from a file, looked at first, or removed. Each is the person's own
-//! act, which asks nobody, and nothing tells her of it: she finds what was
-//! left when she is next told what is around her there. Its names and
-//! notes, and what she says she is doing, are in her language, and each
-//! carries the person's form beside it when they read another, as a message
-//! does; what is known about it is as its package words it.
+//! removed, or a place, their say on whether a plugin of it may wake her,
+//! and a plugin added from a file, looked at first, or removed. Each is
+//! the person's own act, which asks nobody, and nothing tells her of it:
+//! she finds what was left when she is next told what is around her there.
+//! Its names and notes, and what she says she is doing, are in her
+//! language, and each carries the person's form beside it when they read
+//! another, as a message does; what is known about it is as its package
+//! words it.
 
 use p02_core::{SpeakerName, Timestamp};
 use p02_shared::Identifier;
@@ -82,15 +83,19 @@ pub struct WorldWords {
 }
 
 /// A place of a world: its id, its name, its icon and tint, names of the
-/// page's own set, which falls back for one it does not know, and the
-/// things in it in the order they came.
+/// page's own set, which falls back for one it does not know, the things
+/// in it in the order they came, and whether her world comes with it.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct WorldPlace {
     pub id: Identifier,
     pub name: WorldWords,
     pub icon: String,
     pub tint: String,
     pub things: Vec<WorldThing>,
+    /// Whether her world comes with it: only a place it does not come with
+    /// can be removed, while nobody is in it.
+    pub comes_with_world: bool,
 }
 
 /// A thing in a place: the id the world gave it, its name, icon and tint,
@@ -190,7 +195,7 @@ pub struct WorldEntry {
 /// What a line of the journal says happened: she went somewhere, made a
 /// thing, used one or finished it, using the last of it, started doing
 /// something, went to sleep, fell asleep or woke up; or the person left a
-/// thing or removed one.
+/// thing or removed one, or removed a place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum WorldDeed {
@@ -366,6 +371,43 @@ pub enum RemoveThingRefusal {
     NoWorld,
     /// No place of the world holds a thing of that id.
     UnknownThing,
+}
+
+/// What came of removing a place from her world: it is gone, with what was
+/// in it; or why it was not removed.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RemovePlaceOutcome {
+    Ok,
+    /// Nothing was removed.
+    Refused {
+        reason: RemovePlaceRefusal,
+        message: String,
+    },
+    /// Her world could not be read or written: the place may still be
+    /// there, with nothing in it.
+    Failed {
+        message: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum RemovePlaceRefusal {
+    UnknownCharacter,
+    /// She lives in no world here, her settings do not run it, or she is
+    /// switched off.
+    NoWorld,
+    /// The world holds no place of that id.
+    UnknownPlace,
+    /// Her world comes with the place: it cannot be removed.
+    ComesWithWorld,
+    /// Someone living there is in the place.
+    SomeoneThere,
 }
 
 /// The person's say on whether a plugin of her world may wake her.

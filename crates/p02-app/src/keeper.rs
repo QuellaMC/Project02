@@ -409,7 +409,14 @@ fn looked(view: &View, her: &Identifier, now: &Timestamp) -> String {
         .iter()
         .filter(|line| line.who == hers)
         .take(LATELY)
-        .map(|line| format!("- {}, {}.", did(line), before(&line.when, now)))
+        .map(|line| {
+            let held = view
+                .places
+                .iter()
+                .any(|(place, _)| place.id().as_str() == line.place.id);
+
+            format!("- {}, {}.", did(line, held), before(&line.when, now))
+        })
         .collect();
 
     lately.reverse();
@@ -436,13 +443,15 @@ fn listed(thing: &Thing) -> String {
     }
 }
 
-/// What a line of her world's journal says she did, in her words.
-fn did(line: &Entry) -> String {
+/// What a line of her world's journal says she did, in her words: where
+/// she went with its id while her world, as `held` says, still holds it.
+fn did(line: &Entry, held: bool) -> String {
     let place = &line.place.name;
     let thing = line.thing.as_ref().map_or("", |thing| thing.name.as_str());
 
     match line.what {
-        Deed::Went => format!("Went to {place} (\"{}\")", line.place.id),
+        Deed::Went if held => format!("Went to {place} (\"{}\")", line.place.id),
+        Deed::Went => format!("Went to {place}"),
         Deed::Made => format!("Made {thing} in {place}"),
         Deed::Used => format!("Used {thing} in {place}"),
         Deed::Finished => format!("Used the last of {thing} in {place}"),

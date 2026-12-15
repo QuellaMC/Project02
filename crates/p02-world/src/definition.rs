@@ -236,6 +236,12 @@ impl WorldDefinition {
         self.places.iter().map(Place::of)
     }
 
+    /// Whether it comes with a place of id `place`.
+    #[must_use]
+    pub fn has_place(&self, place: &Identifier) -> bool {
+        self.places.iter().any(|held| held.id == *place)
+    }
+
     /// Its plugins, made, in order.
     #[must_use]
     pub fn plugins(&self) -> &[Arc<Plugin>] {

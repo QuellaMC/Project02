@@ -30,7 +30,7 @@ use p02_contracts::{
     RuntimePlugin, ToolCall, ToolCallOutcome,
 };
 use p02_core::{CharacterProfile, Timestamp};
-use p02_shared::{Identifier, error_chain, sentence};
+use p02_shared::{Identifier, error_chain, joined, sentence};
 use p02_world::{
     Here, Kind, LivingWorld, NeedsDefinition, NeedsNow, Passage, Place, Resident, Thing,
     WORLD_PLUGIN, WorldDefinition, WorldError, brought_to_mind,
@@ -732,18 +732,6 @@ fn said(thing: &Thing, her: &Identifier, there: &[CharacterProfile]) -> String {
         (true, None) => format!("{name}, which was not here before"),
         (true, Some(note)) => format!("{name}, which was not here before, with a note: \"{note}\""),
     }
-}
-
-/// `items` as a person says them, joined by `conjunction`: `A`, `A or B`,
-/// `A, B or C`; none when there are none.
-fn joined(items: &[String], conjunction: &str) -> Option<String> {
-    let (last, rest) = items.split_last()?;
-
-    Some(if rest.is_empty() {
-        last.clone()
-    } else {
-        format!("{} {conjunction} {last}", rest.join(", "))
-    })
 }
 
 /// The record of a hook that stood, and what of her world's files it passed

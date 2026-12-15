@@ -1,6 +1,7 @@
-//! What a person reads of an error. Every error of the workspace displays
-//! itself as a lowercase fragment, its cause kept beneath it; where a
-//! person is told, the fragments become one sentence.
+//! What a person reads of an error, and of a list. Every error of the
+//! workspace displays itself as a lowercase fragment, its cause kept
+//! beneath it; where a person is told, the fragments become one sentence,
+//! and a list is said as a person says one.
 
 use std::error::Error;
 
@@ -41,6 +42,19 @@ pub fn error_chain(error: &dyn Error) -> String {
 #[must_use]
 pub fn error_sentence(error: &dyn Error) -> String {
     sentence(&error_chain(error))
+}
+
+/// `items` as a person says them, joined by `conjunction`: `A`, `A or B`,
+/// `A, B or C`; none when there are none.
+#[must_use]
+pub fn joined(items: &[String], conjunction: &str) -> Option<String> {
+    let (last, rest) = items.split_last()?;
+
+    Some(if rest.is_empty() {
+        last.clone()
+    } else {
+        format!("{} {conjunction} {last}", rest.join(", "))
+    })
 }
 
 #[cfg(test)]

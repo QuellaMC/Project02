@@ -169,6 +169,10 @@ pub(crate) fn router(app: App) -> Router {
             delete(remove_thing),
         )
         .route(
+            "/api/characters/{id}/world/places/{place}",
+            delete(remove_place),
+        )
+        .route(
             "/api/characters/{id}/world/plugin-preview",
             post(preview_plugin).layer(DefaultBodyLimit::max(SCRIPT_FILE_LIMIT)),
         )
@@ -450,6 +454,13 @@ async fn remove_thing(
     Path((id, thing)): Path<(String, String)>,
 ) -> Response {
     answer(&app.0.daemon.remove_thing(&id, &thing).await)
+}
+
+async fn remove_place(
+    State(app): State<App>,
+    Path((id, place)): Path<(String, String)>,
+) -> Response {
+    answer(&app.0.daemon.remove_place(&id, &place).await)
 }
 
 async fn let_plugin_wake(

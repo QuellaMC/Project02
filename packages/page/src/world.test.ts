@@ -15,6 +15,7 @@ import {
   drawnWords,
   forChoices,
   forWords,
+  goesWith,
   hereNow,
   initialWorldState,
   journalChoices,
@@ -25,6 +26,8 @@ import {
   looked,
   narrowed,
   nowOf,
+  placeRemoveAnswered,
+  placeRemoveOpened,
   placesOf,
   readsAgain,
   removeAnswered,
@@ -37,6 +40,7 @@ import {
   timesWords,
   toLeave,
   toRemove,
+  toRemovePlace,
   worldRead,
   worldReady,
   worldRefused,
@@ -80,7 +84,14 @@ const you = {kind: 'person', name: 'You'} as const;
 const her = {kind: 'character', id: 'mira', name: 'Mira'} as const;
 
 function place(id: string, name: string, things: WorldThing[]): WorldPlace {
-  return {id, name: {text: name}, icon: 'bed', tint: 'indigo', things};
+  return {
+    id,
+    name: {text: name},
+    icon: 'bed',
+    tint: 'indigo',
+    things,
+    comesWithWorld: true,
+  };
 }
 
 function entry(
@@ -763,5 +774,57 @@ describe("her world's window", () => {
         placeId: 'studio',
       }).shows,
     ).toEqual({kind: 'place', placeId: 'studio'});
+  });
+
+  it("asks on a sheet over a place's page, and only there, whether to remove the place, saying what goes with it; the sheet sends once, says why the daemon refused and stays, and closes once the place is removed; a read without the place lets go of its sheet and goes back to Places", () => {
+    const onNow = read();
+    const asking = placeRemoveOpened(
+      looked(onNow, {kind: 'place', placeId: 'studio'}),
+    );
+    const removing = sent(asking);
+    const studioless: HerWorld = {
+      ...port,
+      places: port.places.filter(held => held.id !== 'studio'),
+    };
+
+    expect(placeRemoveOpened(onNow)).toBe(onNow);
+    expect(asking.sheet).toEqual({
+      kind: 'place',
+      placeId: 'studio',
+      sending: false,
+    });
+    expect(toRemovePlace(asking.sheet)).toBe('studio');
+    expect(toRemovePlace(removing.sheet)).toBeUndefined();
+    expect(placeRemoveAnswered(removing, 'flat', {status: 'ok'})).toBe(
+      removing,
+    );
+    expect(
+      placeRemoveAnswered(removing, 'studio', {
+        status: 'refused',
+        reason: 'someone_there',
+        message: 'The Studio cannot be removed while Mira is there.',
+      }).sheet,
+    ).toEqual({
+      kind: 'place',
+      placeId: 'studio',
+      sending: false,
+      problem: 'The Studio cannot be removed while Mira is there.',
+    });
+    expect(
+      placeRemoveAnswered(removing, 'studio', {status: 'ok'}).sheet,
+    ).toBeUndefined();
+    expect(worldRead(asking, port)).toMatchObject({
+      shows: {kind: 'place', placeId: 'studio'},
+      sheet: {placeId: 'studio'},
+    });
+    expect(worldRead(asking, studioless)).toMatchObject({
+      shows: {kind: 'places'},
+      sheet: undefined,
+    });
+    expect(port.places.map(goesWith)).toEqual([
+      'The 4 things in it go with it.',
+      'The thing in it goes with it.',
+      undefined,
+    ]);
   });
 });

@@ -7,17 +7,18 @@
 //! of it next wakes her, which her actor waits for; her world as her world
 //! keeper reads it and writes in it; her needs, as her page reads them; and
 //! the person's hand in it, a thing left in a place with a note, a thing
-//! removed, whoever it is from, her needs switched off or on, the speed one
-//! of them grows at, whether a plugin of it may wake her, and a plugin they
-//! add from a file, looked at first, or one they added removed. Each is
-//! their own act, which asks nobody, made under a lease of the world's
-//! files, and each that changed the world says so on the stream, as do a
-//! call of hers that changed it, what her keeper wrote of her words, and
-//! any read of it that finds something happened there by itself, a look of
-//! the daemon's or a turn of hers; the actor of each character who runs
-//! hears it too, so that one who lives there reads again when it next
-//! wakes her. Nothing tells her: she finds what was left when she is next
-//! told what is around her there, and feels her needs as they are.
+//! removed, whoever it is from, a place removed, her needs switched off or
+//! on, the speed one of them grows at, whether a plugin of it may wake her,
+//! and a plugin they add from a file, looked at first, or one they added
+//! removed. Each is their own act, which asks nobody, made under a lease of
+//! the world's files, and each that changed the world says so on the
+//! stream, as do a call of hers that changed it, what her keeper wrote of
+//! her words, and any read of it that finds something happened there by
+//! itself, a look of the daemon's or a turn of hers; the actor of each
+//! character who runs hears it too, so that one who lives there reads again
+//! when it next wakes her. Nothing tells her: she finds what was left when
+//! she is next told what is around her there, and feels her needs as they
+//! are.
 //!
 //! While her translator stands between her and the person, by the rule
 //! that says so for their messages, her world is in her language and the
@@ -36,19 +37,20 @@ use p02_config::{CharacterSettings, HostSettings, WorldHere};
 use p02_contracts::{FileStoreBackend, LeasedFiles, RoleModelAdapter, StoreError};
 use p02_core::{Calendar, CharacterProfile, LanguageTag, Timestamp, where_they_are};
 use p02_plugins::LivingThere;
-use p02_shared::{Identifier, error_chain, error_sentence, sentence};
+use p02_shared::{Identifier, error_chain, error_sentence, joined, sentence};
 use p02_wire::{
     Event, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, Need, NeedSpeed, NeedStep,
     NeedsOutcome, NeedsRefusal, NeedsView, PluginAddOutcome, PluginAddRefusal,
     PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeOutcome,
-    PluginWakeRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter, WorldDeed,
-    WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
-    WorldPassage, WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
+    PluginWakeRefusal, RemovePlaceOutcome, RemovePlaceRefusal, RemoveThingOutcome,
+    RemoveThingRefusal, WorldCharacter, WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand,
+    WorldKind, WorldNamed, WorldOutcome, WorldPassage, WorldPlace, WorldPlugin, WorldRefusal,
+    WorldThing, WorldView, WorldWords,
 };
 use p02_world::{
     Deed, Entry, FULL, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, NeedsDefinition,
-    NeedsError, NeedsNow, Passage, Plugin, PluginView, RemoveError, Speed, Step, Thing, View,
-    WorldDefinition, WorldPluginError, it_may,
+    NeedsError, NeedsNow, Passage, Plugin, PluginView, RemoveError, RemovePlaceError, Speed, Step,
+    Thing, View, WorldDefinition, WorldPluginError, it_may,
 };
 
 use crate::character::{plan_sign_in, translator};
@@ -194,6 +196,29 @@ impl Daemon {
                     }),
                 },
             )
+        })
+        .await
+    }
+
+    /// Removes the place of id `place` from the world `character` lives
+    /// in, with what is in it: one her world does not come with, which
+    /// nobody living there is in.
+    pub async fn remove_place(&self, character: &str, place: &str) -> RemovePlaceOutcome {
+        let (her, discovery) = match self.her_world(character).await {
+            Ok(found) => found,
+            Err(unreached) => return RemovePlaceOutcome::from(unreached),
+        };
+        let place = place.to_owned();
+
+        her.change(move |her| {
+            her.with(|living, files, now| {
+                Ok(
+                    match living.remove_place(files, her.world.package.as_ref(), &place, now) {
+                        Ok(()) => RemovePlaceOutcome::Ok,
+                        Err(refusal) => not_removed(&refusal, &discovery),
+                    },
+                )
+            })
         })
         .await
     }
@@ -867,6 +892,11 @@ fn shown(her: &HerWorld, view: View, discovery: &Discovery) -> WorldView {
                 .iter()
                 .map(|thing| drawn(thing, translated, &held))
                 .collect(),
+            comes_with_world: her
+                .world
+                .package
+                .as_ref()
+                .is_some_and(|package| package.has_place(place.id())),
         })
         .collect();
     let journal = journal
@@ -1050,6 +1080,49 @@ fn not_left(refusal: &LeaveError) -> LeaveThingOutcome {
     LeaveThingOutcome::Refused {
         reason,
         message: sentence(&refusal.to_string()),
+    }
+}
+
+/// A place her world did not let the person remove, in the sentence they
+/// read, which names whoever living there is in it as `discovery` holds
+/// her, by her id's words when it holds none of that id; her world's files
+/// failing is no refusal.
+fn not_removed(refusal: &RemovePlaceError, discovery: &Discovery) -> RemovePlaceOutcome {
+    let (reason, said) = match refusal {
+        RemovePlaceError::NoPlace { .. } => (RemovePlaceRefusal::UnknownPlace, refusal.to_string()),
+        RemovePlaceError::ComesWithWorld { .. } => {
+            (RemovePlaceRefusal::ComesWithWorld, refusal.to_string())
+        }
+        RemovePlaceError::SomeoneThere { place, there } => {
+            let names: Vec<String> = there
+                .iter()
+                .map(|id| {
+                    discovery.find(id.as_str()).map_or_else(
+                        |_| id.display_name(),
+                        |her| her.profile.display_name.to_string(),
+                    )
+                })
+                .collect();
+            let verb = if names.len() == 1 { "is" } else { "are" };
+
+            (
+                RemovePlaceRefusal::SomeoneThere,
+                format!(
+                    "{place} cannot be removed while {} {verb} there",
+                    joined(&names, "and").unwrap_or_default()
+                ),
+            )
+        }
+        RemovePlaceError::Store(error) => {
+            return RemovePlaceOutcome::Failed {
+                message: unreached(error),
+            };
+        }
+    };
+
+    RemovePlaceOutcome::Refused {
+        reason,
+        message: sentence(&said),
     }
 }
 
@@ -1262,6 +1335,12 @@ impl Changed for RemoveThingOutcome {
     }
 }
 
+impl Changed for RemovePlaceOutcome {
+    fn changed(&self) -> bool {
+        matches!(self, Self::Ok)
+    }
+}
+
 impl Changed for NeedsLook {
     fn changed(&self) -> bool {
         matches!(self, Self::Seen { changed: true, .. })
@@ -1327,6 +1406,22 @@ impl From<Unreached> for RemoveThingOutcome {
             },
             Unreached::NoWorld(message) => Self::Refused {
                 reason: RemoveThingRefusal::NoWorld,
+                message,
+            },
+            Unreached::Failed(message) => Self::Failed { message },
+        }
+    }
+}
+
+impl From<Unreached> for RemovePlaceOutcome {
+    fn from(unreached: Unreached) -> Self {
+        match unreached {
+            Unreached::UnknownCharacter(message) => Self::Refused {
+                reason: RemovePlaceRefusal::UnknownCharacter,
+                message,
+            },
+            Unreached::NoWorld(message) => Self::Refused {
+                reason: RemovePlaceRefusal::NoWorld,
                 message,
             },
             Unreached::Failed(message) => Self::Failed { message },

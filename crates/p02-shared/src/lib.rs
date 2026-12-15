@@ -34,5 +34,5 @@ pub use json_boundary::{
     redact_object_credentials,
 };
 pub use redaction::is_credential_key;
-pub use sentence::{error_chain, error_sentence, sentence};
+pub use sentence::{error_chain, error_sentence, joined, sentence};
 pub use sse::{SseFrame, SseFrameSplitter};
