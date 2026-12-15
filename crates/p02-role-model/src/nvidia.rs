@@ -229,8 +229,7 @@ const THINKING: Reasoning = Reasoning {
 impl TurnRequest {
     pub(crate) fn new(model: &str, messages: &[ChatMessage], tools: &[ChatCompletionTool]) -> Self {
         let mappings = provider_names(tools);
-        let messages: Vec<ChatMessage> = messages
-            .iter()
+        let messages: Vec<ChatMessage> = system_first(messages)
             .map(|message| provider_message(message, &mappings))
             .collect();
         let tools: Vec<ChatCompletionTool> = tools
@@ -263,6 +262,20 @@ impl TurnRequest {
 
         Self { mappings, bytes }
     }
+}
+
+/// `messages` with each system line that other messages follow moved to the
+/// start, in their order: NVIDIA's reference takes a system message only
+/// there, and this turn's notes come after the conversation. A line that
+/// closes the request, the note about an unusable reply, stays last, said
+/// after what it is about.
+fn system_first(messages: &[ChatMessage]) -> impl Iterator<Item = &ChatMessage> {
+    let is_system = |message: &&ChatMessage| matches!(message, ChatMessage::System { .. });
+    let closing = messages.iter().rev().take_while(is_system).count();
+    let (followed, closing) = messages.split_at(messages.len() - closing);
+    let (system, conversation): (Vec<_>, Vec<_>) = followed.iter().partition(is_system);
+
+    system.into_iter().chain(conversation).chain(closing)
 }
 
 /// `message` with the tools its calls name under the provider's names.

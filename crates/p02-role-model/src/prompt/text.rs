@@ -377,8 +377,9 @@ pub fn summarizer_instructions(
 }
 
 /// The runtime's note of the day it is `today`, as she is told it.
-/// Day-granular on purpose: the note stays byte-stable for a whole day, so
-/// the prompt before it can be cached.
+/// Day-granular on purpose: a line's heading and a moment's note tell the
+/// hour, and a note that holds all day leaves a request that opens with her
+/// notes the same from turn to turn.
 #[must_use]
 #[expect(
     clippy::missing_panics_doc,

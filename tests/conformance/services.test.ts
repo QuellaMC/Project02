@@ -163,6 +163,67 @@ it('services.openai-tool-round: a tool her model calls through the OpenAI API go
   });
 });
 
+it("services.openai-reusable-prefix: through the OpenAI API, each turn's first request begins with all that the turn before's first request held ahead of her notes, unchanged and in order, then that turn replayed, then her notes, which differ from turn to turn, and last the person's line, so the service can reuse all of it but the end", async () => {
+  const model = await startModelServer();
+  const wire = wireOf(
+    await startDaemon(
+      createHome({
+        'config.json': configJson({project02: model.openai.settings}),
+      }),
+      model.openai.env,
+    ),
+  );
+  const say = await converse(wire, 'mira');
+  const notes = {
+    type: 'message',
+    role: 'system',
+    content: expect.stringMatching(
+      /^Right now, as you know it yourself:\n/u,
+    ) as string,
+  };
+  const line = (text: string) => ({
+    type: 'message',
+    role: 'user',
+    content: expect.stringMatching(headed(text)) as string,
+  });
+
+  model.answer(
+    responded(replying('One.')),
+    responded(replying('Two.')),
+    responded(replying('Three.')),
+  );
+  await say('First?', 'first');
+  // Her notes say a thing the person leaves her as new once, then as one
+  // of the things there.
+  await wire.leaveThing('mira', {
+    name: 'A jar of honey',
+    kind: 'food',
+    place: 'flat',
+  });
+  await say('Second?', 'second');
+  await say('Third?', 'third');
+
+  const [first = [], second = [], third = []] = model.requests.map(inputOf);
+
+  expect(first.slice(-2)).toEqual([notes, line('First?')]);
+  expect(second).toEqual([
+    ...first.slice(0, -2),
+    first.at(-1),
+    {type: 'message', role: 'assistant', content: 'One.'},
+    notes,
+    line('Second?'),
+  ]);
+  expect(third).toEqual([
+    ...second.slice(0, -2),
+    second.at(-1),
+    {type: 'message', role: 'assistant', content: 'Two.'},
+    notes,
+    line('Third?'),
+  ]);
+  expect(second.at(-2)).not.toEqual(first.at(-2));
+  expect(third.at(-2)).not.toEqual(second.at(-2));
+});
+
 it("services.claude-turn: a home on the Claude API answers through Anthropic's Messages protocol: its key and the protocol's version in its headers at the service's address; Claude Opus 5.5 until another is chosen; the system's lines as its system prompt and the person's line as the conversation, streamed, with the room the other services give and each tool streaming its arguments as they are written, and no sampling, thinking, effort or forced tool choice asked for; Anthropic's own fallback asked for a model the setting offers and not for one typed in; her note never said, and her thought read past and never sent back", async () => {
   const model = await startModelServer();
   const {anthropicApiKey} = model.anthropic.settings;

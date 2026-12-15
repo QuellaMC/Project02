@@ -249,7 +249,7 @@ pub fn within_limits<T: Serialize>(record: &T, name: &str) -> Result<(), BoundJs
 }
 
 /// A section of the trusted curated frame, between the persona and the
-/// runtime notes. Plugins never write prompt text; the host renders the
+/// conversation. Plugins never write prompt text; the host renders the
 /// sections it validated.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

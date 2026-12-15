@@ -218,7 +218,7 @@ struct Body<'a> {
 enum Turn<'a> {
     User { content: Content<'a> },
     Assistant { content: Vec<Block<'a>> },
-    System { content: &'a str },
+    System { content: String },
 }
 
 /// What a message of the person's holds: a line, or the results of her
@@ -319,16 +319,21 @@ fn completion_request(model: &str, fallback: bool, request: &TextCompletionReque
 
 /// The messages as the protocol takes them: the lines before the first of
 /// the person's or hers as the system prompt, and each later line under its
-/// role, a system or developer line as the protocol's own system message;
-/// her calls as tool uses under the names the tools go by, each with the
-/// arguments the runtime ran it on, and each round's results as one message
-/// of the person's, each tied to its call by the id the request shows for
-/// it.
+/// role; her calls as tool uses under the names the tools go by, each with
+/// the arguments the runtime ran it on, and each round's results as one
+/// message of the person's, each tied to its call by the id the request
+/// shows for it. A later system or developer line goes as the protocol's
+/// own system message, which the protocol takes only after a message of the
+/// person's and before one of hers or last, never two in a row: such a line
+/// waits for a message of the person's to end, the one before it or a later
+/// one, and goes just before her next message, or last, joined to any line
+/// waiting with it.
 fn conversation<'a>(
     messages: &'a [ChatMessage],
     mappings: &[ToolNameMapping],
 ) -> (String, Vec<Turn<'a>>) {
     let mut system = Vec::new();
+    let mut waiting = Vec::new();
     let mut turns = Vec::new();
     let mut ids = CallIds::default();
 
@@ -338,7 +343,7 @@ fn conversation<'a>(
                 if turns.is_empty() {
                     system.push(content.as_str());
                 } else {
-                    turns.push(Turn::System { content });
+                    waiting.push(content.as_str());
                 }
             }
             ChatMessage::User { content } => turns.push(Turn::User {
@@ -361,6 +366,10 @@ fn conversation<'a>(
                     .collect();
 
                 if !blocks.is_empty() {
+                    if matches!(turns.last(), Some(Turn::User { .. })) {
+                        send_waiting(&mut turns, &mut waiting);
+                    }
+
                     turns.push(Turn::Assistant { content: blocks });
                 }
             }
@@ -385,7 +394,20 @@ fn conversation<'a>(
         }
     }
 
+    send_waiting(&mut turns, &mut waiting);
+
     (system.join("\n\n"), turns)
+}
+
+/// Sends the system lines waiting, if any, as one system message, joined
+/// as the system prompt joins its parts.
+fn send_waiting(turns: &mut Vec<Turn<'_>>, waiting: &mut Vec<&str>) {
+    if !waiting.is_empty() {
+        turns.push(Turn::System {
+            content: waiting.join("\n\n"),
+        });
+        waiting.clear();
+    }
 }
 
 /// How the message stopped, once it stopped whole; or why it is no answer:
@@ -451,9 +473,96 @@ fn answer(
 
 #[cfg(test)]
 mod tests {
+    use p02_contracts::{ChatFunctionCall, ChatToolCall};
+    use serde_json::json;
+
     use super::*;
 
     use crate::transport::PROVIDER_SILENCE;
+
+    /// A system line after the conversation began waits for a message of
+    /// the person's to end: this turn's notes, after her last reply or after
+    /// a line she left unanswered, go after the line the turn opens with,
+    /// before her round, and the note about an unusable reply, with no round
+    /// before it, joins them.
+    #[test]
+    fn this_turn_s_notes_wait_for_the_line_the_turn_opens_with_and_a_note_after_it_joins_them() {
+        let system = |content: &str| ChatMessage::System {
+            content: content.to_owned(),
+        };
+        let line = |content: &str| ChatMessage::User {
+            content: content.to_owned(),
+        };
+        let id = ToolCallId::new("evt.trace.round-1.1.memory.search").unwrap();
+        let sent = |messages: &[ChatMessage]| {
+            let (system, turns) = conversation(messages, &[]);
+
+            (system, serde_json::to_value(turns).unwrap())
+        };
+
+        assert_eq!(
+            sent(&[
+                system("You are Mira."),
+                line("Hello?"),
+                ChatMessage::Assistant {
+                    content: Some("Hi.".to_owned()),
+                    tool_calls: Vec::new(),
+                },
+                system("It is raining."),
+                line("Still there?"),
+                ChatMessage::Assistant {
+                    content: None,
+                    tool_calls: vec![ChatToolCall::new(
+                        id.clone(),
+                        ChatFunctionCall {
+                            name: "memory.search".to_owned(),
+                            arguments: "{}".to_owned(),
+                        },
+                    )],
+                },
+                ChatMessage::Tool {
+                    content: "{}".to_owned(),
+                    tool_call_id: id,
+                },
+            ]),
+            (
+                "You are Mira.".to_owned(),
+                json!([
+                    {"role": "user", "content": "Hello?"},
+                    {"role": "assistant", "content": [{"type": "text", "text": "Hi."}]},
+                    {"role": "user", "content": "Still there?"},
+                    {"role": "system", "content": "It is raining."},
+                    {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "tool_use", "id": "call_1", "name": "memory_search", "input": {}},
+                        ],
+                    },
+                    {
+                        "role": "user",
+                        "content": [{"type": "tool_result", "tool_use_id": "call_1", "content": "{}"}],
+                    },
+                ])
+            )
+        );
+        assert_eq!(
+            sent(&[
+                system("You are Mira."),
+                line("Hello?"),
+                system("It is raining."),
+                line("Still there?"),
+                system("That did not go through."),
+            ]),
+            (
+                "You are Mira.".to_owned(),
+                json!([
+                    {"role": "user", "content": "Hello?"},
+                    {"role": "user", "content": "Still there?"},
+                    {"role": "system", "content": "It is raining.\n\nThat did not go through."},
+                ])
+            )
+        );
+    }
 
     #[test]
     fn the_claude_api_is_at_its_own_address_unless_a_harness_names_another() {

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use p02_contracts::{
-    Invocation, ProviderAnswer, ProviderName, RoleModelAdapter, TextCompletion,
+    ChatMessage, Invocation, ProviderAnswer, ProviderName, RoleModelAdapter, TextCompletion,
     TextCompletionRequest,
 };
 use p02_role_model::{
@@ -143,6 +143,54 @@ async fn a_transport_fault_or_a_busy_provider_is_tried_again_and_a_refusal_is_no
     assert_eq!(failure(&bad).1, "NVIDIA provider HTTP 400: not json");
     // Two then one, then three for the 429s, then one each.
     assert_eq!(stub.requests().len(), 2 + 1 + 3 + 1 + 1);
+}
+
+/// The protocol takes a system message only at the start: this turn's
+/// notes, which come after the conversation, go up with the leading lines,
+/// and the note that closes a request stays last.
+#[tokio::test]
+async fn a_system_line_other_messages_follow_goes_to_the_start_and_one_that_closes_the_request_stays_last()
+ {
+    let stub = Stub::start().await;
+    let (mut messages, tools) = wire(&["send_message"]);
+
+    messages.extend([
+        ChatMessage::Assistant {
+            content: Some("Hi.".to_owned()),
+            tool_calls: Vec::new(),
+        },
+        ChatMessage::System {
+            content: "It is raining.".to_owned(),
+        },
+        ChatMessage::User {
+            content: "Still there?".to_owned(),
+        },
+        ChatMessage::System {
+            content: "That did not go through.".to_owned(),
+        },
+    ]);
+    stub.answer(Answer::events(&[
+        content("Yes."),
+        finish("stop"),
+        DONE.to_owned(),
+    ]));
+
+    let answer = adapter(&stub)
+        .invoke(&Invocation::new(&messages, &tools))
+        .await;
+
+    assert_eq!(output(&answer)["text"], json!("Yes."));
+    assert_eq!(
+        stub.requests()[0].json()["messages"],
+        json!([
+            {"role": "system", "content": "You are Mira."},
+            {"role": "system", "content": "It is raining."},
+            {"role": "user", "content": "Hello?"},
+            {"role": "assistant", "content": "Hi."},
+            {"role": "user", "content": "Still there?"},
+            {"role": "system", "content": "That did not go through."},
+        ])
+    );
 }
 
 #[tokio::test]
