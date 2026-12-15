@@ -372,7 +372,8 @@ pub struct PluginView {
     pub may_wake: bool,
 }
 
-/// A thing she made, and the place it is in.
+/// A thing she made, or the one already there that her words mean, and
+/// the place it is in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Made {
     pub place: Place,
@@ -1030,8 +1031,9 @@ impl LivingWorld {
     /// What she does in it from now on is kept from her words, rather than
     /// done by her in it: the lines her deeds write say so, and so do those
     /// of the waking they cause, but not what happens by itself meanwhile;
-    /// and where she goes, what is new to her stays new, since she is not
-    /// told of it.
+    /// where she goes, what is new to her stays new, since she is not told
+    /// of it; and nothing is made that is already where she is, since her
+    /// words may say again what her world already shows.
     pub fn kept_from_her_words(&mut self) {
         self.kept = true;
     }
@@ -1131,7 +1133,9 @@ impl LivingWorld {
 
     /// She makes a thing called `name`, of `kind`, where she is, at `now`:
     /// enough for `times` times when it is food or drink, once when none is
-    /// given. It stays there.
+    /// given. It stays there. Kept from her words, a thing of that name, in
+    /// any case, that is already there is the one they mean, and nothing is
+    /// made.
     ///
     /// # Errors
     ///
@@ -1153,6 +1157,15 @@ impl LivingWorld {
         let enough = Enough::of(kind, times)?;
         let place = self.her_place().clone();
         let mut things = self.things_in(files, &place)?;
+
+        if self.kept
+            && let Some(there) = things.iter().find(|thing| same(&thing.name, name.as_str()))
+        {
+            return Ok(Made {
+                place,
+                thing: there.clone(),
+            });
+        }
 
         if things.len() >= MOST_THINGS {
             return Err(WorldError::NoRoomForThing { place: place.name });
@@ -3962,6 +3975,34 @@ mod tests {
                 .any(|thing| thing.is_new_to(&mira())),
             "she was not told of what is where she went"
         );
+    }
+
+    #[test]
+    fn what_is_kept_from_her_words_makes_nothing_that_is_already_where_she_is() {
+        let mut files = Files::default();
+        let mut world = hers(&mut files, &morning());
+        let drink = Kind::named("drink").unwrap();
+        let tea = world
+            .make(&mut files, "Tea", drink, Some(3), &morning())
+            .unwrap();
+
+        world.kept_from_her_words();
+
+        assert_eq!(
+            world
+                .make(&mut files, " tea ", drink, None, &morning())
+                .unwrap(),
+            tea,
+            "her words mean the tea that is there"
+        );
+        assert_eq!(
+            files.documents["places/flat.json"]["things"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(files.logs[JOURNAL].len(), 1);
     }
 
     #[test]
