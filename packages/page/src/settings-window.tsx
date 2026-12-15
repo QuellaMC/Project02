@@ -5,6 +5,7 @@
  */
 import type {ReactNode} from 'react';
 
+import {translator, worldKeeper} from './helpers.ts';
 import type {Session} from './session.ts';
 import {AddPage} from './settings-add.tsx';
 import {AppFilePage, AppPage, GetAppsPage} from './settings-apps.tsx';
@@ -29,10 +30,10 @@ import {
   AccountPage,
   AdvancedPage,
   ConnectionPage,
+  HelperPage,
   ModelPage,
   PluginPage,
   ServicePage,
-  TranslatorPage,
   YouPage,
 } from './settings-pages.tsx';
 import {BotPage, TelegramPage} from './settings-telegram.tsx';
@@ -108,7 +109,9 @@ function PageShown({
     case 'advanced':
       return <AdvancedPage ctx={ctx} />;
     case 'translator':
-      return <TranslatorPage ctx={ctx} />;
+      return <HelperPage ctx={ctx} helper={translator} />;
+    case 'world-keeper':
+      return <HelperPage ctx={ctx} helper={worldKeeper} />;
     case 'bot':
       return <BotPage ctx={ctx} page={page} />;
     case 'plugin':

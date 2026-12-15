@@ -385,6 +385,10 @@ pub struct HostReport {
     translator_provider: Option<RoleModelProvider>,
     #[serde(skip_serializing_if = "Option::is_none")]
     translator_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keeper_provider: Option<RoleModelProvider>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keeper_model: Option<String>,
     context_window_tokens: NonZeroU64,
     /// Absent while her heartbeat is off.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -473,6 +477,8 @@ impl Resolution<'_> {
                         .map(|base| base.as_str().to_owned()),
                     translator_provider: host.translator_provider,
                     translator_model: host.translator_model.clone(),
+                    keeper_provider: host.keeper_provider,
+                    keeper_model: host.keeper_model.clone(),
                     context_window_tokens: host.context_window_tokens,
                     heartbeat_minutes: host.heartbeat,
                     language: host.language.as_ref().map(|tag| tag.as_str().to_owned()),

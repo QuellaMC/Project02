@@ -1,19 +1,13 @@
 /**
  * The translator in the settings window, for a character who speaks
  * another language than the person: whether anything of it shows, her
- * language and the person's as their menus offer them, her words and
- * phrases as her Translation Notes page shows them, and what does the
- * translating, as AI Model offers it. She never sees any of it. Nothing
- * here touches the DOM.
+ * language and the person's as their menus offer them, and her words and
+ * phrases as her Translation Notes page shows them. What does the
+ * translating is one of the helpers AI Model offers, as helpers.ts says.
+ * She never sees any of it. Nothing here touches the DOM.
  */
 import type {CharacterSummary} from '@project02/wire/contract';
-import {
-  menuChoices,
-  servicesOffered,
-  valueNow,
-  type Option,
-  type ServiceChoice,
-} from './settings-model.ts';
+import {menuChoices, valueNow, type Option} from './settings-model.ts';
 import {
   characterTarget,
   fieldAt,
@@ -161,103 +155,4 @@ function notesOf(value: unknown): readonly Note[] {
       ? [{hers: entry.hers, shown: entry.shown}]
       : [],
   );
-}
-
-/** The service that translates, the home's alone; none while the AI model she runs on does. */
-export const translatorRow: Row = hostRow(home, 'translatorProvider');
-
-/** The model of that service the translator asks, the home's alone. */
-export const translatorModelRow: Row = hostRow(home, 'translatorModel');
-
-/** What translates while no service is chosen for it, in words that never say she does: she never knows of it. */
-export const sameAsHers = 'Same AI Model as Hers';
-
-/**
- * What does the translating, as its page offers it: the service the home's
- * settings choose for it, none while the AI model she runs on translates;
- * the services to choose from, as a character's own menu lists them; and,
- * with one chosen, the translator's model, offered the models that
- * service's own model field suggests, in their words, and showing, while
- * it holds none, the model that service has in the home's settings.
- */
-export function translatorChoice(settings: Settings): ServiceChoice {
-  const view = viewOf(settings, home);
-  const provider =
-    view === undefined ? undefined : fieldAt(view, translatorRow.place);
-
-  if (view === undefined || provider === undefined) {
-    return {options: []};
-  }
-
-  const id = valueNow(settings, translatorRow, provider);
-  const chosen = view.services.find(service => service.id === id);
-  const own = fieldAt(view, translatorModelRow.place);
-  const its =
-    chosen === undefined
-      ? undefined
-      : fieldAt(view, {kind: 'host', name: chosen.model});
-
-  return {
-    ...(chosen === undefined ? {} : {chosen}),
-    options: servicesOffered(view, chosen),
-    ...(own === undefined || its === undefined
-      ? {}
-      : {model: modelOffered(own, its)}),
-  };
-}
-
-/**
- * The translator's model, `own`, as its row draws it: offered the models
- * its service's own model field, `its`, suggests, in their words; and,
- * while it holds none, asking what `its` holds in effect, which the row
- * shows as that field's row does, or, holding none either, says as its
- * empty box does.
- */
-function modelOffered(own: Field, its: Field): Field {
-  const {suggestedValues, choices, placeholder, effective} = its;
-  const offered = {
-    ...own,
-    ...(suggestedValues === undefined ? {} : {suggestedValues}),
-    ...(choices === undefined ? {} : {choices}),
-  };
-
-  if (own.authored.configured) {
-    return offered;
-  }
-
-  return {
-    ...offered,
-    effective,
-    ...(effective.value === undefined && placeholder !== undefined
-      ? {placeholder}
-      : {}),
-  };
-}
-
-/** What the translator's row on AI Model says: the service chosen for it, or that her own AI model translates. */
-export function translatorWords(settings: Settings): string {
-  return translatorChoice(settings).chosen?.name ?? sameAsHers;
-}
-
-/**
- * What choosing `value` in the translator's menu changes, each a row and
- * its value, none to unset it: another service takes away the model
- * chosen for the one before, and Same AI Model as Hers, none, takes away
- * both.
- */
-export function translatorChanges(
-  settings: Settings,
-  value: string | undefined,
-): readonly {readonly row: Row; readonly value?: string}[] {
-  const view = viewOf(settings, home);
-  const model =
-    view === undefined ? undefined : fieldAt(view, translatorModelRow.place);
-  const held =
-    model !== undefined &&
-    valueNow(settings, translatorModelRow, model) !== undefined;
-
-  return [
-    ...(held ? [{row: translatorModelRow}] : []),
-    {row: translatorRow, ...(value === undefined ? {} : {value})},
-  ];
 }

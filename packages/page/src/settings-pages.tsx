@@ -1,7 +1,7 @@
 /**
  * The window's pages of the home: the person, the AI model, each service
- * it can be and what translates, a plugin's account, an account her apps
- * use, Advanced, and what the app knows of one plugin. Each draws the
+ * it can be and each helper beside her, a plugin's account, an account her
+ * apps use, Advanced, and what the app knows of one plugin. Each draws the
  * home's view; a view the daemon refuses takes the page's place with the
  * daemon's sentence.
  */
@@ -13,6 +13,13 @@ import type {
   RoleModelProvider,
   RuntimeConfigSectionNamespace,
 } from '@project02/wire/contract';
+import {
+  helperChanges,
+  helperChoice,
+  helpersOffered,
+  helperWords,
+  type Helper,
+} from './helpers.ts';
 import {accountKeyRow, herApp} from './her-apps.ts';
 import {
   BackButton,
@@ -62,17 +69,7 @@ import {
   type Row,
 } from './settings.ts';
 import type {SettingsPage} from './store.ts';
-import {
-  languageAt,
-  sameAsHers,
-  translated,
-  translatorChanges,
-  translatorChoice,
-  translatorModelRow,
-  translatorRow,
-  translatorWords,
-  yourLanguageRow,
-} from './translator.ts';
+import {languageAt, translated, yourLanguageRow} from './translator.ts';
 
 /** The home's view, or the daemon's sentence in place of a page it cannot be read for. */
 function HomeView({
@@ -214,9 +211,9 @@ export function ModelPage({ctx}: {readonly ctx: Ctx}) {
 
 /**
  * Once a service is connected, what every character thinks with and the
- * services connected; the services that can be added; while a character
- * speaks another language, what does the translating; and under Advanced
- * the context size, which is every service's.
+ * services connected; the services that can be added; the helpers that
+ * apply, each saying what it asks; and under Advanced the context size,
+ * which is every service's.
  */
 function ServiceGroups({
   ctx,
@@ -226,6 +223,10 @@ function ServiceGroups({
   readonly view: OkView;
 }) {
   const {connected, others} = servicesListed(ctx.settings);
+  const helpers = helpersOffered(
+    ctx.settings,
+    ctx.state.health?.characters ?? [],
+  );
   const context = advancedField(ctx, view, 'contextWindowTokens');
 
   return (
@@ -247,21 +248,24 @@ function ServiceGroups({
           ))}
         </Group>
       )}
-      {translated(ctx.state.health?.characters ?? []) ? (
+      {helpers.length === 0 ? null : (
         <Group
           title="Helpers"
-          footer="What does the translating. It is asked once for each message, each way."
+          footer="Each does one job beside her, in requests of its own that she never sees."
         >
-          <LinkCell
-            value={translatorWords(ctx.settings)}
-            onClick={() => {
-              ctx.session.goTo({kind: 'translator'});
-            }}
-          >
-            <Label name="Translator" />
-          </LinkCell>
+          {helpers.map(helper => (
+            <LinkCell
+              key={helper.name}
+              value={helperWords(ctx.settings, helper)}
+              onClick={() => {
+                ctx.session.goTo(helper.page);
+              }}
+            >
+              <Label name={helper.name} />
+            </LinkCell>
+          ))}
         </Group>
-      ) : null}
+      )}
       {context === undefined ? null : (
         <Group title="Advanced">
           <FieldRow
@@ -392,13 +396,19 @@ export function ServicePage({
 }
 
 /**
- * What does the translating, from AI Model, drawn as a character's own AI
- * model page is: Same AI Model as Hers, or one of the services connected,
- * and with a service chosen, its model. Another service takes away the
- * model chosen for the one before, and Same AI Model as Hers takes away
- * both.
+ * A helper's page, from AI Model, drawn as a character's own AI model page
+ * is: what its menu says while no service is chosen for it, or one of the
+ * services connected, and with a service chosen, its model. Another
+ * service takes away the model chosen for the one before, and the menu's
+ * none takes away both.
  */
-export function TranslatorPage({ctx}: {readonly ctx: Ctx}) {
+export function HelperPage({
+  ctx,
+  helper,
+}: {
+  readonly ctx: Ctx;
+  readonly helper: Helper;
+}) {
   const {settings, session} = ctx;
 
   return (
@@ -412,31 +422,31 @@ export function TranslatorPage({ctx}: {readonly ctx: Ctx}) {
         />
         <PageHeader
           art={<Tile icon="sparkle" tint="indigo" size="page" />}
-          title="Translator"
+          title={helper.name}
         />
       </div>
       <HomeView ctx={ctx}>
         {view => {
-          const field = fieldAt(view, translatorRow.place);
-          const {chosen, options, model} = translatorChoice(settings);
+          const field = fieldAt(view, helper.service.place);
+          const {chosen, options, model} = helperChoice(settings, helper);
 
           return field === undefined ? null : (
-            <Group footer="Unless you choose one, the AI model she runs on also translates, as a separate request she never sees.">
+            <Group footer={helper.footer}>
               <MenuRow
                 ctx={ctx}
-                row={translatorRow}
+                row={helper.service}
                 field={field}
                 value={chosen?.id}
                 options={options}
-                none={sameAsHers}
+                none={helper.none}
                 onChoose={value => {
-                  for (const change of translatorChanges(settings, value)) {
+                  for (const change of helperChanges(settings, helper, value)) {
                     void session.choose(change.row, change.value);
                   }
                 }}
               />
               {chosen === undefined || model === undefined ? null : (
-                <FieldRow ctx={ctx} row={translatorModelRow} field={model} />
+                <FieldRow ctx={ctx} row={helper.model} field={model} />
               )}
             </Group>
           );
