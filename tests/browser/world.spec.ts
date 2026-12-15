@@ -415,6 +415,59 @@ test("page.world-thing: a thing's card says what it is, its note, where it is, w
   ).toHaveText(['WhereThe Flat', 'Came withThe Port']);
 });
 
+test('page.world-place-remove: the page of a place her world did not come with ends with Remove from her world, and that of one it came with does not; its sheet says what goes with it, Cancel keeps it, and Remove takes it away with what is in it, back on Places, the journal saying the person removed it', async ({
+  page,
+}) => {
+  const model = await startModelServer();
+  const daemon = await startDaemon(portHome(model));
+  const say = await converse(wireOf(daemon), 'mira');
+  const remove = page.getByRole('button', {name: 'Remove from The Port'});
+  const sheet = page.getByRole('dialog', {name: 'The Shed'});
+
+  model.answer(
+    calling(['world_go', {place: 'The Shed'}]),
+    calling(['world_make', {name: 'Rake'}]),
+    calling(['world_go', {place: 'flat'}]),
+    reply('Back home.'),
+  );
+  await say('What are you up to?', 'up');
+  await page.goto(worldOf(daemon, 'mira'));
+  await tab(page, 'Places').click();
+  await page.getByRole('button', {name: /^The Flat/u}).click();
+  await expect(
+    page.getByRole('heading', {name: 'The Flat', exact: true}),
+  ).toBeVisible();
+  await expect(remove).toHaveCount(0);
+
+  await page.getByRole('button', {name: 'Back to Places'}).click();
+  await page.getByRole('button', {name: /^The Shed/u}).click();
+  await remove.click();
+  await expect(sheet.locator('.world-goes')).toHaveText(
+    'The thing in it goes with it.',
+  );
+  await sheet.getByRole('button', {name: 'Cancel'}).click();
+  await expect(sheet).toHaveCount(0);
+  await remove.click();
+  await sheet.getByRole('button', {name: 'Remove', exact: true}).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', {name: 'Places', exact: true}),
+  ).toBeVisible();
+  await expect(page.locator('.world-place-name')).toHaveText([
+    'The Flat',
+    'The Studio',
+    'The Bakery',
+  ]);
+
+  await tab(page, 'Now').click();
+  await expect(linesUnder(page, 'Lately')).toHaveText([
+    'You: Removed The Shed',
+    'Mira: Went to The Flat',
+    'Mira: Made Rake',
+    'Mira: Went to The Shed',
+  ]);
+});
+
 test("page.world-both-forms: for a character who speaks another language than the person, her world's window reads in theirs: the head of a place's page and of a thing's card each give its name with her own words under it, marked with her language, and a note the person left gives what they wrote with hers under it", async ({
   page,
 }) => {

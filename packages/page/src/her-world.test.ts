@@ -100,6 +100,7 @@ function port(shared: boolean): WorldOutcome {
         icon: 'bed',
         tint: 'indigo',
         things: [],
+        comesWithWorld: true,
       },
       {
         id: 'bakery',
@@ -107,6 +108,7 @@ function port(shared: boolean): WorldOutcome {
         icon: 'fork',
         tint: 'orange',
         things: [],
+        comesWithWorld: true,
       },
     ],
     characters: [

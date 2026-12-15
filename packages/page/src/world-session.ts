@@ -1,11 +1,11 @@
 /**
  * Her world's window: its one client and one stream; what the person does
  * in it, which is look around her world, leave her something and remove a
- * thing; and what they do with the window itself. Every read and every
- * answer passes through the window's reducers in world.ts, and the window
- * reads the value, never the client. From its start it tells the chat
- * whose world it shows. Browser-only like the chat's session: the browser
- * suite is its cover.
+ * thing or a place; and what they do with the window itself. Every read
+ * and every answer passes through the window's reducers in world.ts, and
+ * the window reads the value, never the client. From its start it tells
+ * the chat whose world it shows. Browser-only like the chat's session: the
+ * browser suite is its cover.
  */
 import {framed} from './her-windows.ts';
 import {keepPortraits} from './portraits.ts';
@@ -20,6 +20,8 @@ import {
   leaveOpened,
   looked,
   narrowed,
+  placeRemoveAnswered,
+  placeRemoveOpened,
   readsAgain,
   removeAnswered,
   removeAsked,
@@ -29,6 +31,7 @@ import {
   thingOpened,
   toLeave,
   toRemove,
+  toRemovePlace,
   worldRead,
   worldReady,
   worldRefused,
@@ -58,6 +61,10 @@ export type WorldSession = FrameVerbs & {
   readonly remove: () => void;
   /** Keeps the thing after all. */
   readonly keep: () => void;
+  /** Opens the sheet that asks whether to remove the place the window shows. */
+  readonly askRemovePlace: () => void;
+  /** Removes the place the sheet asks about, with what is in it. */
+  readonly removePlace: () => void;
 };
 
 export function createWorldSession(
@@ -95,6 +102,9 @@ export function createWorldSession(
     keep() {
       apply(removeKept);
     },
+    askRemovePlace() {
+      apply(placeRemoveOpened);
+    },
     ...frame,
   };
 
@@ -104,7 +114,12 @@ export function createWorldSession(
   if (typeof client === 'string') {
     apply(current => worldRefused(current, client));
 
-    return {...looking, leave: () => undefined, remove: () => undefined};
+    return {
+      ...looking,
+      leave: () => undefined,
+      remove: () => undefined,
+      removePlace: () => undefined,
+    };
   }
 
   const portraits = keepPortraits({getState, apply, client});
@@ -191,6 +206,25 @@ export function createWorldSession(
         }))
         .then(outcome => {
           apply(current => removeAnswered(current, thingId, outcome));
+          void read();
+        });
+    },
+    removePlace() {
+      const placeId = toRemovePlace(getState().sheet);
+
+      if (placeId === undefined) {
+        return;
+      }
+
+      apply(sent);
+      void client
+        .removePlace(characterId, placeId)
+        .catch((error: unknown) => ({
+          status: 'failed' as const,
+          message: problem(error),
+        }))
+        .then(outcome => {
+          apply(current => placeRemoveAnswered(current, placeId, outcome));
           void read();
         });
     },

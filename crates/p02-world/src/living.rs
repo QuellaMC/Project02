@@ -452,6 +452,25 @@ pub enum RemoveError {
     Store(#[from] StoreError),
 }
 
+/// Why a place the person removes is not removed, said to them, or the
+/// world's files failing.
+#[derive(Debug, thiserror::Error)]
+pub enum RemovePlaceError {
+    #[error("there is no place \"{place}\" in {world}")]
+    NoPlace { place: String, world: String },
+    #[error("{place} comes with her world and cannot be removed")]
+    ComesWithWorld { place: String },
+    /// `there`: those living there who are in it, by id, for the caller to
+    /// name.
+    #[error("{place} cannot be removed while anyone living there is in it")]
+    SomeoneThere {
+        place: String,
+        there: Vec<Identifier>,
+    },
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
 /// Why the person's change to her needs is not made, said to them, or the
 /// world's files failing.
 #[derive(Debug, thiserror::Error)]
@@ -1461,6 +1480,79 @@ impl LivingWorld {
             thing: thing.to_owned(),
             world: self.name.clone(),
         })
+    }
+
+    /// The person removes the place of id `place`, with what is in it, at
+    /// `now`: one `package`, the world's while it is at hand, does not come
+    /// with, which nobody living there is in. One who lives there no longer
+    /// and was last there is kept at the world's first place. What is in it
+    /// goes first, then the place, then the journal's line, so that a
+    /// removal a crash cuts short leaves the place there and empty, to be
+    /// removed again, and never keeps its things for a place of its name
+    /// found later.
+    ///
+    /// # Errors
+    ///
+    /// [`RemovePlaceError::NoPlace`] for a place the world does not hold,
+    /// [`RemovePlaceError::ComesWithWorld`] for one `package` comes with,
+    /// [`RemovePlaceError::SomeoneThere`] while anyone living there is in
+    /// it, or the store's.
+    pub fn remove_place(
+        &mut self,
+        files: &mut dyn LeasedFiles,
+        package: Option<&WorldDefinition>,
+        place: &str,
+        now: &Timestamp,
+    ) -> Result<(), RemovePlaceError> {
+        self.settle(files, now)?;
+
+        let Some(index) = self
+            .places
+            .iter()
+            .position(|held| held.id.as_str() == place)
+        else {
+            return Err(RemovePlaceError::NoPlace {
+                place: place.to_owned(),
+                world: self.name.clone(),
+            });
+        };
+        let found = &self.places[index];
+
+        if package.is_some_and(|package| package.has_place(&found.id)) {
+            return Err(RemovePlaceError::ComesWithWorld {
+                place: found.name.clone(),
+            });
+        }
+
+        let there: Vec<Identifier> = self
+            .characters
+            .iter()
+            .filter(|(_, resident)| resident.lives_there() && resident.place == found.id)
+            .map(|(character, _)| character.clone())
+            .collect();
+
+        if !there.is_empty() {
+            return Err(RemovePlaceError::SomeoneThere {
+                place: found.name.clone(),
+                there,
+            });
+        }
+
+        files.remove(&found.file())?;
+
+        let removed = self.places.remove(index);
+        // She whom the world is read for is in another place, so one is left.
+        let first = self.places[0].id.clone();
+
+        for kept in self.characters.values_mut() {
+            if kept.place == removed.id {
+                kept.place = first.clone();
+            }
+        }
+
+        let line = self.line(now, Hand::Person, Deed::Removed, &removed, None);
+
+        Ok(self.record(files, true, &[line])?)
     }
 
     /// Everything a person sees of the world at `now`, with the person's

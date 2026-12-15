@@ -4462,6 +4462,11 @@ body:has(> #root > :is(.phone-window, .world-window)) {
   overflow-wrap: anywhere;
 }
 
+/* The button that asks whether to remove a place, as far under its things as one section is under another. */
+.world-place-end {
+  margin-top: 22px;
+}
+
 /* A thing's card: its tile and its name, its note on a card of its own, its facts, and its button. */
 .world-thing-top {
   display: flex;
@@ -4520,6 +4525,15 @@ body:has(> #root > :is(.phone-window, .world-window)) {
 
 .world-facts {
   margin-top: 16px;
+}
+
+/* Under the name of a place the person would remove, what goes with it. */
+.world-goes {
+  margin: 14px 0 0;
+  padding: 0 var(--text-inset);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--secondary);
 }
 
 /* A fact: its label, whole up to seven tenths of the line, and its value at the line's end, each cut short where it must. */

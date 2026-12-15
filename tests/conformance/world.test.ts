@@ -1212,6 +1212,7 @@ it("world.view: in a fresh home a client reads Mira's world as it stands: its pl
           fromTheWorld('Bed', 'bed', 'indigo'),
           fromTheWorld('Bike', 'bike', 'teal'),
         ],
+        comesWithWorld: true,
       },
       {
         id: 'studio',
@@ -1222,6 +1223,7 @@ it("world.view: in a fresh home a client reads Mira's world as it stands: its pl
           fromTheWorld('Printing machines', 'printer', 'graphite'),
           fromTheWorld('Proofs', 'doc', 'gray'),
         ],
+        comesWithWorld: true,
       },
       {
         id: 'bakery',
@@ -1232,6 +1234,7 @@ it("world.view: in a fresh home a client reads Mira's world as it stands: its pl
           fromTheWorld('Counter', 'bag', 'brown'),
           fromTheWorld("Yesterday's bread", 'bread', 'orange'),
         ],
+        comesWithWorld: true,
       },
     ],
     characters: [
@@ -1441,6 +1444,67 @@ it("world.removed: the person removes a thing of the world's own by its id: it i
   expect(whereShe(model.requests[0])).toBe(
     `- You are in The Flat. Here: Kitchen table; Tin of pencils; Bed; Bike. ${fromTheFlat} ${how}`,
   );
+});
+
+it('world.place-removed: the person removes a place her world did not come with by its id, with what is in it, which is refused in a sentence while anyone living there is in it, as one her world comes with is; removed, it is gone from the view with its things, the journal says the person removed it, the stream says her world changed, and nothing tells her: she is offered it no more, and going there by its name makes it anew, empty', async () => {
+  const model = await startModelServer();
+  const home = yardHome(model);
+  const daemon = await startDaemon(home);
+  const wire = wireOf(daemon);
+  const events = await openEvents(daemon);
+  const say = await converse(wire, 'juno');
+  const shed = join(home, 'world-data', 'the-yard', 'places', 'the-shed.json');
+
+  model.answer(
+    calling(['world_go', {place: 'The Shed'}], ['world_make', {name: 'Rake'}]),
+    reply('A rake for the leaves.'),
+    calling(['world_go', {place: 'kitchen'}]),
+    reply('Back inside.'),
+    calling(['world_go', {place: 'The Shed'}]),
+    reply('Out again.'),
+  );
+  await say('Busy?', 'busy');
+
+  expect(existsSync(shed)).toBe(true);
+  expect(await wire.removePlace('juno', 'the-shed')).toEqual({
+    status: 'refused',
+    reason: 'someone_there',
+    message: 'The Shed cannot be removed while Juno is there.',
+  });
+  expect(await wire.removePlace('juno', 'garden')).toEqual({
+    status: 'refused',
+    reason: 'comes_with_world',
+    message: 'The Garden comes with her world and cannot be removed.',
+  });
+
+  await say('Coming in?', 'in');
+  await events.next(frameOf('turn_completed', {clientMessageId: 'in'}));
+
+  expect(await wire.removePlace('juno', 'the-shed')).toEqual({status: 'ok'});
+  await events.next(frameOf('world_changed', {world: 'the-yard'}));
+
+  const after = await worldOf(wire, 'juno');
+
+  expect(after.places.map(held => held.id)).toEqual(['kitchen', 'garden']);
+  expect(after.journal[0]).toEqual({
+    when: expect.any(String) as string,
+    who: {kind: 'person'},
+    what: 'removed',
+    place: {id: 'the-shed', name: {text: 'The Shed'}},
+  });
+  expect(existsSync(shed)).toBe(false);
+
+  await say('Where to now?', 'off');
+
+  expect(whereShe(model.requests[4])).toBe(
+    `- You are in The Kitchen. Here: Kettle. From here you can go to The Garden ("garden"), or somewhere else. ${how}`,
+  );
+  expect(toolResults(model.requests[5]).at(-1)).toEqual({
+    status: 'accepted',
+    pluginId: 'world',
+    toolName: 'world.go',
+    output: {place: {id: 'the-shed', name: 'The Shed'}, here: []},
+  });
 });
 
 it("world.changed: the stream says the world is to be read again, naming it, after each call of hers to its tools that came back accepted and each change of the person's, to it or to her needs, and after none that was refused", async () => {
@@ -1680,6 +1744,7 @@ it('world.refused: what is not done in a world is refused in a sentence: a chara
   expect(await wire.world('zeta')).toEqual(noWorld);
   expect(await wire.leaveThing('zeta', kite)).toEqual(noWorld);
   expect(await wire.removeThing('zeta', 'kite')).toEqual(noWorld);
+  expect(await wire.removePlace('zeta', 'garden')).toEqual(noWorld);
   expect(await wire.leaveThing('juno', {...kite, place: 'attic'})).toEqual({
     status: 'refused',
     reason: 'unknown_place',
@@ -1701,6 +1766,11 @@ it('world.refused: what is not done in a world is refused in a sentence: a chara
     status: 'refused',
     reason: 'unknown_thing',
     message: 'There is no thing "kite" in The Yard.',
+  });
+  expect(await wire.removePlace('juno', 'attic')).toEqual({
+    status: 'refused',
+    reason: 'unknown_place',
+    message: 'There is no place "attic" in The Yard.',
   });
 });
 

@@ -46,6 +46,7 @@ import {
   type ReadBody,
   type ReadOutcome,
   type RemoveCharacterOutcome,
+  type RemovePlaceOutcome,
   type RemoveThingOutcome,
   type ScreenOutcome,
   type SetNeedSpeedBody,
@@ -223,6 +224,12 @@ export type GatewayClient = {
     thingId: string,
     options?: GatewayCallOptions,
   ): Promise<RemoveThingOutcome>;
+  /** Removes a place from her world by its id, with what is in it. */
+  removePlace(
+    characterId: string,
+    placeId: string,
+    options?: GatewayCallOptions,
+  ): Promise<RemovePlaceOutcome>;
   /** The person's say on whether a plugin of her world may wake her. */
   letPluginWake(
     characterId: string,
@@ -580,6 +587,7 @@ function worldRoutes(
   | 'world'
   | 'leaveThing'
   | 'removeThing'
+  | 'removePlace'
   | 'letPluginWake'
   | 'previewPlugin'
   | 'addPlugin'
@@ -603,6 +611,11 @@ function worldRoutes(
     removeThing: (characterId, thingId, callOptions) =>
       route.delete<RemoveThingOutcome>(
         `/api/characters/${segment(characterId)}/world/things/${segment(thingId)}`,
+        callOptions,
+      ),
+    removePlace: (characterId, placeId, callOptions) =>
+      route.delete<RemovePlaceOutcome>(
+        `/api/characters/${segment(characterId)}/world/places/${segment(placeId)}`,
         callOptions,
       ),
     letPluginWake: (characterId, pluginId, allowed, callOptions) =>

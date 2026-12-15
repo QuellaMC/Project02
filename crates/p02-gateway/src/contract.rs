@@ -37,15 +37,15 @@ use p02_wire::{
     PluginAddRefusal, PluginPreview, PluginPreviewOutcome, PluginRemoveOutcome,
     PluginRemoveRefusal, PluginWakeBody, PluginWakeOutcome, PluginWakeRefusal, Portrait,
     PortraitOutcome, PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready,
-    Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal, RemoveThingOutcome,
-    RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell,
-    ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime,
-    SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
-    StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
-    TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
-    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPassage,
-    WorldPlace, WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView,
-    WorldWords,
+    Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal, RemovePlaceOutcome,
+    RemovePlaceRefusal, RemoveThingOutcome, RemoveThingRefusal, RoleModelProvider, RosterState,
+    RunningTurn, Screen, ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal,
+    ScreenRow, ScreenTile, ScreenTime, SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal,
+    StorageFailure, StoreApp, StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody,
+    ToolCallStatus, TurnProgress, TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter,
+    WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
+    WorldPassage, WorldPlace, WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing,
+    WorldView, WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -94,6 +94,7 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<WorldOutcome>();
     wire.written::<LeaveThingOutcome>();
     wire.written::<RemoveThingOutcome>();
+    wire.written::<RemovePlaceOutcome>();
     wire.written::<PluginWakeOutcome>();
     wire.written::<PluginPreviewOutcome>();
     wire.written::<PluginAddOutcome>();
@@ -1104,6 +1105,14 @@ fn written() -> Vec<(&'static str, Value)> {
                 message: "There is no thing \"teapot\" in The Port.".to_owned(),
             },
         ),
+        value("RemovePlaceOutcome", &RemovePlaceOutcome::Ok),
+        value(
+            "RemovePlaceOutcome",
+            &RemovePlaceOutcome::Refused {
+                reason: RemovePlaceRefusal::SomeoneThere,
+                message: "The Shed cannot be removed while Mira is there.".to_owned(),
+            },
+        ),
         value("PluginWakeOutcome", &PluginWakeOutcome::Ok),
         value(
             "PluginWakeOutcome",
@@ -1460,6 +1469,7 @@ fn world() -> (WorldView, WorldThing) {
                     ),
                     honey.clone(),
                 ],
+                comes_with_world: true,
             }],
             characters: vec![WorldCharacter {
                 id: id("mira"),

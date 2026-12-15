@@ -2,13 +2,14 @@
  * Her world's window, as the approved design draws it: the bar of a window
  * of hers, with her world's name and who lives there; and on its panel the
  * view the person is on, its title and Leave Something on one line, the
- * three tabs floating at its foot, and a sheet over it all, a thing's card
- * or the sheet for leaving something; or, when her world cannot be shown,
- * the daemon's sentence in its place. Each name and note is the person's
- * form of it where it has one, and her own words stand under it where the
- * design has room: at the head of a place and of a thing's card, and under
- * a note. It holds no rule: what it shows comes from the window's store,
- * and what the person does goes to the session.
+ * three tabs floating at its foot, and a sheet over it all, a thing's card,
+ * the sheet for leaving something or the one that asks whether to remove a
+ * place; or, when her world cannot be shown, the daemon's sentence in its
+ * place. Each name and note is the person's form of it where it has one,
+ * and her own words stand under it where the design has room: at the head
+ * of a place and of a thing's card, and under a note. It holds no rule:
+ * what it shows comes from the window's store, and what the person does
+ * goes to the session.
  */
 import {useEffect, useSyncExternalStore} from 'react';
 
@@ -24,7 +25,7 @@ import {
   RoundBack,
   SolidTile,
 } from './settings-controls.tsx';
-import type {Clock, Drawn} from './thread-layout.ts';
+import type {Clock} from './thread-layout.ts';
 import {WindowBar} from './window-bar.tsx';
 import {
   drawnWords,
@@ -40,17 +41,23 @@ import {
   thingCard,
   timesWords,
   toLeave,
-  toRemove,
   type Busy,
   type HerWorld,
   type Line,
   type Living,
   type Sheet,
   type Shows,
-  type ThingCard,
   type Whose,
   type WorldState,
 } from './world.ts';
+import {
+  Hers,
+  PlaceSheet,
+  Problem,
+  RemoveFrom,
+  ThingSheet,
+  Words,
+} from './world-card.tsx';
 import type {WorldSession} from './world-session.ts';
 
 /** The window's tabs: the view each opens, what it is called, and its icon. */
@@ -244,6 +251,10 @@ function SheetOver({
     sheet.kind === 'thing'
       ? thingCard(world, characterId, sheet.thingId, clock, language)
       : undefined;
+  const place =
+    sheet.kind === 'place'
+      ? world.places.find(held => held.id === sheet.placeId)
+      : undefined;
   const shown =
     sheet.kind === 'leave' ? (
       <LeaveSheet
@@ -252,6 +263,15 @@ function SheetOver({
         language={language}
         session={session}
       />
+    ) : sheet.kind === 'place' ? (
+      place === undefined ? undefined : (
+        <PlaceSheet
+          place={place}
+          sheet={sheet}
+          language={language}
+          session={session}
+        />
+      )
     ) : card === undefined ? undefined : (
       <ThingSheet
         world={world}
@@ -441,7 +461,7 @@ function PlacesView({world, clock, language, session}: ViewProps) {
   );
 }
 
-/** A place: its tile and its name, large, with her own words for it under it; who is here now; and its things, each opening its card. */
+/** A place: its tile and its name, large, with her own words for it under it; who is here now; its things, each opening its card; and, for a place her world did not come with, the button that asks whether to remove it. */
 function PlaceView({
   world,
   placeId,
@@ -483,6 +503,14 @@ function PlaceView({
         language={language}
         session={session}
       />
+      {place.comesWithWorld ? null : (
+        <RemoveFrom
+          className="world-place-end"
+          world={world}
+          language={language}
+          onClick={session.askRemovePlace}
+        />
+      )}
     </>
   );
 }
@@ -665,112 +693,6 @@ function LineRow({line}: {readonly line: Line}) {
         <span className="ui-value">From her words</span>
       ) : null}
       <span className="ui-value">{line.when}</span>
-    </div>
-  );
-}
-
-/**
- * A thing's card: its tile and its name, her own words for it under it; its
- * note, when it has one, hers under it past a hairline; its facts; and the
- * one button, Remove from her world, which asks again in place before it
- * removes, and says above it why it could not.
- */
-function ThingSheet({
-  world,
-  card,
-  sheet,
-  language,
-  session,
-}: {
-  readonly world: HerWorld;
-  readonly card: ThingCard;
-  readonly sheet: Extract<Sheet, {readonly kind: 'thing'}>;
-  readonly language: string | undefined;
-  readonly session: WorldSession;
-}) {
-  const {thing, name, note, facts} = card;
-
-  return (
-    <div
-      className="ui-sheet"
-      role="dialog"
-      aria-modal="true"
-      aria-label={name.text}
-    >
-      <div className="ui-sheet-head">
-        <span className="ui-grabber" aria-hidden="true" />
-        <span />
-        <span />
-        <button
-          type="button"
-          className="ui-round"
-          aria-label="Close"
-          autoFocus
-          disabled={sheet.sending}
-          onClick={session.closeSheet}
-        >
-          <Icon name="cross" size={16} weight={2.1} />
-        </button>
-      </div>
-      <div className="world-thing-top">
-        <SolidTile icon={thing.icon} tint={thing.tint} size={56} />
-        <div className="world-head-words">
-          <h2 className="world-thing-name" lang={name.lang}>
-            {name.text}
-          </h2>
-          <Hers drawn={name} />
-        </div>
-      </div>
-      {note === undefined ? null : (
-        <div className="ui-card world-note">
-          <p lang={note.lang}>{note.text}</p>
-          {note.translation === undefined ? null : (
-            <p className="world-note-hers" lang={note.translation.lang}>
-              {note.translation.text}
-            </p>
-          )}
-        </div>
-      )}
-      <div className="ui-card world-facts">
-        {facts.map(fact => (
-          <div key={fact.label} className="ui-row world-fact">
-            <span>{fact.label}</span>
-            <Words className="world-fact-value" drawn={fact.value} />
-          </div>
-        ))}
-      </div>
-      <Problem problem={sheet.problem} />
-      {sheet.confirming ? (
-        <div className="world-sheet-end world-confirm">
-          <button
-            type="button"
-            className="ui-btn ui-btn-card"
-            disabled={sheet.sending}
-            onClick={session.keep}
-          >
-            <span className="ui-label">Cancel</span>
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-filled ui-btn-danger"
-            disabled={toRemove(sheet) === undefined}
-            onClick={session.remove}
-          >
-            <span className="ui-label">Remove</span>
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="ui-btn ui-btn-wide ui-btn-card ui-btn-danger world-sheet-end"
-          onClick={session.remove}
-        >
-          <span className="ui-label">
-            {'Remove from '}
-            <Words drawn={drawnWords(world.name, language)} />
-          </span>
-        </button>
-      )}
     </div>
   );
 }
@@ -976,38 +898,5 @@ function EnoughFor({
         </span>
       </div>
     </div>
-  );
-}
-
-/** A name or a note on one line, as the person reads it, marked with her language when it is in hers. */
-function Words({
-  drawn,
-  className,
-}: {
-  readonly drawn: Drawn;
-  readonly className?: string;
-}) {
-  return (
-    <span className={className} lang={drawn.lang}>
-      {drawn.text}
-    </span>
-  );
-}
-
-/** Her own words under the person's form of them, a size smaller in the secondary colour, where there are both. */
-function Hers({drawn}: {readonly drawn: Drawn}) {
-  return drawn.translation === undefined ? null : (
-    <p className="world-hers" lang={drawn.translation.lang}>
-      {drawn.translation.text}
-    </p>
-  );
-}
-
-/** What the daemon refused, or why it failed, in its own sentence, above the sheet's button. */
-function Problem({problem}: {readonly problem: string | undefined}) {
-  return problem === undefined ? null : (
-    <p className="world-problem" role="alert">
-      {problem}
-    </p>
   );
 }

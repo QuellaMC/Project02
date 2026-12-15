@@ -993,6 +993,14 @@ export type RemoveCharacterOutcome = { "status": "removed" } | { "status": "refu
 export type RemoveCharacterRefusal = "built_in" | "unknown_character";
 
 /**
+ * What came of removing a place from her world: it is gone, with what was
+ * in it; or why it was not removed.
+ */
+export type RemovePlaceOutcome = { "status": "ok" } | { "status": "refused", reason: RemovePlaceRefusal, message: string, } | { "status": "failed", message: string, };
+
+export type RemovePlaceRefusal = "unknown_character" | "no_world" | "unknown_place" | "comes_with_world" | "someone_there";
+
+/**
  * What came of removing a thing from her world: it is gone, whoever it
  * was from; or why it was not removed.
  */
@@ -1413,7 +1421,7 @@ export type WorldCharacter = { id: Identifier, displayName: SpeakerName, place: 
  * What a line of the journal says happened: she went somewhere, made a
  * thing, used one or finished it, using the last of it, started doing
  * something, went to sleep, fell asleep or woke up; or the person left a
- * thing or removed one.
+ * thing or removed one, or removed a place.
  */
 export type WorldDeed = "went" | "made" | "used" | "left" | "removed" | "started" | "went_to_sleep" | "fell_asleep" | "woke_up" | "finished";
 
@@ -1475,10 +1483,15 @@ export type WorldPassage = { name: string, title: string, words: ReadonlyArray<s
 
 /**
  * A place of a world: its id, its name, its icon and tint, names of the
- * page's own set, which falls back for one it does not know, and the
- * things in it in the order they came.
+ * page's own set, which falls back for one it does not know, the things
+ * in it in the order they came, and whether her world comes with it.
  */
-export type WorldPlace = { id: Identifier, name: WorldWords, icon: string, tint: string, things: ReadonlyArray<WorldThing>, };
+export type WorldPlace = { id: Identifier, name: WorldWords, icon: string, tint: string, things: ReadonlyArray<WorldThing>, 
+/**
+ * Whether her world comes with it: only a place it does not come with
+ * can be removed, while nobody is in it.
+ */
+comesWithWorld: boolean, };
 
 /**
  * A plugin of a world, the world read for her: its id, name, summary and

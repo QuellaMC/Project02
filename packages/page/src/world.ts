@@ -3,14 +3,15 @@
  * it as a pure function of the previous value and one input: a read of her
  * world, the stream's coming and going, what health says of the language
  * she speaks, the person going from view to view, narrowing the journal,
- * opening a thing's card or the sheet for leaving something and typing
- * there, what the daemon answered when they left or removed a thing, and
- * what the window it is drawn in says of itself. And what each view
- * holds, worked out from her world as read, the language she speaks and
- * the viewer's clock. Her world's session applies the changes and React
- * reads the value; a reducer that changes nothing returns the value it
- * was given. Nothing here touches the DOM or reads a clock, so the
- * window's rules are tested in Node.
+ * opening a thing's card, the sheet for leaving something and typing
+ * there, or the sheet for removing a place, what the daemon answered when
+ * they left a thing or removed one, or a place, and what the window it is
+ * drawn in says of itself. And what each view holds, worked out from her
+ * world as read, the language she speaks and the viewer's clock. Her
+ * world's session applies the changes and React reads the value; a
+ * reducer that changes nothing returns the value it was given. Nothing
+ * here touches the DOM or reads a clock, so the window's rules are tested
+ * in Node.
  */
 import type {
   GatewayEvent,
@@ -18,6 +19,7 @@ import type {
   GatewayReady,
   LeaveThingBody,
   LeaveThingOutcome,
+  RemovePlaceOutcome,
   RemoveThingOutcome,
   WorldCharacter,
   WorldDeed,
@@ -76,7 +78,8 @@ export type Choice<T> = {
 
 /**
  * A sheet over the window: a thing's card, whose removal was asked for
- * once while it is `confirming`, or the sheet for leaving something. While
+ * once while it is `confirming`; the sheet for leaving something; or the
+ * sheet that asks whether to remove the place the window shows. While
  * what it asks of the daemon is on its way it is `sending`; what the daemon
  * refused, or why it failed, is its `problem` until the person changes
  * something there.
@@ -88,6 +91,7 @@ export type Sheet = (
       readonly confirming: boolean;
     }
   | {readonly kind: 'leave'; readonly draft: Draft}
+  | {readonly kind: 'place'; readonly placeId: string}
 ) & {readonly sending: boolean; readonly problem?: string | undefined};
 
 /** The window's value: each character's portrait, whose rules are portraits.ts's, and everything else it shows. */
@@ -233,8 +237,9 @@ export function worldRefused(state: WorldState, message: string): WorldState {
 }
 
 /**
- * A read of her world: it shows what the read gave, and a thing's card
- * goes once the thing is no longer there. A read that did not give her
+ * A read of her world: it shows what the read gave; a thing's card goes
+ * once the thing is no longer there, and a place's sheet once the place is
+ * not, whose page then goes back to Places. A read that did not give her
  * world says why, in its place, until one does.
  */
 export function worldRead(
@@ -245,14 +250,20 @@ export function worldRead(
     return {...state, unread: outcome.message};
   }
 
-  const {sheet} = state;
+  const {sheet, shows} = state;
   const gone =
-    sheet?.kind === 'thing' && thingOf(outcome, sheet.thingId) === undefined;
+    sheet?.kind === 'thing'
+      ? thingOf(outcome, sheet.thingId) === undefined
+      : sheet?.kind === 'place' && !holds(outcome, sheet.placeId);
 
   return {
     ...state,
     world: outcome,
     unread: undefined,
+    shows:
+      shows.kind === 'place' && !holds(outcome, shows.placeId)
+        ? {kind: 'places'}
+        : shows,
     sheet: gone ? undefined : sheet,
   };
 }
@@ -500,6 +511,49 @@ export function removeAnswered(
     : state;
 }
 
+/** The person asks to remove the place the window shows: the sheet that asks whether to remove it opens over its page. */
+export function placeRemoveOpened(state: WorldState): WorldState {
+  const {shows} = state;
+
+  return shows.kind === 'place'
+    ? {
+        ...state,
+        sheet: {kind: 'place', placeId: shows.placeId, sending: false},
+      }
+    : state;
+}
+
+/** The place the sheet would remove: none while it is not open, or while its removal is on its way. */
+export function toRemovePlace(sheet: Sheet | undefined): string | undefined {
+  return sheet?.kind === 'place' && !sheet.sending ? sheet.placeId : undefined;
+}
+
+/** What the daemon answered when the sheet removed its place: removed, the sheet closes; else it says why. */
+export function placeRemoveAnswered(
+  state: WorldState,
+  placeId: string,
+  outcome: RemovePlaceOutcome,
+): WorldState {
+  const {sheet} = state;
+
+  return sheet?.kind === 'place' && sheet.placeId === placeId && sheet.sending
+    ? answered(state, sheet, outcome)
+    : state;
+}
+
+/** What goes with a place the person removes, as its sheet says it: `The thing in it goes with it.`, `The 3 things in it go with it.`; none for an empty place. */
+export function goesWith(place: WorldPlace): string | undefined {
+  const count = place.things.length;
+
+  if (count === 0) {
+    return undefined;
+  }
+
+  return count === 1
+    ? 'The thing in it goes with it.'
+    : `The ${String(count)} things in it go with it.`;
+}
+
 /** A thing the person left that nobody living there has been told of yet. */
 export function isUnseen(world: HerWorld, thing: WorldThing): boolean {
   return (
@@ -704,6 +758,11 @@ function thingOf(
   return undefined;
 }
 
+/** Whether her world holds the place of id `placeId`. */
+function holds(world: HerWorld, placeId: string): boolean {
+  return world.places.some(place => place.id === placeId);
+}
+
 /** Each character living in the place of id `placeId`, as her row says her. */
 function livingIn(
   world: HerWorld,
@@ -844,7 +903,7 @@ export function momentsOf(clock: Clock): (at: string) => string {
 function answered(
   state: WorldState,
   sheet: Sheet,
-  outcome: LeaveThingOutcome | RemoveThingOutcome,
+  outcome: LeaveThingOutcome | RemoveThingOutcome | RemovePlaceOutcome,
 ): WorldState {
   return outcome.status === 'ok'
     ? {...state, sheet: undefined}
