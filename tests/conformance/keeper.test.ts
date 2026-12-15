@@ -109,7 +109,7 @@ function dataOf(frame: Frame): Record<string, unknown> {
   return JSON.parse(frame.data ?? '{}') as Record<string, unknown>;
 }
 
-it("keeper.keeps: once a turn in which she wrote has ended, as the stream says first, her world keeper is asked once what her words say she did, reading her world as she left it, what she did there lately with her own going among it, the person's line for context and her message in her words; what it answers is done in her world as hers, its lines of the journal saying they were kept from her words and her own line not, the stream says her world changed, and her next turn's note finds her world so", async () => {
+it("keeper.keeps: a turn in which she did something in her world herself asks her world keeper nothing; once a turn in which she only wrote has ended, as the stream says first, it is asked once what her words say she did, reading her world as she left it, what she did there lately with her own going among it, the person's line for context and her message in her words; what it answers is done in her world as hers, its lines of the journal saying they were kept from her words and her own line not, the stream says her world changed, and her next turn's note finds her world so", async () => {
   const model = await startModelServer();
   const home = keptHome(model);
   const daemon = await startDaemon(home);
@@ -119,20 +119,23 @@ it("keeper.keeps: once a turn in which she wrote has ended, as the stream says f
 
   model.answer(
     calling(['world_go', {place: 'garden'}]),
+    reply('Out in the garden.'),
     reply('Made myself some tea out here. Going to bed now, goodnight.'),
   );
 
   const keeper = model.hold();
 
-  // Her turn's end is heard while the keeper's request is still held.
+  // She went there herself, so the request after that turn's is her next turn's.
   await say('Where are you?', 'where');
+  // Her turn's end is heard while the keeper's request is still held.
+  await say('What are you up to?', 'up');
 
   const asked = await keeper.arrived();
 
   keeper.release(
     deeds({do: 'make', name: 'Tea', kind: 'drink', enough: 2}, {do: 'sleep'}),
   );
-  await events.next(frameOf('turn_completed', {clientMessageId: 'where'}));
+  await events.next(frameOf('turn_completed', {clientMessageId: 'up'}));
   await events.next(frameOf('world_changed', {world: 'the-yard'}));
 
   expect(messagesOf(asked)).toEqual([
@@ -153,7 +156,7 @@ it("keeper.keeps: once a turn in which she wrote has ended, as the stream says f
         '',
         "Sam's message, for context only:",
         '',
-        'Where are you?',
+        'What are you up to?',
         '',
         'The messages Juno just wrote:',
         '',
@@ -199,7 +202,7 @@ it("keeper.keeps: once a turn in which she wrote has ended, as the stream says f
 
   model.answer(reply('Mm.'), deeds());
   await say('Sleep well.', 'night');
-  expect(whereShe(model.requests[3])).toBe(
+  expect(whereShe(model.requests[4])).toBe(
     `- You are in The Garden. Here: Bench; Tea (drink, 2 left). From here you can go to The Kitchen ("kitchen"), or somewhere else. ${howAsleep}`,
   );
 });

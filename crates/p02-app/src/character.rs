@@ -40,6 +40,7 @@ use p02_wire::{
     CharacterState, Diagnostic, Event, MaintenanceFailure, OpenOutcome, OpenRefusal, PhoneRing,
     PlanAccount, RoleModelProvider, RunningTurn, TurnRefusal, TurnStamp, TurnStatus,
 };
+use p02_world::WORLD_PLUGIN;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
@@ -668,9 +669,10 @@ impl Actor {
     /// turn left it. A turn the runtime fails leaves her failed, and she is
     /// built again behind it; her inbox failing fails her. Last, while her
     /// settings choose her a world keeper and she lives in a world, a turn
-    /// that completed with a message of hers, and left her standing, has
-    /// her world kept in step with what she wrote: her turn is over before
-    /// her world follows, and nothing of hers begins until it has.
+    /// that completed with a message of hers, in which she did nothing in
+    /// her world herself, and left her standing, has her world kept in step
+    /// with what she wrote: her turn is over before her world follows, and
+    /// nothing of hers begins until it has.
     async fn take(
         &mut self,
         mut parts: Parts,
@@ -686,6 +688,7 @@ impl Actor {
         }
 
         let taken = self.turn(&mut parts, adapter, &turn, &cause).await;
+        let acted = taken.as_ref().is_ok_and(|taken| taken.acted);
         let data = parts.built.data.clone();
         let phone = parts.built.phone();
         let hers = parts.built.settings.world().cloned();
@@ -727,6 +730,7 @@ impl Actor {
             }
             (Ok(()), None) => {
                 if let Some((keeper, world)) = keeping
+                    && !acted
                     && said
                         .iter()
                         .any(|message| message.role == VisibleMessageRole::Character)
@@ -746,7 +750,7 @@ impl Actor {
         adapter: Arc<dyn RoleModelAdapter>,
         turn: &RunningTurn,
         cause: &Cause,
-    ) -> Result<(Delivery, bool), Ending> {
+    ) -> Result<Taken, Ending> {
         let Parts { built, thread } = parts;
         let thread = self
             .hold(thread, &built.character)
@@ -958,11 +962,12 @@ impl Actor {
     /// How `taken` ended its turn, the sentence of the runtime's failure of
     /// it, which fails her, and the messages it committed, none but for a
     /// turn that completed.
-    fn ended(
-        &self,
-        taken: Result<(Delivery, bool), Ending>,
-    ) -> (Ending, Option<String>, Vec<VisibleMessage>) {
-        let (delivery, committed) = match taken {
+    fn ended(&self, taken: Result<Taken, Ending>) -> (Ending, Option<String>, Vec<VisibleMessage>) {
+        let Taken {
+            delivery,
+            committed,
+            ..
+        } = match taken {
             Ok(taken) => taken,
             Err(ending) => return (ending, None, Vec::new()),
         };
@@ -1468,13 +1473,23 @@ impl Parts {
     }
 }
 
+/// A turn as her actor took it.
+struct Taken {
+    /// What the runtime made of it.
+    delivery: Delivery,
+    /// Whether its line was heard committed, as a moment, with none to
+    /// commit, always is.
+    committed: bool,
+    /// Whether she did something in her world herself: a call of hers to
+    /// its tools came back accepted.
+    acted: bool,
+}
+
 /// Takes `turn` through `thread`, as `built` answers it through `adapter`:
 /// the turn of a line, when `cause` is one, or else a moment of her own,
-/// which tells her what rang. What the runtime made of it, and whether its
-/// line was heard committed, as a moment, with none to commit, always is.
-/// The stream is told the turn as it goes: a moment as it begins, then
-/// each message and tool call, and the turn as it runs whenever that
-/// changes.
+/// which tells her what rang. The stream is told the turn as it goes: a
+/// moment as it begins, then each message and tool call, and the turn as
+/// it runs whenever that changes.
 async fn take_turn(
     her: &Her,
     thread: &mut Conversation,
@@ -1482,13 +1497,20 @@ async fn take_turn(
     adapter: Arc<dyn RoleModelAdapter>,
     turn: RunningTurn,
     cause: &Cause,
-) -> (Delivery, bool) {
+) -> Taken {
     let line = cause.line();
     let committed = AtomicBool::new(line.is_none());
+    let acted = AtomicBool::new(false);
     let running = Mutex::new(turn);
     let listener = |progress: Progress| {
-        if matches!(progress, Progress::UserMessage { .. }) {
-            committed.store(true, Ordering::Relaxed);
+        match &progress {
+            Progress::UserMessage { .. } => committed.store(true, Ordering::Relaxed),
+            Progress::ToolCallCompleted {
+                plugin_id,
+                accepted: true,
+                ..
+            } if plugin_id.as_str() == WORLD_PLUGIN => acted.store(true, Ordering::Relaxed),
+            _ => {}
         }
 
         let events = told(
@@ -1534,7 +1556,12 @@ async fn take_turn(
     };
 
     her.broker.running(None);
-    (delivery, committed.into_inner())
+
+    Taken {
+        delivery,
+        committed: committed.into_inner(),
+        acted: acted.into_inner(),
+    }
 }
 
 /// What `busy` comes to, run to its end while `her` still hears what she

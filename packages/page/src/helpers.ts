@@ -55,7 +55,7 @@ export const worldKeeper: Helper = {
   name: 'World Keeper',
   page: {kind: 'world-keeper'},
   footer:
-    'Reads what she writes to you and keeps her world in step with it: when she says she made tea, her world has tea. It is asked once after each turn she writes in, as a separate request she never sees.',
+    'Reads what she writes to you and keeps her world in step with it: when she says she made tea, her world has tea. It is asked at most once a turn, as a separate request she never sees.',
   none: 'Off',
   service: hostRow(home, 'keeperProvider'),
   model: hostRow(home, 'keeperModel'),

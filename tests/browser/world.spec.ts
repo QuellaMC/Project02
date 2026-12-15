@@ -555,10 +555,12 @@ test('page.world-kept: a line of the journal her world keeper wrote from her wor
 
   model.answer(
     calling(['world_go', {place: 'studio'}]),
-    reply('At the studio, making tea.'),
+    reply('At the studio.'),
+    reply('Making tea.'),
     completion(JSON.stringify([{do: 'make', name: 'Tea', kind: 'drink'}])),
   );
   await say('Where are you?', 'where');
+  await say('What are you up to?', 'up');
   await page.goto(worldOf(daemon, 'mira'));
   await tab(page, 'Journal').click();
   await expect(linesUnder(page, 'Today')).toHaveText([

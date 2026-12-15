@@ -1,13 +1,14 @@
 //! Her world keeper, for a character who lives in a world while her
 //! settings choose it a service: once a turn of hers in which she wrote to
-//! the person has ended, one plain completion of its model reads what she
-//! wrote, the person's line that began the turn, her world as it stands and
-//! what its journal says she did there lately, and answers with what, by
-//! her own words, she did there. Each deed it says is done in her world
-//! through its own checks, as kept from her words, until the first it
-//! refuses. Nothing of it is said to her: she finds her world as her words
-//! left it. A model that cannot be asked, or an answer that cannot be used,
-//! changes nothing, and the person is told why.
+//! the person, and did nothing in her world herself, has ended, one plain
+//! completion of its model reads what she wrote, the person's line that
+//! began the turn, her world as it stands and what its journal says she did
+//! there lately, and answers with what, by her own words, she did there.
+//! Each deed it says is done in her world through its own checks, as kept
+//! from her words, until the first it refuses. Nothing of it is said to
+//! her: she finds her world as her words left it. A model that cannot be
+//! asked, or an answer that cannot be used, changes nothing, and the person
+//! is told why.
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
