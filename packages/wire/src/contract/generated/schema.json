@@ -2875,7 +2875,7 @@
         "steps",
         "speeds"
       ],
-      "description": "Her needs as the person reads them: whether they are on; she, as her\nworld's window has her, and the name of the place she is in; each need\nshe has, the four every character with needs has and then her own; and\nthe steps a need's strength reads as and the speeds it can grow at, each\nin order, from the weakest and the slowest."
+      "description": "Her needs as the person reads them: whether they are on; she, as her\nworld's window has her, and the name of the place she is in; each need\nshe has, the hunger and tiredness every character with needs has and\nthen her own; and the steps a need's strength reads as and the speeds it\ncan grow at, each in order, from the weakest and the slowest."
     },
     "OpenConversationBody": {
       "type": "object",

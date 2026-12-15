@@ -164,7 +164,6 @@ async fn the_listed_plugins_activate_together() {
             .map(|note| note.plugin_id().map(Identifier::as_str))
             .collect::<Vec<_>>(),
         [
-            Some("character-state"),
             Some("phone"),
             Some("reply-style"),
             Some("session-history"),

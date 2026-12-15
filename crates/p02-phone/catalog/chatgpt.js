@@ -1,4 +1,4 @@
-// ChatGPT: a stronger model she asks for help, through a connection of the
+// ChatGPT: an AI assistant she asks for help, through a connection of the
 // person's, their ChatGPT plan or their OpenAI API key, once they allow it.
 // Her phone's caller asks through that connection: the app never holds what
 // signs it in. She asks a question of her own and reads its answer. Each
@@ -16,8 +16,8 @@ export const manifest = {
   format: 'project02.app.v1',
   id: 'chatgpt',
   name: 'ChatGPT',
-  summary: 'Ask a stronger model for help',
-  version: '1.0.0',
+  summary: 'Ask ChatGPT a question',
+  version: '1.0.1',
   icon: 'bulb',
   tint: 'indigo',
   wakes: false,
@@ -28,7 +28,7 @@ export const manifest = {
     {
       name: 'ask',
       description:
-        'Ask a stronger model a question of your own and read its answer. It sees the questions you asked it before, with its answers, so you can follow one up.',
+        'Ask ChatGPT, an AI assistant, a question of your own and read its answer. It sees the questions you asked it before, with its answers, so you can follow one up.',
       did: 'Asked ChatGPT',
       view: 'chatgpt',
       input: {

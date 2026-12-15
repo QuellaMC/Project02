@@ -12,6 +12,7 @@ use p02_contracts::{
     PolicyOutcome, PreparedEffect, ProvidedTool, ToolCall, ToolCallId, ToolCallOutcome,
     ToolCallResult, ToolConcurrency, ToolPreparation,
 };
+use p02_core::SpeakerName;
 use p02_shared::{Credentials, Identifier, JsonLimits, bound_json, bound_json_object, error_chain};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -217,14 +218,16 @@ impl Slot {
             ConfirmationDecision::Denied => refused(
                 "approval_denied",
                 format!(
-                    "Tool \"{}\" was denied by the user, so it did nothing.",
+                    "{} said no to \"{}\", so nothing was done.",
+                    turn.person()
+                        .map_or("The one you write with", SpeakerName::as_str),
                     tool.name()
                 ),
             ),
             ConfirmationDecision::Cancelled => refused(
                 "approval_cancelled",
                 format!(
-                    "Approval for tool \"{}\" was cancelled, so it did nothing.",
+                    "No answer came on \"{}\" before this was stopped, so nothing was done.",
                     tool.name()
                 ),
             ),

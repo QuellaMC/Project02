@@ -194,6 +194,10 @@ function togetherHome(model: ModelServer): string {
   });
 }
 
+/** What her note says of the yard's garden, before how she acts, to one there with nobody. */
+const aloneInTheGarden =
+  '- You are in The Garden. Here: Bench; Apple tree. From here you can go to The Kitchen ("kitchen"), or somewhere else.';
+
 /** Who lives in the world `characterId` lives in, each with the place she is in, as a client reads it. */
 async function whoIsWhere(
   wire: Wire,
@@ -925,7 +929,7 @@ it("world.sleep: she goes to sleep where she is: her next turn's note says she i
   ]);
 });
 
-/** A home where Juno answers through `model`, living in the yard, her package saying she has needs: the four, and a sweet tooth of her own. */
+/** A home where Juno answers through `model`, living in the yard, her package saying she has needs: hunger and tiredness, and a sweet tooth of her own. */
 function sweetHome(model: ModelServer): string {
   return createHome({
     'config.json': configJson({project02: model.settings}),
@@ -956,7 +960,7 @@ function sweetHome(model: ModelServer): string {
   });
 }
 
-it('world.needs: she is told each of her needs that is at a little or more, in their order, the four and then her own, and none of them while she sleeps', async () => {
+it('world.needs: she is told each of her needs that is at a little or more, in their order, hunger, tiredness and then her own, and none of them while she sleeps', async () => {
   const model = await startModelServer();
   const home = sweetHome(model);
   const wire = wireOf(await startDaemon(home));
@@ -1031,23 +1035,6 @@ it('world.eats: she eats food she made, which eases her hunger: her next note sa
   ).toEqual(['Kitchen table', 'Tin of pencils', 'Teapot', 'Bed', 'Bike']);
 });
 
-it('world.written-to: the person writing to her eases her loneliness before she is told how she is: the note of that turn says another need of hers that stands, and not her loneliness', async () => {
-  const model = await startModelServer();
-  const home = miraHome(model);
-  const wire = wireOf(await startDaemon(home));
-  const say = await converse(wire, 'mira');
-
-  await worldOf(wire);
-  needsStood(home, 'the-port', 'mira', {
-    hunger: level(50_000),
-    loneliness: level(90_000),
-  });
-  model.answer(reply('hi.'));
-  await say('Hello?', 'hello');
-
-  expect(herself(model.requests[0])).toBe('- You are a little hungry.');
-});
-
 it("world.no-needs: a character whose package says nothing of needs is offered all five of her world's tools and told nothing of needs, and what her world kept of needs she once had is let go", async () => {
   const model = await startModelServer();
   const home = yardHome(model);
@@ -1073,7 +1060,7 @@ it("world.no-needs: a character whose package says nothing of needs is offered a
   );
 });
 
-it('world.needs-read: the person reads her needs as they stand: whether they are on; she, and the place she is in; each need she has, the four and then her own, with its strength from 0 to 100, its step, and the speed it grows at, a ratio as near two speeds read as the slower; and the steps and the speeds, in order', async () => {
+it('world.needs-read: the person reads her needs as they stand: whether they are on; she, and the place she is in; each need she has, hunger, tiredness and then her own, with its strength from 0 to 100, its step, and the speed it grows at, a ratio as near two speeds read as the slower; and the steps and the speeds, in order', async () => {
   const model = await startModelServer();
   const home = sweetHome(model);
   const wire = wireOf(await startDaemon(home));
@@ -1081,7 +1068,7 @@ it('world.needs-read: the person reads her needs as they stand: whether they are
   await worldOf(wire, 'juno');
   needsStood(home, 'the-yard', 'juno', {
     hunger: {strength: 47_100, ratio: 125},
-    loneliness: {strength: 70_100, ratio: 50},
+    tiredness: {strength: 70_100, ratio: 50},
     'sweet-tooth': {strength: 90_100, ratio: 200, hours: 12},
   });
 
@@ -1112,26 +1099,6 @@ it('world.needs-read: the person reads her needs as they stand: whether they are
         grows: 'Gets Tired',
         icon: 'moon',
         tint: 'indigo',
-        strength: 0,
-        step: 'quiet',
-        speed: 'normally',
-      },
-      {
-        id: 'boredom',
-        name: 'Boredom',
-        grows: 'Gets Bored',
-        icon: 'hourglass',
-        tint: 'teal',
-        strength: 0,
-        step: 'quiet',
-        speed: 'normally',
-      },
-      {
-        id: 'loneliness',
-        name: 'Loneliness',
-        grows: 'Gets Lonely',
-        icon: 'people',
-        tint: 'blue',
         strength: 70,
         step: 'strong',
         speed: 'slowly',
@@ -1190,12 +1157,7 @@ it("world.needs-set: the person switches her needs off and on, and sets the spee
 
   expect(await wire.setNeedSpeed('mira', 'hunger', 'slowly')).toMatchObject({
     status: 'ok',
-    needs: [
-      {id: 'hunger', speed: 'slowly'},
-      {speed: 'normally'},
-      {speed: 'normally'},
-      {speed: 'normally'},
-    ],
+    needs: [{id: 'hunger', speed: 'slowly'}, {speed: 'normally'}],
   });
   expect(kept()).toMatchObject({
     characters: {mira: {needs: {on: true, levels: {hunger: {ratio: 50}}}}},
@@ -1539,7 +1501,7 @@ it("world.changed: the stream says the world is to be read again, naming it, aft
   await events.next(changed);
 });
 
-it('world.together: two characters whose packages name one world both live there, each told where the other is; a thing the person leaves for one of them each is told is for her, and the view says so', async () => {
+it('world.together: two characters whose packages name one world both live there, each told of the other while they are in one place, and not where she went; a thing the person leaves for one of them each is told is for her, and the view says so', async () => {
   const model = await startModelServer();
   const wire = wireOf(await startDaemon(togetherHome(model)));
   const sayJuno = await converse(wire, 'juno');
@@ -1572,7 +1534,7 @@ it('world.together: two characters whose packages name one world both live there
     `- You are in The Kitchen. Here: Kettle; Honey (food, 1 left), for you, which was not here before. Juno is here with you. ${fromTheKitchen} ${how}`,
   );
   expect(whereShe(model.requests[2])).toBe(
-    `- You are in The Kitchen. Here: Kettle; Honey (food, 1 left), for Nell, which was not here before. Nell is in The Garden. ${fromTheKitchen} ${how}`,
+    `- You are in The Kitchen. Here: Kettle; Honey (food, 1 left), for Nell, which was not here before. ${fromTheKitchen} ${how}`,
   );
   expect(await whoIsWhere(wire, 'juno')).toEqual([
     'juno in kitchen',
@@ -1590,9 +1552,12 @@ it("world.moved: Lives In offers the worlds that are here by name, her package's
   model.answer(
     calling(['world_go', {place: 'garden'}]),
     reply('Out in the garden.'),
+    calling(['world_go', {place: 'garden'}]),
+    reply('Coming out.'),
     reply('Quiet here.'),
   );
   await sayNell('Where are you?', 'where');
+  await sayJuno('Go and sit with her.', 'sit');
 
   expect(await hostField(wire, nell, 'livesIn')).toMatchObject({
     label: 'Lives In',
@@ -1616,18 +1581,16 @@ it("world.moved: Lives In offers the worlds that are here by name, her package's
 
   expect(await wire.world('nell')).toMatchObject({name: {text: 'The Port'}});
   expect(await whoIsWhere(wire, 'nell')).toContain('nell in flat');
-  expect(await whoIsWhere(wire, 'juno')).toEqual(['juno in kitchen']);
+  expect(await whoIsWhere(wire, 'juno')).toEqual(['juno in garden']);
 
   await sayJuno('Anyone about?', 'about');
 
-  expect(whereShe(model.requests[2])).toBe(
-    `- You are in The Kitchen. Here: Kettle. From here you can go to The Garden ("garden"), or somewhere else. ${how}`,
-  );
+  expect(whereShe(model.requests[4])).toBe(`${aloneInTheGarden} ${how}`);
 
   await saveConfig(wire, nell, {kind: 'unset', path: 'project02.livesIn'});
 
   expect(await whoIsWhere(wire, 'juno')).toEqual([
-    'juno in kitchen',
+    'juno in garden',
     'nell in garden',
   ]);
 });
@@ -1649,9 +1612,12 @@ it('world.switched-off: switched off, she is not in her world: her world and her
   model.answer(
     calling(['world_go', {place: 'garden'}]),
     reply('Out in the garden.'),
+    calling(['world_go', {place: 'garden'}]),
+    reply('Coming out.'),
     reply('Quiet here.'),
   );
   await sayNell('Where are you?', 'where');
+  await sayJuno('Go and sit with her.', 'sit');
 
   const events = await openEvents(daemon);
 
@@ -1668,18 +1634,16 @@ it('world.switched-off: switched off, she is not in her world: her world and her
     reason: 'no_needs',
     message: switchedOff,
   });
-  expect(await whoIsWhere(wire, 'juno')).toEqual(['juno in kitchen']);
+  expect(await whoIsWhere(wire, 'juno')).toEqual(['juno in garden']);
 
   await sayJuno('Anyone about?', 'about');
 
-  expect(whereShe(model.requests[2])).toBe(
-    `- You are in The Kitchen. Here: Kettle. From here you can go to The Garden ("garden"), or somewhere else. ${how}`,
-  );
+  expect(whereShe(model.requests[4])).toBe(`${aloneInTheGarden} ${how}`);
 
   await enabled(true);
 
   expect(await whoIsWhere(wire, 'juno')).toEqual([
-    'juno in kitchen',
+    'juno in garden',
     'nell in garden',
   ]);
 });

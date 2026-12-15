@@ -14,7 +14,7 @@ use p02_role_model::{
     Person, Recollection, line_heading_of, newest_turns_within, select_history_window,
     summarizer_instructions,
 };
-use p02_shared::{Identifier, error_chain};
+use p02_shared::error_chain;
 use p02_store::{ConversationHistory, Summarizer, SummaryProvider};
 
 use crate::conversation::{Disk, Mind, Next, on_disk};
@@ -28,8 +28,6 @@ const MAX_SUMMARY_CHARS: usize = 6_000;
 /// end, when the line is longer than the two together.
 const LINE_HEAD_CHARS: usize = 1_200;
 const LINE_TAIL_CHARS: usize = 400;
-/// The most the mechanical summary says of the condensed turns.
-const MECHANICAL_SUMMARY_CHARS: usize = 2_000;
 /// How much of each of the person's last lines the mechanical summary
 /// quotes.
 const QUOTED_LINE_CHARS: usize = 160;
@@ -385,11 +383,11 @@ fn capped(text: &str, budget: usize) -> Option<String> {
     Some(head[..end].iter().collect::<String>().trim().to_owned())
 }
 
-/// What the record says of `turns` when no model condenses them: how many
-/// went by and when, in her `calendar`, the last things the person said
-/// there, when they said anything, the tools used, within 2,000 characters
-/// or `budget`, whichever is less; the `earlier` summary is kept in front,
-/// cut to the room left, when any is.
+/// What stands for her recollection of `turns` when no model condenses
+/// them, said as she would: that she no longer remembers them, the days
+/// they were on, in her `calendar`, and the last things the person said
+/// there, when they said anything, within `budget` characters; the
+/// `earlier` summary is kept in front, cut to the room left, when any is.
 fn mechanical_summary(
     turns: &[ConversationTurn],
     earlier: Option<&str>,
@@ -412,36 +410,20 @@ fn mechanical_summary(
         .map(|line| format!("“{}”", cut(line.text.as_str(), QUOTED_LINE_CHARS)))
         .collect::<Vec<_>>()
         .join(" · ");
-    let mut tools: Vec<&Identifier> = Vec::new();
-
-    for call in turns
-        .iter()
-        .flat_map(|turn| &turn.tool_rounds)
-        .flat_map(|round| &round.tool_calls)
-    {
-        if !tools.contains(&call.tool_name()) {
-            tools.push(call.tool_name());
-        }
-    }
-
-    let mut sentences = vec![format!(
-        "Earlier conversation ({} turns, {first} to {last}) is not in context verbatim.",
-        turns.len()
-    )];
-
-    if !quoted.is_empty() {
-        sentences.push(format!("Most recent things {person} said there: {quoted}."));
-    }
-
-    if !tools.is_empty() {
-        let tools: Vec<&str> = tools.iter().map(|tool| tool.as_str()).collect();
-
-        sentences.push(format!("Tools used there: {}.", tools.join(", ")));
-    }
-
-    sentences.push("Details from that part are not available in context.".to_owned());
-
-    let section = cut(&sentences.join(" "), MECHANICAL_SUMMARY_CHARS.min(budget));
+    let when = if first == last {
+        format!("on {first}")
+    } else {
+        format!("from {first} to {last}")
+    };
+    let forgotten = if quoted.is_empty() {
+        format!("I no longer remember what happened {when}.")
+    } else {
+        format!(
+            "I no longer remember what happened {when}, except the last things {person} said \
+             then: {quoted}."
+        )
+    };
+    let section = cut(&forgotten, budget);
     let room = budget.saturating_sub(section.chars().count() + 2);
 
     match earlier {
@@ -471,6 +453,7 @@ mod tests {
         ConversationId, EventId, EventIdentity, MessageId, SessionId, TraceId, VisibleMessageRole,
         VisibleText,
     };
+    use p02_shared::Identifier;
     use serde_json::json;
 
     use super::*;

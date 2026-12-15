@@ -5,26 +5,23 @@
 //! there now, which every read of the world is told, and to say when it
 //! changed: a call of hers changed it, or a read found it changed by
 //! itself. Before each model call she is told how she is, when there is
-//! anything to say, and then where she is, what is there, where each other
-//! character living there is, and where else she can go, and, as something
+//! anything to say, and then where she is, what is there, who of the others
+//! living there is with her, and where else she can go, and, as something
 //! she read, what each of the world's plugins tells her, and the passages
 //! of the world's lore the person's line brings to mind come back to her as
-//! memories of her own, which the call's record names; before that, a turn
-//! with a line of the person's tells her world that they wrote, and nothing
-//! else of the line. Her tools let her go somewhere, make something
-//! where she is, use something there, say what she starts doing and go to
-//! sleep, each read and written under the lease of the hook that calls it;
-//! any but going to sleep wakes her, and using a thing one of the world's
-//! plugins put tells her what the plugin answers, when it answers. A thing
-//! the person left or a plugin put she is told of as new the first time she
-//! is told what is where it is, with the person's note, and whenever she is
-//! told of it, whom it is for when the person left it for one of those
-//! living there; nobody tells her who left it, and nothing tells her when
-//! it is left or taken away.
+//! memories of her own, which the call's record names. Her tools let her go
+//! somewhere, make something where she is, use something there, say what
+//! she starts doing and go to sleep, each read and written under the lease
+//! of the hook that calls it; any but going to sleep wakes her, and using a
+//! thing one of the world's plugins put tells her what the plugin answers,
+//! when it answers. A thing the person left or a plugin put she is told of
+//! as new the first time she is told what is where it is, with the person's
+//! note, and whenever she is told of it, whom it is for when the person
+//! left it for one of those living there; nobody tells her who left it, and
+//! nothing tells her when it is left or taken away.
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use p02_contracts::{
@@ -32,7 +29,7 @@ use p02_contracts::{
     EvidenceStatus, FactoryInput, FileStore, HookContext, LeasedStore, PluginError, ProvidedTool,
     RuntimePlugin, ToolCall, ToolCallOutcome,
 };
-use p02_core::{CharacterProfile, Timestamp, ago};
+use p02_core::{CharacterProfile, Timestamp};
 use p02_shared::{Identifier, error_chain, sentence};
 use p02_world::{
     Here, Kind, LivingWorld, NeedsDefinition, NeedsNow, Passage, Place, Resident, Thing,
@@ -42,7 +39,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::host::Factory;
-use crate::package::{admitted, leased, rejected, tool};
+use crate::package::{admitted, leased, rejected, since, tool};
 
 const GO: &str = "world.go";
 const MAKE: &str = "world.make";
@@ -238,16 +235,15 @@ impl RuntimePlugin for WorldPlugin {
     }
 
     /// Says how she is, when there is anything to say, then where she is,
-    /// what is there, where each other character living there is, where
+    /// what is there, who of the others living there is with her, where
     /// else she can go and how she goes, makes, uses, starts something and
     /// sleeps, then, each as something she read, what each of the world's
     /// plugins tells her, and then, each as a memory of her own, the
     /// passages of the world's lore the person's line brings to mind, which
-    /// its record names; a turn with a line of the person's tells her world
-    /// first that they wrote. Telling her is what puts her at the world's
-    /// first place while she has none there yet, and what makes a thing new
-    /// to her there seen. A read that found the world changed by itself
-    /// says so once the lease is let go.
+    /// its record names. Telling her is what puts her at the world's first
+    /// place while she has none there yet, and what makes a thing new to
+    /// her there seen. A read that found the world changed by itself says
+    /// so once the lease is let go.
     async fn before_role_model_call(
         &self,
         context: &HookContext,
@@ -255,7 +251,6 @@ impl RuntimePlugin for WorldPlugin {
         let line = context
             .turn_text()
             .and_then(|text| text.current_user_message.as_ref());
-        let wrote = line.is_some();
         let (package, needs, living_there, her, now) = (
             self.package.clone(),
             self.needs.clone(),
@@ -275,11 +270,6 @@ impl RuntimePlugin for WorldPlugin {
                     &ids(&there),
                     &now,
                 )?;
-
-                if wrote {
-                    living.person_wrote(files, &now)?;
-                }
-
                 let needs = living.needs(files, &now)?;
                 let herself = how_she_is(living.her(), needs, &now);
                 let here = living.here(files, &now)?;
@@ -672,20 +662,11 @@ fn how_she_is(her: &Resident, needs: Option<NeedsNow>, now: &Timestamp) -> Optio
     (!said.is_empty()).then(|| said.join(" "))
 }
 
-/// How long before `now` it was `then`, as a person says it: just now when
-/// a clock went back.
-fn since(then: &Timestamp, now: &Timestamp) -> String {
-    let elapsed = u64::try_from(now.unix_millis() - then.unix_millis()).unwrap_or(0);
-
-    ago(Duration::from_millis(elapsed))
-}
-
 /// What she knows of where she is: the place, what is there, a thing new to
-/// `her` said so, each other character living there, by her name as
-/// `there` have it, here with her or in which place, the other places, each
-/// by its name and its id, and how she goes, makes, uses and starts
-/// something, and, awake, goes to sleep; `asleep`, that any of them wakes
-/// her.
+/// `her` said so, each other character living there who is here with her,
+/// by her name as `there` have it, the other places, each by its name and
+/// its id, and how she goes, makes, uses and starts something, and, awake,
+/// goes to sleep; `asleep`, that any of them wakes her.
 fn noted(here: &Here, her: &Identifier, there: &[CharacterProfile], asleep: bool) -> String {
     let mut note = vec![format!("You are in {}.", here.place.name())];
 
@@ -699,15 +680,11 @@ fn noted(here: &Here, her: &Identifier, there: &[CharacterProfile], asleep: bool
         note.push(format!("Here: {}.", things.join("; ")));
     }
 
-    note.extend(here.characters.iter().map(|(character, place)| {
-        let name = name_of(character, there);
-
-        if place.id() == here.place.id() {
-            format!("{name} is here with you.")
-        } else {
-            format!("{name} is in {}.", place.name())
-        }
-    }));
+    note.extend(
+        here.with_her
+            .iter()
+            .map(|character| format!("{} is here with you.", name_of(character, there))),
+    );
 
     let others: Vec<String> = here
         .others

@@ -55,7 +55,9 @@ it('plugins.character-state-patch: a state patch shows in her next prompt, while
     messagesOf(model.requests.at(-1)).some(
       message =>
         message.role === 'system' &&
-        message.content?.includes('You feel playful.') === true,
+        /You last noted how you felt, [a-z0-9 ]+: playful\./.test(
+          message.content ?? '',
+        ),
     ),
   ).toBe(true);
 });

@@ -67,18 +67,11 @@ enum Command {
         text: String,
         paired: bool,
     },
-    Typing {
-        chat: i64,
-    },
     /// Her typing shown in the chat, kept up until another chat or none is
     /// named.
-    KeepTyping {
-        chat: Option<i64>,
-    },
+    KeepTyping { chat: Option<i64> },
     /// A message of hers, whole, in every paired chat.
-    Post {
-        text: String,
-    },
+    Post { text: String },
     Card {
         kind: CardKind,
         key: String,
@@ -92,24 +85,14 @@ enum Command {
     },
     /// Ends every card of the kind but those named, as settled while the
     /// bot was away.
-    KeepCards {
-        kind: CardKind,
-        keys: Vec<String>,
-    },
+    KeepCards { kind: CardKind, keys: Vec<String> },
     /// Every card held, where it has not gone; `nothing` when none is.
-    Pending {
-        chat: i64,
-        nothing: &'static str,
-    },
+    Pending { chat: i64, nothing: &'static str },
     /// The daemon let the account in before the bot's next read of the
     /// settings, which supersedes it.
-    Admitted {
-        chat: i64,
-    },
+    Admitted { chat: i64 },
     /// A message from the chat arrived, so it is written to again.
-    HeardFrom {
-        chat: i64,
-    },
+    HeardFrom { chat: i64 },
 }
 
 /// A bot's outbox, as its rules hold it.
@@ -171,10 +154,6 @@ impl Outbox {
             text,
             paired: true,
         });
-    }
-
-    pub(crate) fn typing(&self, chat: i64) {
-        self.send(Command::Typing { chat });
     }
 
     pub(crate) fn keep_typing(&self, chat: Option<i64>) {
@@ -323,7 +302,6 @@ impl Writer {
             Command::Say { chat, text, paired } => {
                 self.jobs.push_back(Job::Tell { chat, text, paired });
             }
-            Command::Typing { chat } => self.jobs.push_back(Job::Typing { chat }),
             Command::KeepTyping { chat } => {
                 self.typing = chat.map(|chat| (chat, Instant::now()));
             }

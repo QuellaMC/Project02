@@ -381,7 +381,9 @@ it("heartbeat.tools: a moment in which she uses a tool and says nothing ends wit
     messagesOf(prompt).some(
       message =>
         message.role === 'system' &&
-        message.content?.includes('You feel curious.') === true,
+        /You last noted how you felt, [a-z0-9 ]+: curious\./.test(
+          message.content ?? '',
+        ),
     ),
   ).toBe(true);
   expect(conversationIn(prompt)).toMatchObject([
@@ -616,17 +618,6 @@ it('heartbeat.fell-asleep: once she has fallen asleep by herself, worn out, the 
     characters: [{id: 'mira', asleepSince: expect.any(String) as string}],
     journal: [{who: {kind: 'character', id: 'mira'}, what: 'fell_asleep'}],
   });
-});
-
-it("heartbeat.lonely: a moment of her own, which no line of the person's begins, leaves her loneliness as it stands: she is told she feels very lonely", async () => {
-  const model = await startModelServer();
-  const {wire, events} = await needing(model, {loneliness: level(90_000)});
-
-  model.answer(nothing);
-  await conversationOf(wire, 'mira');
-  await nextMoment(events);
-
-  expect(herself(model.requests[0])).toBe('- You feel very lonely.');
 });
 
 it('heartbeat.not-before-met: a character whose thread was never opened has no moment, and after a restart with no client opening anything, one whose thread was has hers a heartbeat after her start', async () => {

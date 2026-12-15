@@ -899,9 +899,10 @@ pub(crate) mod tests {
             }),
             told
         );
-        assert!(
-            told[1].contains("When they have written to you, they are waiting for your answer.")
-        );
+        assert!(told[1].contains(
+            "When they have written to you and you look something up or do something first, \
+             they see none of that, only the messages you send."
+        ));
         assert!(told[1].contains(
             "that is taken as your message. You can also leave it for now: they see that you \
              have read it, and nothing more.\n\n"

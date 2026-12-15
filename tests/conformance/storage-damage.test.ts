@@ -548,7 +548,7 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
     readonly after: Record<string, string>;
   };
   const outOfRange = JSON.parse(kept) as {
-    readonly state: Record<string, string>;
+    readonly state: Record<string, {readonly value: string}>;
   };
   // The checkpoint first, while the log still holds the lines it counts,
   // so it is read and not merely outgrown.
@@ -558,7 +558,10 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
       `${first}\n${second}\n`,
       JSON.stringify({
         ...outOfRange,
-        state: {...outOfRange.state, mood: 'angry'},
+        state: {
+          ...outOfRange.state,
+          mood: {...outOfRange.state['mood'], value: 'angry'},
+        },
       }),
       {status: 'accepted'},
     ],
@@ -598,10 +601,10 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
       damage,
     ).toMatchObject({status: 'completed'});
     expect(
-      messagesOf(model.requests.at(-1)).some(
-        message =>
-          message.content?.includes('You feel curious. You are focused.') ===
-          true,
+      messagesOf(model.requests.at(-1)).some(message =>
+        /You last noted how you felt, [a-z0-9 ]+: curious\. You last noted where your attention was, [a-z0-9 ]+: focused\./.test(
+          message.content ?? '',
+        ),
       ),
       damage,
     ).toBe(true);

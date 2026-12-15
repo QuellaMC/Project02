@@ -20,8 +20,6 @@ use crate::daemon::{CONNECTOR, short};
 use crate::outbox::Target;
 use crate::table::Snapshot;
 
-const TEXT_ONLY: &str = "I can only read text here for now.";
-
 #[derive(Debug)]
 pub(crate) struct Character {
     id: Identifier,
@@ -189,11 +187,14 @@ impl Rules for Character {
         let account = message.chat.id;
 
         match message.text.filter(|text| !text.is_empty()) {
-            None => chat.outbox.say_to_paired(account, TEXT_ONLY.to_owned()),
+            None => chat.outbox.say_to_paired(
+                account,
+                format!("Only text reaches {} here for now.", Self::name(chat)),
+            ),
             Some(text) if text.split_whitespace().next() == Some("/start") => {
                 chat.outbox.say_to_paired(
                     account,
-                    format!("Hi, I'm {}. Write to me here.", Self::name(chat)),
+                    format!("What you write here reaches {}.", Self::name(chat)),
                 );
             }
             Some(text) => {
@@ -202,8 +203,6 @@ impl Rules for Character {
                 else {
                     return;
                 };
-
-                chat.outbox.typing(account);
 
                 if let Some(told) = self.hand(chat, id, text).await {
                     chat.outbox.say_to_paired(account, told);

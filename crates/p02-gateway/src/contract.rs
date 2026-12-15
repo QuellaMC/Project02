@@ -1525,7 +1525,7 @@ fn world() -> (WorldView, WorldThing) {
 }
 
 /// Mira's needs as the person reads them, she asleep at the flat, which
-/// they read in English: one of the four every character with needs has,
+/// they read in English: her hunger, which every character with needs has,
 /// and her own sweet tooth, with the steps and the speeds.
 fn needs() -> NeedsView {
     let id = |text: &str| Identifier::new(text).unwrap();

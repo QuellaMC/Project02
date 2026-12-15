@@ -89,20 +89,13 @@ pub struct NeedNow {
     pub feels: Option<String>,
 }
 
-/// What eases her needs: something she does in her world, or the person
-/// writing to her.
+/// What eases her needs: something she does in her world.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Relief<'a> {
     /// She used a thing of a kind, by its name.
     Used(Kind, &'a str),
     /// She said what she starts doing.
     Started(&'a str),
-    /// She went to another place.
-    Went,
-    /// She made something.
-    Made,
-    /// The person wrote to her.
-    WrittenTo,
 }
 
 /// Her needs as her world keeps them: whether the person has them on, the
@@ -494,11 +487,6 @@ impl Relief<'_> {
     fn of(self, growth: &Growth, package: Option<&NeedsDefinition>) -> u32 {
         match (self, growth) {
             (Self::Used(kind, _), Growth::Listed(need)) if *need == Need::HUNGER => kind.sates(),
-            (
-                Self::Started(_) | Self::Went | Self::Made | Self::WrittenTo,
-                Growth::Listed(need),
-            ) if *need == Need::BOREDOM => FULL,
-            (Self::WrittenTo, Growth::Listed(need)) if *need == Need::LONELINESS => FULL,
             (Self::Used(_, name) | Self::Started(name), Growth::Own { id, .. })
                 if package.is_some_and(|package| package.eases(id.as_str(), name)) =>
             {
@@ -511,7 +499,8 @@ impl Relief<'_> {
 
 impl Needs {
     /// Her needs as `value` keeps them, read forgivingly: none when they do
-    /// not read, and a need that does not read passed over; each said.
+    /// not read, and a need that does not read passed over, each said; the
+    /// level of a need of the list's that the list no longer has is let go.
     fn read(character: &str, value: &Value, passed_over: &mut Vec<String>) -> Option<Self> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -527,6 +516,7 @@ impl Needs {
         let levels = kept
             .levels
             .iter()
+            .filter(|(need, level)| Need::listed(need).is_some() || level.get("hours").is_some())
             .filter_map(|(need, level)| {
                 said(Level::read(need, level), passed_over, || {
                     format!(
@@ -841,28 +831,6 @@ mod tests {
                         feels: None,
                     },
                     NeedNow {
-                        id: "boredom".to_owned(),
-                        name: "Boredom".to_owned(),
-                        grows: "Gets Bored".to_owned(),
-                        icon: "hourglass".to_owned(),
-                        tint: "teal".to_owned(),
-                        strength: 45_000,
-                        step: Step::ALittle,
-                        speed: Speed::Normally,
-                        feels: Some("You are a little bored.".to_owned()),
-                    },
-                    NeedNow {
-                        id: "loneliness".to_owned(),
-                        name: "Loneliness".to_owned(),
-                        grows: "Gets Lonely".to_owned(),
-                        icon: "people".to_owned(),
-                        tint: "blue".to_owned(),
-                        strength: 12_000,
-                        step: Step::Quiet,
-                        speed: Speed::Normally,
-                        feels: None,
-                    },
-                    NeedNow {
                         id: "sweet-tooth".to_owned(),
                         name: "Sweet Tooth".to_owned(),
                         grows: "Craves Sweets".to_owned(),
@@ -880,33 +848,29 @@ mod tests {
         her.fell_asleep(&eleven);
 
         let asleep = [
-            need("hunger", 67_500, Some("You are hungry.")),
-            need("tiredness", 5_300, None),
-            need("boredom", 0, None),
-            need("loneliness", 12_000, None),
+            need("hunger", 76_500, Some("You are hungry.")),
+            need("tiredness", 0, None),
             need(
                 "sweet-tooth",
                 49_998,
                 Some("You would like something sweet."),
             ),
         ];
-        let noon = at("2026-12-07T12:00:00.000Z");
+        let one = at("2026-12-07T13:00:00.000Z");
 
-        assert_eq!(felt(&her, &noon), asleep);
+        assert_eq!(felt(&her, &one), asleep);
         assert_eq!(
             felt(&her, &at("2026-12-07T10:00:00.000Z")),
             felt(&her, &eleven),
             "a clock that went back is no time gone by"
         );
 
-        her.woke(&noon);
+        her.woke(&one);
         assert_eq!(
-            felt(&her, &at("2026-12-07T16:00:00.000Z")),
+            felt(&her, &at("2026-12-07T17:00:00.000Z")),
             [
                 need("hunger", 100_000, Some("You are very hungry.")),
-                need("tiredness", 26_500, None),
-                need("boredom", 60_000, Some("You are a little bored.")),
-                need("loneliness", 28_000, None),
+                need("tiredness", 21_200, None),
                 need(
                     "sweet-tooth",
                     100_000,
