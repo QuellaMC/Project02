@@ -1,6 +1,6 @@
-//! The catalogs: a character's sessions and their directories, a row that
-//! is no session row skipped, and the record of the lines a conversation's
-//! segments took.
+//! The catalogs: the sessions of a character's turn log and their
+//! directories, a row that is no session row skipped, and the record of the
+//! lines her sessions took.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,7 +20,7 @@ fn ids(sessions: &[SessionEntry]) -> Vec<String> {
 }
 
 fn catalog_ids(world: &World) -> Vec<String> {
-    lines_of(&world.data.root().join("sessions.jsonl"))
+    lines_of(&world.data.root().join("turn-log").join("sessions.jsonl"))
         .iter()
         .map(|row| {
             serde_json::from_str::<Value>(row).unwrap()["sessionId"]
@@ -34,11 +34,11 @@ fn catalog_ids(world: &World) -> Vec<String> {
 #[test]
 fn segments_are_made_in_order_and_only_the_newest_goes_on_or_is_discarded() {
     let world = World::new();
-    let mut first = world.first_segment(&world.conversation).unwrap();
+    let mut first = world.data.create_session().unwrap();
     let mut script = Script::new(world.segment(1));
 
     assert_eq!(
-        world.first_segment(&world.conversation).unwrap_err().code(),
+        world.data.create_session().unwrap_err().code(),
         "session_already_exists"
     );
 
@@ -55,12 +55,13 @@ fn segments_are_made_in_order_and_only_the_newest_goes_on_or_is_discarded() {
 
     first.release();
 
-    let second = world.next_segment(&world.conversation, 1).unwrap();
+    let second = world.data.continue_session(&world.segment(1)).unwrap();
 
     assert_eq!(second.session_id(), &world.segment(2));
     assert_eq!(
         world
-            .next_segment(&world.conversation, 1)
+            .data
+            .continue_session(&world.segment(1))
             .unwrap_err()
             .code(),
         "session_not_found"
@@ -72,7 +73,7 @@ fn segments_are_made_in_order_and_only_the_newest_goes_on_or_is_discarded() {
     assert_eq!(
         world
             .data
-            .latest_segment(world.conversation.id())
+            .latest_segment()
             .unwrap()
             .as_ref()
             .map(SessionEntry::session_id),
@@ -92,11 +93,11 @@ fn segments_are_made_in_order_and_only_the_newest_goes_on_or_is_discarded() {
 #[test]
 fn what_an_interrupted_operation_leaves_is_tolerated() {
     let world = World::new();
-    let sessions = world.data.root().join("sessions");
+    let sessions = world.data.root().join("turn-log");
 
-    world.first_segment(&world.conversation).unwrap().release();
+    world.data.create_session().unwrap().release();
 
-    let orphan = sessions.join("conv_orphan.1");
+    let orphan = sessions.join("mira.9");
     let torn = world.path_of(&world.segment(2));
 
     std::fs::create_dir(&orphan).unwrap();
@@ -110,7 +111,7 @@ fn what_an_interrupted_operation_leaves_is_tolerated() {
         [world.segment(1).to_string()]
     );
 
-    let mut continued = world.next_segment(&world.conversation, 1).unwrap();
+    let mut continued = world.data.continue_session(&world.segment(1)).unwrap();
     let mut script = Script::new(continued.session_id().clone());
 
     script.turn("Hello?");
@@ -122,14 +123,14 @@ fn what_an_interrupted_operation_leaves_is_tolerated() {
         "session_not_empty"
     );
 
-    let empty = world.next_segment(&world.conversation, 2).unwrap();
+    let empty = world.data.continue_session(&world.segment(2)).unwrap();
     let left = sessions.join(empty.session_id().to_string());
 
     empty.discard().unwrap();
     assert_eq!(
         world
             .data
-            .latest_segment(world.conversation.id())
+            .latest_segment()
             .unwrap()
             .map(|e| e.session_id().clone()),
         Some(world.segment(2))
@@ -140,8 +141,8 @@ fn what_an_interrupted_operation_leaves_is_tolerated() {
 #[test]
 fn a_damaged_or_repeated_catalog_row_is_skipped_and_named_and_the_next_rewrite_leaves_it_out() {
     let world = World::new();
-    let catalog = world.data.root().join("sessions.jsonl");
-    let first = world.first_segment(&world.conversation).unwrap();
+    let catalog = world.data.root().join("turn-log").join("sessions.jsonl");
+    let first = world.data.create_session().unwrap();
     let entry = world.data.session(first.session_id()).unwrap();
 
     first.release();
@@ -157,7 +158,8 @@ fn a_damaged_or_repeated_catalog_row_is_skipped_and_named_and_the_next_rewrite_l
     assert_eq!(world.data.session(entry.session_id()).unwrap(), entry);
 
     world
-        .next_segment(&world.conversation, 1)
+        .data
+        .continue_session(&world.segment(1))
         .unwrap()
         .release();
     assert_eq!(
@@ -170,10 +172,6 @@ fn a_damaged_or_repeated_catalog_row_is_skipped_and_named_and_the_next_rewrite_l
 #[test]
 fn taken_lines_read_back_whole_and_a_record_that_cannot_be_read_reads_as_none() {
     let world = World::new();
-    let writer = world
-        .home
-        .conversation_writer(world.conversation.clone())
-        .unwrap();
     let message = |segment: u64, number: u64| {
         MessageId::new(world.segment(segment), NonZeroU64::new(number).unwrap())
     };
@@ -191,8 +189,7 @@ fn taken_lines_read_back_whole_and_a_record_that_cannot_be_read_reads_as_none() 
             (stamp("again"), message(1, 3)),
         ]),
     );
-    taken.write(&world.data, &writer).unwrap();
-    writer.release();
+    taken.write(&world.data, world.conversation.id()).unwrap();
 
     let path = world
         .data
@@ -219,7 +216,7 @@ fn taken_lines_read_back_whole_and_a_record_that_cannot_be_read_reads_as_none() 
         r#"{"segments": {"1": {"one": 7}}}"#.to_owned(),
         json!({"segments": {"1": {"two words": message(1, 1)}}}).to_string(),
         r#"{"segments": []}"#.to_owned(),
-        json!({"segments": {"1": {"one": "conv_other.1:message-1"}}}).to_string(),
+        json!({"segments": {"1": {"one": "wren.1:message-1"}}}).to_string(),
         json!({"segments": {"2": {"one": message(1, 1)}}}).to_string(),
     ] {
         std::fs::write(&path, &unreadable).unwrap();
@@ -239,12 +236,13 @@ fn taken_lines_read_back_whole_and_a_record_that_cannot_be_read_reads_as_none() 
 #[test]
 fn a_listing_raced_by_a_session_made_or_discarded_never_reports_damage() {
     let world = World::new();
+    let turn_log = world.data.root().join("turn-log");
     let mut rows = String::new();
 
     for n in 1..=3_000 {
-        let id = format!("conv_old{n}.1");
+        let id = world.segment(n);
 
-        std::fs::create_dir_all(world.data.root().join("sessions").join(&id)).unwrap();
+        std::fs::create_dir_all(turn_log.join(id.to_string())).unwrap();
         writeln!(
             rows,
             r#"{{"sessionId":"{id}","createdAt":"2026-10-20T00:00:00.000Z"}}"#
@@ -252,21 +250,20 @@ fn a_listing_raced_by_a_session_made_or_discarded_never_reports_damage() {
         .unwrap();
     }
 
-    std::fs::write(world.data.root().join("sessions.jsonl"), rows).unwrap();
-
-    world.first_segment(&world.conversation).unwrap().release();
+    std::fs::write(turn_log.join("sessions.jsonl"), rows).unwrap();
 
     std::thread::scope(|scope| {
         let writer = scope.spawn(|| {
-            for latest in 1..=20 {
-                let mut kept = world.next_segment(&world.conversation, latest).unwrap();
+            for latest in 3_000..3_020 {
+                let mut kept = world.data.continue_session(&world.segment(latest)).unwrap();
                 let mut script = Script::new(kept.session_id().clone());
 
                 script.turn("Hello?");
                 kept.append(script.records[0].clone()).unwrap();
                 kept.release();
                 world
-                    .next_segment(&world.conversation, latest + 1)
+                    .data
+                    .continue_session(&world.segment(latest + 1))
                     .unwrap()
                     .discard()
                     .unwrap();
@@ -276,7 +273,7 @@ fn a_listing_raced_by_a_session_made_or_discarded_never_reports_damage() {
         while !writer.is_finished() {
             for read in [
                 world.data.sessions().map(drop),
-                world.data.latest_segment(world.conversation.id()).map(drop),
+                world.data.latest_segment().map(drop),
             ] {
                 if let Err(error) = read {
                     assert_eq!(error.code(), "concurrent_write", "{error}");

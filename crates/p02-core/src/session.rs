@@ -6,7 +6,7 @@ use crate::event::Timestamp;
 use crate::id::{MessageId, SessionId};
 use crate::message::{LOCAL_USER, SpeakerName, VisibleMessage, VisibleMessageRole, VisibleText};
 
-/// One character's session: the messages of one segment of a conversation,
+/// One character's session: the messages of one segment of her turn log,
 /// in the order they were committed. Each is numbered after the one before
 /// it and said by the session's character or by the person, under the name
 /// its speaker had then. Every message joins through [`Session::append`],

@@ -450,8 +450,7 @@ mod tests {
 
     use p02_contracts::{ConversationToolCall, ToolCallId, ToolRound};
     use p02_core::{
-        ConversationId, EventId, EventIdentity, MessageId, SessionId, TraceId, VisibleMessageRole,
-        VisibleText,
+        EventId, EventIdentity, MessageId, SessionId, TraceId, VisibleMessageRole, VisibleText,
     };
     use p02_shared::Identifier;
     use serde_json::json;
@@ -513,7 +512,7 @@ mod tests {
     /// A history of up to a dozen turns over a few days, with tool rounds
     /// and moments of hers among them.
     fn history(random: &mut Random) -> Vec<ConversationTurn> {
-        let session = SessionId::new(ConversationId::new("conv_seed").unwrap(), NonZeroU64::MIN);
+        let session = SessionId::new(Identifier::new("mira").unwrap(), NonZeroU64::MIN);
         let mut number = 0;
         let mut message = |random: &mut Random, role| {
             number += 1;

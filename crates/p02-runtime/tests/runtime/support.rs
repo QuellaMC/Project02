@@ -17,7 +17,7 @@ use p02_contracts::{
     TextCompletionRequest, ToolCall, ToolCallOutcome, ToolInputContract, WrittenCall,
 };
 use p02_core::{
-    AppNames, Calendar, ClientStamp, ConversationId, SpeakerName, Timestamp, VisibleMessageRole,
+    AppNames, Calendar, ClientStamp, SessionId, SpeakerName, Timestamp, VisibleMessageRole,
     VisibleText,
 };
 use p02_phone::{Account, Chats};
@@ -140,19 +140,11 @@ impl World {
             .unwrap()
     }
 
-    /// The records of segment `segment` of `conversation`, read as every
+    /// The records of session `segment` of Mira's turn log, read as every
     /// reader of the log reads them, which skips none of what the runtime
     /// wrote.
-    pub(crate) fn records(&self, conversation: &ConversationId, segment: u64) -> Vec<LogRecord> {
-        let replay = self
-            .data()
-            .session_log(
-                &self.home.conversation(conversation).unwrap(),
-                NonZeroU64::new(segment).unwrap(),
-            )
-            .unwrap()
-            .read()
-            .unwrap();
+    pub(crate) fn records(&self, segment: u64) -> Vec<LogRecord> {
+        let replay = self.data().session_log(&session(segment)).read().unwrap();
 
         assert!(
             replay.skipped_lines().is_empty(),
@@ -162,21 +154,23 @@ impl World {
         replay.records().to_vec()
     }
 
-    pub(crate) fn kinds(&self, conversation: &ConversationId, segment: u64) -> Vec<RecordKind> {
-        self.records(conversation, segment)
-            .iter()
-            .map(LogRecord::kind)
-            .collect()
+    pub(crate) fn kinds(&self, segment: u64) -> Vec<RecordKind> {
+        self.records(segment).iter().map(LogRecord::kind).collect()
     }
 
-    /// Where segment `segment` of `conversation` keeps its log.
-    pub(crate) fn log(&self, conversation: &ConversationId, segment: u64) -> PathBuf {
+    /// Where session `segment` of Mira's turn log keeps its log.
+    pub(crate) fn log(&self, segment: u64) -> PathBuf {
         self.data()
             .root()
-            .join("sessions")
-            .join(format!("{conversation}.{segment}"))
+            .join("turn-log")
+            .join(session(segment).to_string())
             .join("raw-events.jsonl")
     }
+}
+
+/// Session `segment` of Mira's turn log.
+pub(crate) fn session(segment: u64) -> SessionId {
+    SessionId::new(id("mira"), NonZeroU64::new(segment).unwrap())
 }
 
 /// The name the person goes by in the thread's tests.
@@ -347,20 +341,16 @@ impl Chat {
         closed
     }
 
-    pub(crate) fn id(&self) -> ConversationId {
-        self.conversation.as_ref().unwrap().id().clone()
-    }
-
     pub(crate) fn kinds(&self, segment: u64) -> Vec<RecordKind> {
-        self.world.kinds(&self.id(), segment)
+        self.world.kinds(segment)
     }
 
     pub(crate) fn records(&self, segment: u64) -> Vec<LogRecord> {
-        self.world.records(&self.id(), segment)
+        self.world.records(segment)
     }
 
     pub(crate) fn log(&self, segment: u64) -> PathBuf {
-        self.world.log(&self.id(), segment)
+        self.world.log(segment)
     }
 }
 

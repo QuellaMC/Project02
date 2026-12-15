@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use p02_app::{kept_sign_in, package_report};
 use p02_characters::{CharacterDefinition, Discovery, discover, discover_worlds};
 use p02_config::{ConfigReport, Resolution, Sections};
-use p02_core::{Conversation, SessionId, select_character};
+use p02_core::{Conversation, Participant, SessionId, select_character};
 use p02_shared::{Identifier, error_sentence};
 use p02_store::{CharacterData, Home, LogRecord, SessionEntry, StorageError};
 use p02_wire::ChatgptSignIn;
@@ -58,7 +58,8 @@ enum Asked {
     },
     Conversation {
         conversation: Conversation,
-        /// Her segments of it, in the order they continue one another.
+        /// Her sessions, when she is in it, in the order they continue one
+        /// another.
         sessions: Vec<SessionEntry>,
     },
 }
@@ -101,7 +102,7 @@ fn inspected(flags: InspectFlags, console: &mut Console) -> Result<String, Strin
         CharacterData::open(&home, &character.profile.id).map_err(|error| error_sentence(&error))
     };
     let asked = match flags.report {
-        Report::Session(session) => return records(&home, data()?.as_ref(), &session, console),
+        Report::Session(session) => return records(data()?.as_ref(), &session, console),
         Report::Settings => Asked::Settings {},
         Report::Sessions => Asked::Sessions {
             sessions: sessions(data()?.as_ref(), console)?,
@@ -115,10 +116,14 @@ fn inspected(flags: InspectFlags, console: &mut Console) -> Result<String, Strin
             let conversation = home
                 .conversation(&conversation)
                 .map_err(|error| error_sentence(&error))?;
-            let mut sessions: Vec<SessionEntry> = sessions(data()?.as_ref(), console)?
-                .into_iter()
-                .filter(|entry| entry.session_id().conversation_id() == conversation.id())
-                .collect();
+            let hers = conversation
+                .participants()
+                .contains(&Participant::character(character.profile.id.clone()));
+            let mut sessions = if hers {
+                sessions(data()?.as_ref(), console)?
+            } else {
+                Vec::new()
+            };
 
             sessions.sort_by_key(|entry| entry.session_id().segment());
             Asked::Conversation {
@@ -139,21 +144,16 @@ fn inspected(flags: InspectFlags, console: &mut Console) -> Result<String, Strin
     .map_err(|error| error_sentence(&error))
 }
 
-/// The records of her session `session` as her log stores them, one JSON
-/// object per line, what the read skipped warned of.
+/// The records of her session `session` as her turn log stores them, one
+/// JSON object per line, what the read skipped warned of.
 fn records(
-    home: &Home,
     data: Option<&CharacterData>,
     session: &SessionId,
     console: &mut Console,
 ) -> Result<String, String> {
     let replay = data
         .ok_or_else(|| StorageError::SessionNotFound(session.clone()))
-        .and_then(|data| {
-            let conversation = home.conversation(session.conversation_id())?;
-
-            data.session_log(&conversation, session.segment())?.read()
-        })
+        .and_then(|data| data.session_log(session).read())
         .map_err(|error| error_sentence(&error))?;
 
     if !replay.skipped_lines().is_empty() {

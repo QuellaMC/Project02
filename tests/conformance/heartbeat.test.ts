@@ -258,7 +258,7 @@ it('heartbeat.quiet: a moment answered with plain text or with nothing commits n
     },
   ]);
 
-  const log = sessionLog(home, 'mira', `${conversationId}.1`);
+  const log = sessionLog(home, 'mira', 'mira.1');
 
   expect(log).toContainEqual(
     expect.objectContaining({

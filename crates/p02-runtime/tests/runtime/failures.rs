@@ -27,7 +27,6 @@ async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
             Ok(BeforeRoleModelCallOutput::default())
         });
     let mut chat = Chat::new(&[Arc::new(keeper)]);
-    let thread = chat.id();
     let log = chat.log(1);
     let writable = Mutex::new(None);
 
@@ -72,7 +71,7 @@ async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
         .unwrap()
         .read_json("mood.json")
         .unwrap();
-    let message = |n: u32| format!("{thread}.1:message-{n}");
+    let message = |n: u32| format!("mira.1:message-{n}");
 
     assert_eq!(
         chat.kinds(1),

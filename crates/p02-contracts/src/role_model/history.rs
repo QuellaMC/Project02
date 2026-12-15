@@ -19,8 +19,7 @@ pub struct ConversationTurn {
     pub identity: EventIdentity,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_message: Option<VisibleMessage>,
-    /// What its client stamped the person's message with; none for a moment,
-    /// and for a line an earlier build kept without it.
+    /// What its client stamped the person's message with; none for a moment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ClientStamp>,
     /// The person's message as they wrote it, when the character read it

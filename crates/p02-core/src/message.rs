@@ -309,8 +309,7 @@ pub const MESSAGES: &str = "messages";
 /// The app a line of the person's came in, told by the stamp of the surface
 /// it came from: the part of the stamp before its first `:`, as `telegram`
 /// of `telegram:<bot>`; or the app's own chat, `messages`, for a stamp
-/// without one, as the page's `web`, and for a line an earlier build kept
-/// without its stamps.
+/// without one, as the page's `web`, and for none.
 #[must_use]
 pub fn app_of(source: Option<&ClientStamp>) -> &str {
     source

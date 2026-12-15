@@ -11,7 +11,7 @@ use crate::support::{Script, World, answer, lines_of, written};
 #[test]
 fn a_session_has_one_writer_at_a_time() {
     let world = World::new();
-    let writer = world.first_segment(&world.conversation).unwrap();
+    let writer = world.data.create_session().unwrap();
     let busy = world.log(1).writer().unwrap_err();
 
     assert_eq!(busy.code(), "session_busy");
@@ -24,7 +24,7 @@ fn a_session_has_one_writer_at_a_time() {
 fn a_record_the_log_does_not_take_is_refused_and_nothing_lands() {
     let world = World::new();
     let mut script = Script::new(world.segment(1));
-    let mut writer = world.first_segment(&world.conversation).unwrap();
+    let mut writer = world.data.create_session().unwrap();
 
     script
         .turn("Hello?")
@@ -75,7 +75,7 @@ fn a_record_the_log_does_not_take_is_refused_and_nothing_lands() {
 fn a_writer_reads_its_log_again_when_it_changed_beneath_it_and_cuts_a_torn_line() {
     let world = World::new();
     let mut script = Script::new(world.segment(1));
-    let mut writer = world.first_segment(&world.conversation).unwrap();
+    let mut writer = world.data.create_session().unwrap();
 
     script
         .turn("Hello?")
@@ -117,7 +117,7 @@ fn a_writer_reads_its_log_again_when_it_changed_beneath_it_and_cuts_a_torn_line(
 fn a_log_never_holds_a_credential_and_is_made_owner_only() {
     let world = World::new();
     let mut script = Script::new(world.segment(1));
-    let mut writer = world.first_segment(&world.conversation).unwrap();
+    let mut writer = world.data.create_session().unwrap();
 
     let credential = "model-written-credential";
 

@@ -1729,7 +1729,7 @@
     },
     "ConversationId": {
       "type": "string",
-      "description": "A conversation: an ASCII letter or digit, then up to 55 ASCII letters,\ndigits, `_` or `-`. It holds no `.`, which is what parts it from the\nsegment number in the id of each of its sessions, and its length leaves\nthat id room for the segment within the 64 characters a tool admits."
+      "description": "A conversation: an ASCII letter or digit, then up to 55 ASCII letters,\ndigits, `_` or `-`."
     },
     "EffectiveView": {
       "type": "object",

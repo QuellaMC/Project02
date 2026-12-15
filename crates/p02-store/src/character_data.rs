@@ -1,7 +1,6 @@
-//! A character's data directory, `<home>/character-data/<id>/`: her
-//! sessions and their catalog, the record of the lines her conversations
-//! took, her inbox, her plugins' data, her locks, her settings overlay, and
-//! her marker.
+//! A character's data directory, `<home>/character-data/<id>/`: her turn
+//! log, the record of the lines her conversations took, her inbox, her
+//! plugins' data, her locks, her settings overlay, and her marker.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +12,7 @@ use crate::error::StorageError;
 use crate::home::{Home, check_real, check_root};
 use crate::layout::{
     CONFIG_FILE, EntryKind, INBOX_FILE, LOCKS_DIRECTORY, PLUGIN_DATA_DIRECTORY,
-    SESSION_CATALOG_FILE, SESSIONS_DIRECTORY, TAKEN_LINES_DIRECTORY,
+    SESSION_CATALOG_FILE, TAKEN_LINES_DIRECTORY, TURN_LOG_DIRECTORY,
 };
 use crate::marker::{self, Marker, Scope};
 
@@ -139,20 +138,18 @@ impl CharacterData {
         Ok(())
     }
 
-    pub(crate) fn home(&self) -> &Home {
-        &self.home
-    }
-
     pub(crate) fn locks_root(&self) -> PathBuf {
         self.root.join(LOCKS_DIRECTORY)
     }
 
     pub(crate) fn catalog_path(&self) -> PathBuf {
-        self.root.join(SESSION_CATALOG_FILE)
+        self.sessions_root().join(SESSION_CATALOG_FILE)
     }
 
+    /// Her turn log, `turn-log/`: her sessions' catalog, and a directory
+    /// per session.
     pub(crate) fn sessions_root(&self) -> PathBuf {
-        self.root.join(SESSIONS_DIRECTORY)
+        self.root.join(TURN_LOG_DIRECTORY)
     }
 
     pub(crate) fn taken_lines_root(&self) -> PathBuf {
@@ -208,16 +205,18 @@ fn checked_marker(home: &Home, root: &Path) -> Result<Option<Marker>, StorageErr
     check_real(&home.character_data_root(), EntryKind::Directory)?;
     check_real(root, EntryKind::Directory)?;
 
-    for (name, expected) in [
-        (LOCKS_DIRECTORY, EntryKind::Directory),
-        (SESSIONS_DIRECTORY, EntryKind::Directory),
-        (TAKEN_LINES_DIRECTORY, EntryKind::Directory),
-        (PLUGIN_DATA_DIRECTORY, EntryKind::Directory),
-        (SESSION_CATALOG_FILE, EntryKind::File),
-        (INBOX_FILE, EntryKind::File),
-        (CONFIG_FILE, EntryKind::File),
+    let turn_log = root.join(TURN_LOG_DIRECTORY);
+
+    for (path, expected) in [
+        (root.join(LOCKS_DIRECTORY), EntryKind::Directory),
+        (turn_log.clone(), EntryKind::Directory),
+        (root.join(TAKEN_LINES_DIRECTORY), EntryKind::Directory),
+        (root.join(PLUGIN_DATA_DIRECTORY), EntryKind::Directory),
+        (turn_log.join(SESSION_CATALOG_FILE), EntryKind::File),
+        (root.join(INBOX_FILE), EntryKind::File),
+        (root.join(CONFIG_FILE), EntryKind::File),
     ] {
-        check_real(&root.join(name), expected)?;
+        check_real(&path, expected)?;
     }
 
     marker::read(root)

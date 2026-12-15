@@ -1,6 +1,6 @@
 //! What the tests build a store from: a canonical temporary home with
-//! Mira's conversation, and the records of every kind a turn writes, made
-//! as the runtime makes them.
+//! Mira's conversation and her turn log, and the records of every kind a
+//! turn writes, made as the runtime makes them.
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
@@ -11,15 +11,15 @@ use p02_contracts::{
     WrittenCall,
 };
 use p02_core::{
-    AppNames, CharacterProfile, ClientStamp, Conversation, ConversationId, EventId, EventIdentity,
-    MESSAGES, MessageId, Participant, SessionId, SpeakerName, Timestamp, TraceId, VisibleMessage,
+    AppNames, CharacterProfile, ClientStamp, Conversation, EventId, EventIdentity, MESSAGES,
+    MessageId, Participant, SessionId, SpeakerName, Timestamp, TraceId, VisibleMessage,
     VisibleMessageRole, VisibleText,
 };
 use p02_shared::{DanglingLinks, Identifier, canonical_path};
 use p02_store::{
     CharacterData, EventReceived, Home, Judgement, LogRecord, MessageCommitted, PayloadSummary,
-    RecordBody, RoundRecord, RuntimeRejection, SessionLog, SessionWriter, StorageError,
-    ToolCallFinished, ToolCallStarted, TurnCompleted, TurnRejected, TurnRejection, TurnStatus,
+    RecordBody, RoundRecord, RuntimeRejection, SessionLog, ToolCallFinished, ToolCallStarted,
+    TurnCompleted, TurnRejected, TurnRejection, TurnStatus,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -73,57 +73,23 @@ impl World {
         (directory, home)
     }
 
-    /// Segment `segment` of Mira's conversation with Sam.
+    /// Session `segment` of Mira's turn log.
     pub(crate) fn segment(&self, segment: u64) -> SessionId {
         SessionId::new(
-            self.conversation.id().clone(),
+            self.data.character().clone(),
             NonZeroU64::new(segment).unwrap(),
         )
     }
 
-    /// Makes the first segment of `conversation`, as its holder does, and
-    /// hands back its writer.
-    pub(crate) fn first_segment(
-        &self,
-        conversation: &Conversation,
-    ) -> Result<SessionWriter, StorageError> {
-        let holder = self.home.conversation_writer(conversation.clone()).unwrap();
-        let made = self.data.create_session(&holder);
-
-        holder.release();
-        made
-    }
-
-    /// Makes the segment after segment `from` of `conversation`, as its
-    /// holder does, and hands back its writer.
-    pub(crate) fn next_segment(
-        &self,
-        conversation: &Conversation,
-        from: u64,
-    ) -> Result<SessionWriter, StorageError> {
-        let holder = self.home.conversation_writer(conversation.clone()).unwrap();
-        let from = SessionId::new(conversation.id().clone(), NonZeroU64::new(from).unwrap());
-        let made = self.data.continue_session(&holder, &from);
-
-        holder.release();
-        made
-    }
-
-    /// The log of segment `segment` of Mira's conversation with Sam.
+    /// The log of session `segment` of Mira's turn log.
     pub(crate) fn log(&self, segment: u64) -> SessionLog {
-        self.log_of(&self.conversation, segment)
-    }
-
-    pub(crate) fn log_of(&self, conversation: &Conversation, segment: u64) -> SessionLog {
-        self.data
-            .session_log(conversation, NonZeroU64::new(segment).unwrap())
-            .unwrap()
+        self.data.session_log(&self.segment(segment))
     }
 
     pub(crate) fn path_of(&self, session: &SessionId) -> PathBuf {
         self.data
             .root()
-            .join("sessions")
+            .join("turn-log")
             .join(session.to_string())
             .join("raw-events.jsonl")
     }
@@ -131,16 +97,6 @@ impl World {
 
 pub(crate) fn sam() -> SpeakerName {
     SpeakerName::new("Sam").unwrap()
-}
-
-/// Mira's conversation with Sam under the id `id`, held in memory.
-pub(crate) fn conversation_named(id: &str) -> Conversation {
-    Conversation::new(
-        ConversationId::new(id).unwrap(),
-        vec![Participant::character(mira().id), Participant::local_user()],
-        Timestamp::new("2026-10-21T00:00:00.000Z").unwrap(),
-    )
-    .unwrap()
 }
 
 pub(crate) fn session(text: &str) -> SessionId {

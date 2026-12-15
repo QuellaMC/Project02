@@ -1,7 +1,7 @@
-//! A character's committed conversations as her plugins read them: the
-//! sessions her catalog lists, and the visible messages each session's log
-//! committed, from a cursor, a batch at a time; a line or a row the read
-//! skips is passed over.
+//! A character's turn log as her plugins read it: the sessions her catalog
+//! lists, and the visible messages each session's log committed, from a
+//! cursor, a batch at a time; a line or a row the read skips is passed
+//! over.
 //!
 //! A cursor is the place in the log just past a line, in bytes. A log is
 //! only ever appended to, so a place once read stays where it was, and one
@@ -31,12 +31,7 @@ impl HistoryFeed {
     }
 
     fn batch(&self, request: &ReadMessages) -> Result<MessageBatch, StorageError> {
-        let session = request.session_id();
-        let conversation = self.data.home().conversation(session.conversation_id())?;
-        let log = self
-            .data
-            .session_log(&conversation, session.segment())?
-            .read_log()?;
+        let log = self.data.session_log(request.session_id()).read_log()?;
         let lines: Vec<_> = log.lines().collect();
         // The first line after the place the cursor names, and that place.
         let resume = |cursor: &HistoryCursor| {

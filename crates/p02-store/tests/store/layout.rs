@@ -65,7 +65,7 @@ fn an_unmarked_data_directory_is_adopted() {
     let data = home.root().join("character-data").join("mira");
 
     home.ensure().unwrap();
-    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::create_dir_all(data.join("turn-log")).unwrap();
     std::fs::create_dir_all(data.join(".locks")).unwrap();
     std::fs::write(data.join("config.json"), "{}").unwrap();
 

@@ -286,7 +286,7 @@ async fn a_read_scrolls_a_session_by_anchor_and_says_what_it_could_not_find() {
         )
     );
 
-    let hidden = "/home/someone/.project02/character-data/mira/sessions/chat.1/raw-events.jsonl";
+    let hidden = "/home/someone/.project02/character-data/mira/turn-log/chat.1/raw-events.jsonl";
 
     history.fail(&format!("permission denied: {hidden}"));
 

@@ -1,13 +1,12 @@
-//! A session's log, `sessions/<session>/raw-events.jsonl`: one record per
+//! A session's log, `turn-log/<session>/raw-events.jsonl`: one record per
 //! line, appended and never rewritten. Reading it replays every committed
 //! line, skipping one that is no record or does not fit, so a damaged line
 //! costs only itself; writing it takes the session's writer lease, which
 //! one writer holds at a time.
 
-use std::num::NonZeroU64;
 use std::path::PathBuf;
 
-use p02_core::{Conversation, Participant, Session, SessionId};
+use p02_core::{Session, SessionId};
 use p02_shared::{FileStamp, PathEntry, append_line, describe_entry, file_stamp};
 
 use crate::character_data::CharacterData;
@@ -18,8 +17,8 @@ use crate::lock::{Lease, Resource, acquire};
 use crate::record::LogRecord;
 use crate::replay::SessionReplay;
 
-/// One session's log, as one character keeps it: each of its messages is
-/// said by her or by the person.
+/// One session of a character's turn log: each of its messages is said by
+/// her or by the person.
 #[derive(Clone, Debug)]
 pub struct SessionLog {
     data: CharacterData,
@@ -54,34 +53,14 @@ pub(crate) struct ReadLog {
 }
 
 impl CharacterData {
-    /// The log of segment `segment` of `conversation`, as this character
-    /// keeps it, its user the person, whoever else the conversation is
-    /// between.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::NotAParticipant`] when the conversation is not
-    /// between this character and the person.
-    pub fn session_log(
-        &self,
-        conversation: &Conversation,
-        segment: NonZeroU64,
-    ) -> Result<SessionLog, StorageError> {
-        let participants = conversation.participants();
-        let hers = participants.contains(&Participant::character(self.character().clone()));
-        let theirs = participants.iter().any(Participant::is_local_user);
-
-        if !(hers && theirs) {
-            return Err(StorageError::NotAParticipant {
-                conversation: conversation.id().clone(),
-                participant: self.character().clone(),
-            });
-        }
-
-        Ok(SessionLog {
+    /// The log of session `session` of her turn log, which her catalog
+    /// must list for it to be read or written.
+    #[must_use]
+    pub fn session_log(&self, session: &SessionId) -> SessionLog {
+        SessionLog {
             data: self.clone(),
-            session: SessionId::new(conversation.id().clone(), segment),
-        })
+            session: session.clone(),
+        }
     }
 }
 
@@ -178,13 +157,13 @@ impl SessionLog {
 
         match describe_entry(&path) {
             PathEntry::File => {}
-            // A log is made by its first record, so only the newest segment
-            // is without one: a segment a later one continues took records,
+            // A log is made by its first record, so only the newest session
+            // is without one: a session a later one continues took records,
             // and one whose log is gone lost them.
             PathEntry::Absent => {
                 let newest = self
                     .data
-                    .latest_segment(self.session.conversation_id())?
+                    .latest_segment()?
                     .is_none_or(|entry| *entry.session_id() == self.session);
 
                 if !newest {
@@ -291,16 +270,16 @@ impl SessionWriter {
         self.lease.release();
     }
 
-    /// Discards the session, which must hold no evidence and be its
-    /// conversation's newest segment: the rollback of a continuation whose
-    /// first record never landed, or the segment an interrupted one left.
+    /// Discards the session, which must hold no evidence and be the newest
+    /// of her turn log: the rollback of a continuation whose first record
+    /// never landed, or the session an interrupted one left.
     /// Only its writer discards a session, so nothing is appended while it
     /// goes; the lease is released after, whatever the discard came to.
     ///
     /// # Errors
     ///
     /// [`StorageError::SessionNotEmpty`] when the session holds evidence,
-    /// [`StorageError::NotLatestSegment`] when a later segment follows it,
+    /// [`StorageError::NotLatestSegment`] when a later session follows it,
     /// or an error of [`CharacterData::sessions`] or of the writes.
     pub fn discard(self) -> Result<(), StorageError> {
         let discarded = self.log.data.discard_empty_session(&self.log.session);

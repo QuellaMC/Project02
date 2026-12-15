@@ -8,7 +8,7 @@ use p02_contracts::{ModelOutput, Rang};
 use p02_core::{SessionId, Timestamp};
 use p02_store::{LogRecord, SessionLog};
 
-use crate::support::{Script, World, answer, conversation_named, lines_of};
+use crate::support::{Script, World, answer, lines_of};
 
 /// A small generator of its own, so a failing seed is a seed to rerun.
 struct Random(u64);
@@ -189,12 +189,11 @@ fn generated_log(seed: u64, session: SessionId) -> Vec<LogRecord> {
     script.records
 }
 
-/// Seed `seed`'s log, written through its writer into a conversation of its
-/// own.
+/// Seed `seed`'s log, written through its writer as the first session of
+/// Mira's turn log in `world`.
 fn written(world: &World, seed: u64) -> (SessionLog, PathBuf, Vec<LogRecord>) {
-    let conversation = conversation_named(&format!("seed{seed}"));
-    let mut writer = world.first_segment(&conversation).unwrap();
-    let log = world.log_of(&conversation, 1);
+    let mut writer = world.data.create_session().unwrap();
+    let log = world.log(1);
     let records = generated_log(seed, log.session_id().clone());
     let path = world.path_of(log.session_id());
 
@@ -208,9 +207,8 @@ fn written(world: &World, seed: u64) -> (SessionLog, PathBuf, Vec<LogRecord>) {
 
 #[test]
 fn every_generated_log_reads_back_as_written_and_every_line_re_encodes_to_its_own_bytes() {
-    let world = World::new();
-
     for seed in 0..100 {
+        let world = World::new();
         let (log, path, records) = written(&world, seed);
         let lines = lines_of(&path);
         let replay = log.read().unwrap();

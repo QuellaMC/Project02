@@ -15,29 +15,7 @@ use p02_shared::{
 use crate::error::StorageError;
 use crate::home::Home;
 use crate::layout::{CONVERSATION_FILE, EntryKind, FINDER_METADATA};
-use crate::lock::{Lease, Resource, acquire, with_lock};
-
-/// One process's hold on an open conversation, refused at once to every
-/// other: only its holder makes the conversation's segments and writes the
-/// record of its taken lines.
-#[derive(Debug)]
-#[must_use = "a writer holds its conversation until it is released"]
-pub struct ConversationWriter {
-    conversation: Conversation,
-    lease: Lease,
-}
-
-impl ConversationWriter {
-    #[must_use]
-    pub fn conversation(&self) -> &Conversation {
-        &self.conversation
-    }
-
-    /// Releases the conversation.
-    pub fn release(self) {
-        self.lease.release();
-    }
-}
+use crate::lock::{Resource, with_lock};
 
 impl Home {
     /// The one conversation between exactly `participants`, made the first
@@ -155,29 +133,6 @@ impl Home {
             (left.created_at(), left.id()).cmp(&(right.created_at(), right.id()))
         });
         Ok(conversations)
-    }
-
-    /// The writer's hold on `conversation`.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::Busy`] while another process holds it, or a refusal
-    /// of [`Home::check`].
-    pub fn conversation_writer(
-        &self,
-        conversation: Conversation,
-    ) -> Result<ConversationWriter, StorageError> {
-        self.check()?;
-
-        let lease = acquire(&[(
-            &self.locks_root(),
-            &Resource::ConversationWriter(conversation.id()),
-        )])?;
-
-        Ok(ConversationWriter {
-            conversation,
-            lease,
-        })
     }
 }
 

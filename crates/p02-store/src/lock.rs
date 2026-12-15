@@ -11,7 +11,7 @@ use std::process;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use p02_core::{ConversationId, SessionId, Timestamp};
+use p02_core::{SessionId, Timestamp};
 use p02_shared::{
     LockedFile, create_directories, create_new_file, read_file, remove_file, try_lock_file,
 };
@@ -31,8 +31,6 @@ pub(crate) enum Resource<'a> {
     Daemon,
     /// The making of a conversation.
     ConversationsCatalog,
-    /// An open conversation, which one process drives.
-    ConversationWriter(&'a ConversationId),
     /// A directory's schema marker.
     StorageSchema,
     /// A character's sessions catalog.
@@ -58,7 +56,6 @@ impl Resource<'_> {
         match self {
             Self::Daemon => "daemon".to_owned(),
             Self::ConversationsCatalog => "conversations-catalog".to_owned(),
-            Self::ConversationWriter(id) => format!("conversation-writer:{id}"),
             Self::StorageSchema => "storage-schema".to_owned(),
             Self::SessionCatalog => "session-catalog".to_owned(),
             Self::Inbox => "inbox".to_owned(),
@@ -72,13 +69,13 @@ impl Resource<'_> {
     }
 
     /// How long a waiter waits while the holder makes no progress: a lease
-    /// held for as long as a daemon or a conversation lasts is refused at
+    /// held for as long as a daemon or a session lasts is refused at
     /// once, a short guarded write is waited out, and a plugin's or a
     /// world's files, which a hook holds for its own short work, are waited
     /// for briefly, since the hook that waits has a deadline of its own.
     fn stall_budget(&self) -> Duration {
         match self {
-            Self::Daemon | Self::ConversationWriter(_) | Self::SessionWriter(_) => Duration::ZERO,
+            Self::Daemon | Self::SessionWriter(_) => Duration::ZERO,
             Self::ConversationsCatalog
             | Self::StorageSchema
             | Self::SessionCatalog
@@ -328,7 +325,7 @@ mod tests {
     }
 
     fn session() -> SessionId {
-        SessionId::parse("conv_a.1").unwrap()
+        SessionId::parse("mira.1").unwrap()
     }
 
     /// Not a test of its own: the second process of the test below. It
@@ -367,7 +364,6 @@ mod tests {
     #[test]
     fn every_lock_keeps_the_key_the_wait_and_the_report_of_its_kind() {
         let (_directory, root) = temp_root();
-        let conversation = ConversationId::new("conv_a").unwrap();
         let session = session();
         let plugin = root.join("plugin-data").join("character-state");
         let plugin_key = format!("plugin:{}", plugin.display());
@@ -387,12 +383,6 @@ mod tests {
                 BusyCode::Storage,
             ),
             (
-                Resource::ConversationWriter(&conversation),
-                "conversation-writer:conv_a",
-                instant,
-                BusyCode::Storage,
-            ),
-            (
                 Resource::StorageSchema,
                 "storage-schema",
                 waited,
@@ -407,7 +397,7 @@ mod tests {
             (Resource::Inbox, "inbox", waited, BusyCode::Storage),
             (
                 Resource::SessionWriter(&session),
-                "session-writer:conv_a.1",
+                "session-writer:mira.1",
                 instant,
                 BusyCode::Session,
             ),
@@ -457,7 +447,7 @@ mod tests {
             serde_json::from_slice(&std::fs::read(root.join(&stamps_in(&root)[0])).unwrap())
                 .unwrap();
 
-        assert_eq!(stamp["resourceKey"], "session-writer:conv_a.1");
+        assert_eq!(stamp["resourceKey"], "session-writer:mira.1");
         assert_eq!(stamp["pid"], process::id());
         assert!(matches!(
             acquire(&[(&root, &writer)]),
@@ -534,8 +524,8 @@ mod tests {
     #[test]
     fn locks_taken_together_are_taken_in_file_order_and_none_is_kept_when_one_is_busy() {
         let (_directory, root) = temp_root();
-        let first = SessionId::parse("conv_a.1").unwrap();
-        let second = SessionId::parse("conv_b.1").unwrap();
+        let first = SessionId::parse("mira.1").unwrap();
+        let second = SessionId::parse("wren.1").unwrap();
         let mut files: Vec<(PathBuf, &SessionId)> = [&first, &second]
             .into_iter()
             .map(|id| (Lock::new(&root, &Resource::SessionWriter(id)).file, id))

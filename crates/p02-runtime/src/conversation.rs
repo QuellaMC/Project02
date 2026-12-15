@@ -1,6 +1,7 @@
-//! The open thread between the person and one character: its segment
-//! under its writer, the turns it takes one at a time, a line of the
-//! person's or a moment of hers, and the lines its closed segments took.
+//! The open thread between the person and one character: the current
+//! session of her turn log under its writer, the turns it takes one at a
+//! time, a line of the person's or a moment of hers, and the lines its
+//! closed sessions took.
 
 use std::num::{NonZeroU32, NonZeroU64};
 
@@ -14,9 +15,8 @@ use p02_core::{
 use p02_plugins::PluginHost;
 use p02_shared::{Identifier, error_chain};
 use p02_store::{
-    CharacterData, ContinuedFrom, ConversationWriter, Home, LogRecord, RecordBody,
-    SessionContinuation, SessionContinued, SessionWriter, SkippedLines, StorageError, Summarizer,
-    TakenLines,
+    CharacterData, ContinuedFrom, Home, LogRecord, RecordBody, SessionContinuation,
+    SessionContinued, SessionWriter, SkippedLines, StorageError, Summarizer, TakenLines,
 };
 
 use crate::turn::{self, CompletedTurn, Occasion, Progress, RejectedTurn, RunTurnError};
@@ -44,11 +44,11 @@ pub struct Submission<'a> {
 }
 
 /// The open thread between the person and one character on one home: the
-/// writer of the thread and of its current segment, and the lines its
-/// closed segments took. It takes one turn at a time, so `&mut self` is
-/// its queue.
+/// writer of the current session of her turn log, and the lines its closed
+/// sessions took. It takes one turn at a time, so `&mut self` is its
+/// queue.
 #[derive(Debug)]
-#[must_use = "a thread holds its writers until it is closed"]
+#[must_use = "a thread holds its writer until it is closed"]
 pub struct Conversation {
     id: ConversationId,
     character: Character,
@@ -163,9 +163,10 @@ pub enum Translation {
 #[derive(Debug)]
 pub(crate) struct Disk {
     data: CharacterData,
-    holder: ConversationWriter,
+    /// The thread's conversation, whose taken lines it records.
+    conversation: ConversationId,
     pub(crate) writer: SessionWriter,
-    /// The lines its closed segments took.
+    /// The lines its closed sessions took.
     taken: TakenLines,
 }
 
@@ -201,38 +202,33 @@ async fn blocking<T: Send + 'static>(
 
 impl Conversation {
     /// Opens the one thread between the person and `character` on `home`:
-    /// her data directory and the thread are made the first time, the
-    /// thread's writer lease is taken, and its latest segment resumed under
-    /// its own writer lease, or its first made. The store's work is
-    /// synchronous and may wait on a lock, so the caller runs this on the
-    /// blocking pool.
+    /// her data directory and the thread are made the first time, and the
+    /// latest session of her turn log resumed under its writer lease, or
+    /// her first made. The store's work is synchronous and may wait on a
+    /// lock, so the caller runs this on the blocking pool.
     ///
     /// # Errors
     ///
-    /// [`StorageError`] when the home, her data or the thread is refused, a
-    /// lease is held elsewhere, or a segment cannot be read; a lease already
-    /// taken is released first.
+    /// [`StorageError`] when the home, her data or the thread is refused,
+    /// the session's lease is held elsewhere, or a session cannot be read;
+    /// the lease, once taken, is released first.
     pub fn open(home: &Home, character: Character) -> Result<Self, StorageError> {
         let data = CharacterData::ensure(home, &character.profile.id)?;
-        let conversation = home.ensure_conversation(participants(&character.profile.id))?;
-        let holder = home.conversation_writer(conversation)?;
-        let current = match current_segment(&data, &holder) {
-            Ok(current) => current,
-            Err(error) => {
-                holder.release();
-                return Err(error);
-            }
-        };
+        let id = home
+            .ensure_conversation(participants(&character.profile.id))?
+            .id()
+            .clone();
+        let current = current_session(&data, &id)?;
 
         Ok(Self {
-            id: holder.conversation().id().clone(),
-            character,
             disk: Some(Disk {
                 data,
-                holder,
+                conversation: id.clone(),
                 writer: current.writer,
                 taken: current.taken,
             }),
+            id,
+            character,
             skipped: current.skipped,
         })
     }
@@ -257,7 +253,7 @@ impl Conversation {
     }
 
     /// What the open read past because it could not be read, rows of her
-    /// sessions catalog and lines of the segment it resumed, in a
+    /// sessions catalog and lines of the session it resumed, in a
     /// sentence; none when it read everything.
     #[must_use]
     pub fn skipped(&self) -> Option<&str> {
@@ -270,7 +266,7 @@ impl Conversation {
     ///
     /// A delivery dropped before it ends loses the thread, as a panic on
     /// the blocking pool does: every later step fails. The thread opens
-    /// again once the disk work in flight lets its leases go, and its next
+    /// again once the disk work in flight lets its lease go, and its next
     /// line closes the turn the dropped one left open.
     pub async fn deliver(
         &mut self,
@@ -312,25 +308,21 @@ impl Conversation {
         .await
     }
 
-    /// Ends the thread: the segment's lease is released, then the
-    /// thread's. What failed, in a sentence, when anything did.
+    /// Ends the thread: its session's lease is released. What failed, in a
+    /// sentence, when anything did.
     pub async fn close(mut self) -> Option<String> {
         let Some(disk) = self.disk.take() else {
             return Some(error_chain(&RunTurnError::StateLost));
         };
-        let Disk { writer, holder, .. } = disk;
 
-        blocking(move || {
-            writer.release();
-            holder.release();
-        })
-        .await
-        .err()
-        .map(|error| error_chain(&error))
+        blocking(move || disk.writer.release())
+            .await
+            .err()
+            .map(|error| error_chain(&error))
     }
 
     /// The message a turn committed a line submitted as
-    /// `client_message_id` as, in the current segment or a closed one.
+    /// `client_message_id` as, in the current session or a closed one.
     async fn taken(
         &mut self,
         client_message_id: ClientStamp,
@@ -357,22 +349,22 @@ fn participants(id: &Identifier) -> Vec<Participant> {
     ]
 }
 
-/// A thread's current segment under its writer, the lines its closed
-/// segments took, and what reading it skipped; the writer is released again
-/// on a failure after it was taken.
+/// The current session of her turn log under its writer, the lines the
+/// closed ones took in the thread's conversation, and what reading it
+/// skipped; the writer is released again on a failure after it was taken.
 struct Current {
     writer: SessionWriter,
     taken: TakenLines,
     skipped: Option<String>,
 }
 
-fn current_segment(
+fn current_session(
     data: &CharacterData,
-    holder: &ConversationWriter,
+    conversation: &ConversationId,
 ) -> Result<Current, StorageError> {
-    let mut writer = resume(data, holder)?;
+    let mut writer = resume(data)?;
 
-    match read_current(data, holder, &mut writer) {
+    match read_current(data, conversation, &mut writer) {
         Ok((taken, skipped)) => Ok(Current {
             writer,
             taken,
@@ -388,7 +380,7 @@ fn current_segment(
 /// What [`Current`] holds beside the writer of its segment.
 fn read_current(
     data: &CharacterData,
-    holder: &ConversationWriter,
+    conversation: &ConversationId,
     writer: &mut SessionWriter,
 ) -> Result<(TakenLines, Option<String>), StorageError> {
     let session = writer.session_id().clone();
@@ -399,7 +391,7 @@ fn read_current(
     );
 
     Ok((
-        TakenLines::before(data, holder.conversation(), session.segment())?,
+        TakenLines::before(data, conversation, session.segment())?,
         skipped,
     ))
 }
@@ -425,24 +417,20 @@ fn skipped(rows: &SkippedLines, session: &SessionId, lines: &SkippedLines) -> Op
     })
 }
 
-/// The thread's latest whole segment under its writer, or its first, made
-/// now. A latest segment past the first that holds no record is what a
-/// rotation interrupted before its continuation record left: it is
-/// discarded, and the one before it tried.
-fn resume(
-    data: &CharacterData,
-    holder: &ConversationWriter,
-) -> Result<SessionWriter, StorageError> {
-    let conversation = holder.conversation();
-
+/// The latest whole session of her turn log under its writer, or her
+/// first, made now. A latest session past the first that holds no record
+/// is what a rotation interrupted before its continuation record left: it
+/// is discarded, and the one before it tried.
+fn resume(data: &CharacterData) -> Result<SessionWriter, StorageError> {
     loop {
-        let Some(latest) = data.latest_segment(conversation.id())? else {
-            return data.create_session(holder);
+        let Some(latest) = data.latest_segment()? else {
+            return data.create_session();
         };
-        let segment = latest.session_id().segment();
-        let mut writer = data.session_log(conversation, segment)?.writer()?;
+        let mut writer = data.session_log(latest.session_id()).writer()?;
         let left_by_a_rotation = match writer.replay() {
-            Ok(replay) => segment > NonZeroU64::MIN && replay.records().is_empty(),
+            Ok(replay) => {
+                latest.session_id().segment() > NonZeroU64::MIN && replay.records().is_empty()
+            }
             Err(error) => {
                 writer.release();
                 return Err(error);
@@ -457,14 +445,14 @@ fn resume(
     }
 }
 
-/// What a rotation whose first record never landed says of the segment it
-/// made, when discarding that segment failed too.
-const LEFT_EMPTY: &str = "the segment it made stays empty, for the next open to discard";
+/// What a rotation whose first record never landed says of the session it
+/// made, when discarding that session failed too.
+const LEFT_EMPTY: &str = "the session it made stays empty, for the next open to discard";
 
-/// What a continuation records, but the segments it continues and opens.
+/// What a continuation records, but the sessions it continues and opens.
 #[derive(Debug)]
 pub(crate) struct Next {
-    /// The event of the turn the segment it continues ended on.
+    /// The event of the turn the session it continues ended on.
     pub(crate) last_event_id: EventId,
     pub(crate) summary: String,
     pub(crate) summarized_turn_count: NonZeroU32,
@@ -474,7 +462,7 @@ pub(crate) struct Next {
 
 impl Disk {
     /// Appends a record of `body`, about the event `identity`, to the
-    /// current segment.
+    /// current session.
     pub(crate) fn append(
         &mut self,
         identity: &EventIdentity,
@@ -484,10 +472,10 @@ impl Disk {
         Ok(())
     }
 
-    /// Continues the current segment in the next, `next` its first record
-    /// and the commit point: a segment whose record never landed is
+    /// Continues the current session in the next, `next` its first record
+    /// and the commit point: a session whose record never landed is
     /// discarded again through its writer, and the thread stays where it
-    /// was. After it, the lines the old segment took are recorded and its
+    /// was. After it, the lines the old session took are recorded and its
     /// lease released, what fails of that never undone. What failed, in a
     /// sentence.
     pub(crate) fn continue_in(&mut self, next: Next) -> Option<String> {
@@ -496,7 +484,7 @@ impl Disk {
             Ok(replay) => replay.user_lines().clone(),
             Err(error) => return Some(error_chain(&error)),
         };
-        let mut writer = match self.data.continue_session(&self.holder, &from) {
+        let mut writer = match self.data.continue_session(&from) {
             Ok(writer) => writer,
             Err(error) => return Some(error_chain(&error)),
         };
@@ -530,7 +518,7 @@ impl Disk {
 
         self.taken.insert(from.segment(), lines);
 
-        let recorded = self.taken.write(&self.data, &self.holder);
+        let recorded = self.taken.write(&self.data, &self.conversation);
 
         ended.release();
         recorded.err().map(|error| error_chain(&error))

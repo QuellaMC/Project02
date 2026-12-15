@@ -131,15 +131,12 @@ impl CharacterData {
             return Ok(Some(Queueing::AlreadyQueued));
         }
 
-        let taken = self
-            .home()
-            .conversation(&line.conversation_id)
-            .and_then(|conversation| self.taken_line(&conversation, &line.client_message_id));
-
-        Ok(match taken {
-            Ok(Some(message)) => Some(Queueing::Taken(message)),
-            _ => None,
-        })
+        Ok(
+            match self.taken_line(&line.conversation_id, &line.client_message_id) {
+                Ok(Some(message)) => Some(Queueing::Taken(message)),
+                _ => None,
+            },
+        )
     }
 
     /// Lets `line` go from her inbox.

@@ -389,9 +389,7 @@ export type ConnectorRefusal = "unknown_connector" | "config_unloadable";
 
 /**
  * A conversation: an ASCII letter or digit, then up to 55 ASCII letters,
- * digits, `_` or `-`. It holds no `.`, which is what parts it from the
- * segment number in the id of each of its sessions, and its length leaves
- * that id room for the segment within the 64 characters a tool admits.
+ * digits, `_` or `-`.
  */
 export type ConversationId = string;
 

@@ -34,7 +34,6 @@ fn texts(turn: &CompletedTurn) -> Vec<&str> {
 #[tokio::test]
 async fn a_first_line_lands_in_order_and_is_announced_as_it_lands() {
     let mut chat = Chat::new(&[]);
-    let id = chat.id();
     let sent_at = Timestamp::new("2026-11-24T14:10:00.000Z").unwrap();
 
     chat.model.script([Round::says(reply(&["Hello."]))]);
@@ -64,7 +63,7 @@ async fn a_first_line_lands_in_order_and_is_announced_as_it_lands() {
             },
             &|progress: Progress| {
                 let on_disk = world
-                    .records(&id, 1)
+                    .records(1)
                     .iter()
                     .filter(|record| record.kind() == COMMITTED)
                     .count();

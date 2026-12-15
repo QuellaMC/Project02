@@ -1,15 +1,14 @@
 use std::fmt;
 use std::num::NonZeroU64;
 
+use p02_shared::Identifier;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 /// A conversation: an ASCII letter or digit, then up to 55 ASCII letters,
-/// digits, `_` or `-`. It holds no `.`, which is what parts it from the
-/// segment number in the id of each of its sessions, and its length leaves
-/// that id room for the segment within the 64 characters a tool admits.
+/// digits, `_` or `-`.
 #[derive(
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema, TS,
 )]
@@ -72,49 +71,45 @@ impl fmt::Display for ConversationId {
     }
 }
 
-/// A session: one character's part in one segment of a conversation,
-/// `<conversation id>.<segment>`. A conversation's first segment is 1, and
-/// a session continued when its context fills is the next. Sessions order
-/// by conversation, then by segment number.
+/// A session: one segment of a character's turn log, `<character id>.<n>`.
+/// Her first session is 1, and a session continued when its context fills
+/// is the next. Sessions order by character, then by segment number.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct SessionId {
-    conversation_id: ConversationId,
+    character: Identifier,
     segment: NonZeroU64,
 }
 
 /// Why a text is not a [`SessionId`].
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "not a session id: a conversation id, then '.' and a segment number from 1 without leading \
-     zeros"
+    "not a session id: a character id, then '.' and a segment number from 1 without leading zeros"
 )]
 pub struct ParseSessionIdError;
 
 impl SessionId {
     #[must_use]
-    pub fn new(conversation_id: ConversationId, segment: NonZeroU64) -> Self {
-        Self {
-            conversation_id,
-            segment,
-        }
+    pub fn new(character: Identifier, segment: NonZeroU64) -> Self {
+        Self { character, segment }
     }
 
     /// # Errors
     ///
-    /// [`ParseSessionIdError`] when `value` is not a conversation id and a
-    /// segment number joined by `.`.
+    /// [`ParseSessionIdError`] when `value` is not a character id and a
+    /// segment number joined by `.`, the last one, since a character id may
+    /// hold a dot.
     pub fn parse(value: &str) -> Result<Self, ParseSessionIdError> {
-        let (conversation, digits) = value.split_once('.').ok_or(ParseSessionIdError)?;
+        let (character, digits) = value.rsplit_once('.').ok_or(ParseSessionIdError)?;
         let segment = counting_number(digits).ok_or(ParseSessionIdError)?;
-        let conversation_id = ConversationId::new(conversation).map_err(|_| ParseSessionIdError)?;
+        let character = Identifier::new(character).map_err(|_| ParseSessionIdError)?;
 
-        Ok(Self::new(conversation_id, segment))
+        Ok(Self::new(character, segment))
     }
 
     #[must_use]
-    pub fn conversation_id(&self) -> &ConversationId {
-        &self.conversation_id
+    pub fn character(&self) -> &Identifier {
+        &self.character
     }
 
     #[must_use]
@@ -139,7 +134,7 @@ impl From<SessionId> for String {
 
 impl fmt::Display for SessionId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}.{}", self.conversation_id, self.segment)
+        write!(formatter, "{}.{}", self.character, self.segment)
     }
 }
 
@@ -270,27 +265,28 @@ mod tests {
     }
 
     #[test]
-    fn a_session_id_names_its_conversation_and_its_segment() {
-        let id = session("conv_a.12");
+    fn a_session_id_names_its_character_and_its_segment() {
+        let id = session("mira.12");
 
-        assert_eq!(id.conversation_id().as_str(), "conv_a");
+        assert_eq!(id.character().as_str(), "mira");
         assert_eq!(id.segment().get(), 12);
-        assert_eq!(serde_json::to_value(&id).unwrap(), json!("conv_a.12"));
+        assert_eq!(serde_json::to_value(&id).unwrap(), json!("mira.12"));
         assert_eq!(
-            SessionId::new(ConversationId::new("chat").unwrap(), NonZeroU64::MIN).to_string(),
-            "chat.1"
+            SessionId::new(Identifier::new("mira.v2").unwrap(), NonZeroU64::MIN).to_string(),
+            "mira.v2.1"
         );
+        assert_eq!(session("mira.v2.3").character().as_str(), "mira.v2");
 
         for text in [
-            "conv_a",
-            "conv_a.",
-            "conv_a.0",
-            "conv_a.01",
-            "conv_a.1.2",
-            "conv.a.1",
+            "mira",
+            "mira.",
+            "mira.0",
+            "mira.01",
+            "mira.1x",
             ".1",
-            "conv a.1",
-            "conv_a.99999999999999999999",
+            "2b.1",
+            "mi ra.1",
+            "mira.99999999999999999999",
         ] {
             assert_eq!(SessionId::parse(text), Err(ParseSessionIdError), "{text}");
             assert!(
@@ -301,12 +297,15 @@ mod tests {
     }
 
     #[test]
-    fn sessions_order_by_conversation_then_by_segment_number() {
-        let mut sessions = vec![session("b.1"), session("a.10"), session("a.9")];
+    fn sessions_order_by_character_then_by_segment_number() {
+        let mut sessions = vec![session("wren.1"), session("mira.10"), session("mira.9")];
 
         sessions.sort();
 
-        assert_eq!(sessions, [session("a.9"), session("a.10"), session("b.1")]);
+        assert_eq!(
+            sessions,
+            [session("mira.9"), session("mira.10"), session("wren.1")]
+        );
     }
 
     #[test]

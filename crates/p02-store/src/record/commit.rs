@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use p02_contracts::Evidence;
-use p02_core::{ClientStamp, MessageId, VisibleMessage, VisibleMessageRole, VisibleText};
+use p02_core::{ClientStamp, MessageId, VisibleMessage, VisibleMessageRole, VisibleText, app_of};
 use serde::{Deserialize, Serialize};
 
 /// A visible message committed: the person's line, stamped by the client
@@ -18,17 +18,15 @@ pub struct MessageCommitted {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Said {
-    /// A line an earlier build wrote may lack its stamps.
     ByPerson {
         written: Option<VisibleText>,
-        source: Option<ClientStamp>,
-        client_message_id: Option<ClientStamp>,
+        source: ClientStamp,
+        client_message_id: ClientStamp,
     },
-    /// A reply an earlier build wrote names no app.
     ByCharacter {
         translation: Option<VisibleText>,
         round: NonZeroU32,
-        app: Option<String>,
+        app: String,
         evidence: Vec<Evidence>,
     },
 }
@@ -70,8 +68,8 @@ impl MessageCommitted {
             message,
             said: Said::ByPerson {
                 written,
-                source: Some(source),
-                client_message_id: Some(client_message_id),
+                source,
+                client_message_id,
             },
         }
     }
@@ -93,7 +91,7 @@ impl MessageCommitted {
             said: Said::ByCharacter {
                 translation,
                 round,
-                app: Some(app),
+                app,
                 evidence,
             },
         }
@@ -134,31 +132,34 @@ impl MessageCommitted {
         }
     }
 
-    /// The id of the app a character's reply went in; none for the
-    /// person's line, whose stamp tells its app, and for a reply an earlier
-    /// build wrote.
+    /// The id of the app the message is in: the one a character's reply
+    /// went in, or the one the person's line came in, as its stamp tells.
     #[must_use]
-    pub fn app(&self) -> Option<&str> {
+    pub fn app(&self) -> &str {
         match &self.said {
-            Said::ByCharacter { app, .. } => app.as_deref(),
-            Said::ByPerson { .. } => None,
+            Said::ByCharacter { app, .. } => app,
+            Said::ByPerson { source, .. } => app_of(Some(source)),
         }
     }
 
+    /// The stamp of the surface the person's line came from; none for a
+    /// reply.
     #[must_use]
     pub fn source(&self) -> Option<&ClientStamp> {
         match &self.said {
-            Said::ByPerson { source, .. } => source.as_ref(),
+            Said::ByPerson { source, .. } => Some(source),
             Said::ByCharacter { .. } => None,
         }
     }
 
+    /// The id the person's client submitted the line under; none for a
+    /// reply.
     #[must_use]
     pub fn client_message_id(&self) -> Option<&ClientStamp> {
         match &self.said {
             Said::ByPerson {
                 client_message_id, ..
-            } => client_message_id.as_ref(),
+            } => Some(client_message_id),
             Said::ByCharacter { .. } => None,
         }
     }
@@ -168,27 +169,29 @@ impl TryFrom<WireCommit> for MessageCommitted {
     type Error = &'static str;
 
     fn try_from(wire: WireCommit) -> Result<Self, Self::Error> {
-        Ok(match (wire.visible_message.role, wire.round) {
-            (VisibleMessageRole::User, _) => Self {
-                message: wire.visible_message,
-                said: Said::ByPerson {
+        let said = match wire.visible_message.role {
+            VisibleMessageRole::User => match (wire.source, wire.client_message_id) {
+                (Some(source), Some(client_message_id)) => Said::ByPerson {
                     written: wire.written,
-                    source: wire.source,
-                    client_message_id: wire.client_message_id,
+                    source,
+                    client_message_id,
                 },
+                _ => return Err("the person's line carries the stamps its client put on it"),
             },
-            (VisibleMessageRole::Character, Some(round)) => Self {
-                message: wire.visible_message,
-                said: Said::ByCharacter {
+            VisibleMessageRole::Character => match (wire.round, wire.app) {
+                (Some(round), Some(app)) => Said::ByCharacter {
                     translation: wire.translation,
                     round,
-                    app: wire.app,
+                    app,
                     evidence: wire.runtime_plugin_evidence,
                 },
+                _ => return Err("a character's reply names the round that said it and its app"),
             },
-            (VisibleMessageRole::Character, None) => {
-                return Err("a character's reply names the round that said it");
-            }
+        };
+
+        Ok(Self {
+            message: wire.visible_message,
+            said,
         })
     }
 }
@@ -207,8 +210,8 @@ impl From<MessageCommitted> for WireCommit {
                 visible_message: commit.message,
                 written,
                 translation: None,
-                source,
-                client_message_id,
+                source: Some(source),
+                client_message_id: Some(client_message_id),
                 app: None,
                 round: None,
                 runtime_plugin_evidence: Vec::new(),
@@ -225,7 +228,7 @@ impl From<MessageCommitted> for WireCommit {
                 translation,
                 source: None,
                 client_message_id: None,
-                app,
+                app: Some(app),
                 round: Some(round),
                 runtime_plugin_evidence: evidence,
             },

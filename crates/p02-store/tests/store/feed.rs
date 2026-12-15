@@ -39,7 +39,7 @@ fn texts(batch: &MessageBatch) -> Vec<&str> {
 fn history_is_read_a_batch_at_a_time_from_cursors_that_hold_across_a_reopen() {
     let world = World::new();
     let mut script = Script::new(world.segment(1));
-    let writer = world.first_segment(&world.conversation).unwrap();
+    let writer = world.data.create_session().unwrap();
     let entry = world.data.session(writer.session_id()).unwrap();
 
     for (line, reply) in [
@@ -139,7 +139,7 @@ fn damage_is_read_past() {
     let world = World::new();
     let mut script = Script::new(world.segment(1));
 
-    world.first_segment(&world.conversation).unwrap().release();
+    world.data.create_session().unwrap().release();
 
     for (line, reply) in [
         ("Tea?", "Tea, always."),
@@ -165,11 +165,12 @@ fn damage_is_read_past() {
     )
     .unwrap();
     world
-        .next_segment(&world.conversation, 1)
+        .data
+        .continue_session(&world.segment(1))
         .unwrap()
         .release();
 
-    let catalog = world.data.root().join("sessions.jsonl");
+    let catalog = world.data.root().join("turn-log").join("sessions.jsonl");
     let rows = std::fs::read_to_string(&catalog).unwrap();
 
     std::fs::write(&catalog, format!("{rows}{{\"sessionId\": 7}}\n")).unwrap();

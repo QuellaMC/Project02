@@ -12,7 +12,7 @@ import {
   toolResults,
   type ModelServer,
 } from './harness/model-server.ts';
-import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
+import {converse, saveConfig, wireOf} from './harness/wire.ts';
 
 /** The person's key for their Tavily account, which nothing a client reads may hold. */
 const key = 'tvly-test-secret-0123456789';
@@ -171,14 +171,8 @@ it("internet.fetch: she uses an app that reaches the internet and reads what eac
   });
   expect(internet.requests).toHaveLength(4);
 
-  const {conversationId} = await conversationOf(wire, 'mira');
   const settings = inspect(['--store', home]);
-  const session = inspect([
-    '--store',
-    home,
-    '--session',
-    `${conversationId}.1`,
-  ]);
+  const session = inspect(['--store', home, '--session', 'mira.1']);
 
   expect(await settings.exit(), settings.stderr()).toBe(0);
   expect(await session.exit(), session.stderr()).toBe(0);

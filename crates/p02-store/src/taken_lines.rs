@@ -1,21 +1,20 @@
-//! The lines a conversation's closed segments took, by segment and by the id
-//! each was submitted under: what a delivery asks, to refuse a line taken
-//! however far back. One record per conversation,
-//! `taken-lines/<conversation>.json` beside the character's sessions,
-//! rewritten whole. The segments stay the truth, so a record that is
-//! missing or holds anything unexpected reads as none, and is made again
-//! from them.
+//! The lines the closed sessions of a character's turn log took, by session
+//! and by the id each was submitted under: what a delivery asks, to refuse
+//! a line taken however far back. One record per conversation,
+//! `taken-lines/<conversation>.json` beside her turn log, rewritten whole
+//! by the writer of her current session. The sessions stay the truth, so a
+//! record that is missing or holds anything unexpected, as one that names
+//! sessions not hers, reads as none, and is made again from them.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 
-use p02_core::{ClientStamp, Conversation, ConversationId, MessageId, SessionId};
-use p02_shared::{create_directories, read_file, write_file_atomically};
+use p02_core::{ClientStamp, ConversationId, MessageId, SessionId};
+use p02_shared::{Identifier, create_directories, read_file, write_file_atomically};
 use serde_json::{Map, Value};
 
 use crate::character_data::CharacterData;
-use crate::conversations::ConversationWriter;
 use crate::error::StorageError;
 
 /// By segment, the id each line was submitted under and the message it was
@@ -32,25 +31,26 @@ impl TakenLines {
         read_file(&path(data, conversation))
             .ok()
             .and_then(|content| serde_json::from_slice(&content).ok())
-            .and_then(|record| decode(&record, conversation))
+            .and_then(|record| decode(&record, data.character()))
             .unwrap_or_default()
     }
 
-    /// The lines the segments of `conversation` before `current` took: its
-    /// record, completed from every segment the record does not cover, and
-    /// nothing written. The segment just before `current` must be read, as
-    /// the current one must, since a run can end between a rotation and
-    /// its record; an older one that cannot be read gives up its lines.
+    /// The lines the sessions before `current` took: the record of
+    /// `conversation`, completed from every session the record does not
+    /// cover, and nothing written. The session just before `current` must
+    /// be read, as the current one must, since a run can end between a
+    /// rotation and its record; an older one that cannot be read gives up
+    /// its lines.
     ///
     /// # Errors
     ///
-    /// An error of reading the segment just before `current`.
+    /// An error of reading the session just before `current`.
     pub fn before(
         data: &CharacterData,
-        conversation: &Conversation,
+        conversation: &ConversationId,
         current: NonZeroU64,
     ) -> Result<Self, StorageError> {
-        let mut taken = Self::read(data, conversation.id());
+        let mut taken = Self::read(data, conversation);
 
         for segment in (1..current.get()).filter_map(NonZeroU64::new) {
             if taken.covers(segment) {
@@ -58,8 +58,8 @@ impl TakenLines {
             }
 
             match data
-                .session_log(conversation, segment)
-                .and_then(|log| log.read())
+                .session_log(&SessionId::new(data.character().clone(), segment))
+                .read()
             {
                 Ok(replay) => taken.insert(segment, replay.user_lines().clone()),
                 Err(error) if segment.get() + 1 == current.get() => return Err(error),
@@ -70,7 +70,7 @@ impl TakenLines {
         Ok(taken)
     }
 
-    /// Writes the record of the conversation `writer` holds.
+    /// Writes the record of `conversation`.
     ///
     /// # Errors
     ///
@@ -78,10 +78,10 @@ impl TakenLines {
     pub fn write(
         &self,
         data: &CharacterData,
-        writer: &ConversationWriter,
+        conversation: &ConversationId,
     ) -> Result<(), StorageError> {
         let root = data.taken_lines_root();
-        let path = path(data, writer.conversation().id());
+        let path = path(data, conversation);
         let segments: Map<String, Value> = self
             .segments
             .iter()
@@ -118,7 +118,7 @@ impl TakenLines {
     }
 
     /// The message a line submitted under `client_message_id` was
-    /// committed as, in whichever segment took it.
+    /// committed as, in whichever session took it.
     #[must_use]
     pub fn taken(&self, client_message_id: &ClientStamp) -> Option<&MessageId> {
         self.segments
@@ -128,29 +128,24 @@ impl TakenLines {
 }
 
 impl CharacterData {
-    /// The message a line submitted under `id` was committed as in
-    /// `conversation`, in whichever of its segments took it, as the disk
-    /// holds them now.
+    /// The message a line submitted under `id` in `conversation` was
+    /// committed as, in whichever session of her turn log took it, as the
+    /// disk holds them now.
     pub(crate) fn taken_line(
         &self,
-        conversation: &Conversation,
+        conversation: &ConversationId,
         id: &ClientStamp,
     ) -> Result<Option<MessageId>, StorageError> {
-        let Some(latest) = self.latest_segment(conversation.id())? else {
+        let Some(latest) = self.latest_segment()? else {
             return Ok(None);
         };
-        let current = latest.session_id().segment();
+        let current = latest.session_id();
 
-        if let Some(message) = self
-            .session_log(conversation, current)?
-            .read()?
-            .user_lines()
-            .get(id)
-        {
+        if let Some(message) = self.session_log(current).read()?.user_lines().get(id) {
             return Ok(Some(message.clone()));
         }
 
-        Ok(TakenLines::before(self, conversation, current)?
+        Ok(TakenLines::before(self, conversation, current.segment())?
             .taken(id)
             .cloned())
     }
@@ -161,9 +156,9 @@ fn path(data: &CharacterData, conversation: &ConversationId) -> PathBuf {
         .join(format!("{}.json", conversation.as_str()))
 }
 
-/// The record's shape exactly, each line a message of its own segment of
-/// `conversation`, or no record at all.
-fn decode(record: &Value, conversation: &ConversationId) -> Option<TakenLines> {
+/// The record's shape exactly, each line a message of its own session of
+/// the turn log of `character`, or no record at all.
+fn decode(record: &Value, character: &Identifier) -> Option<TakenLines> {
     let mut segments = BTreeMap::new();
 
     for (segment, lines) in record.get("segments")?.as_object()? {
@@ -172,7 +167,7 @@ fn decode(record: &Value, conversation: &ConversationId) -> Option<TakenLines> {
         }
 
         let segment = segment.parse().ok()?;
-        let session = SessionId::new(conversation.clone(), segment);
+        let session = SessionId::new(character.clone(), segment);
         let lines = lines
             .as_object()?
             .iter()

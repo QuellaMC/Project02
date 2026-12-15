@@ -45,8 +45,8 @@ const damagedRecord = '{"eventId": "evt_torn"}\n';
 
 /**
  * A stopped home where Mira's conversation took two lines, one per
- * segment, and goes on in a third that holds only its continuation
- * record; later runs no longer rotate.
+ * session of her turn log, and goes on in a third that holds only its
+ * continuation record; later runs no longer rotate.
  */
 async function threeSegments(): Promise<{
   readonly home: string;
@@ -69,13 +69,7 @@ async function threeSegments(): Promise<{
     home,
     conversationId,
     segment: n =>
-      join(
-        home,
-        'character-data',
-        'mira',
-        'sessions',
-        `${conversationId}.${String(n)}`,
-      ),
+      join(home, 'character-data', 'mira', 'turn-log', `mira.${String(n)}`),
   };
 }
 
@@ -115,9 +109,11 @@ it("storage.torn-final-record: a log whose last line a crash cut short reads bac
     daemon.signal('SIGINT');
     await daemon.exit();
 
-    return {conversationId, outcome, history};
+    return {outcome, history};
   };
-  const {conversationId} = await patch('curious');
+
+  await patch('curious');
+
   const events = join(
     home,
     'character-data',
@@ -132,8 +128,8 @@ it("storage.torn-final-record: a log whose last line a crash cut short reads bac
       home,
       'character-data',
       'mira',
-      'sessions',
-      `${conversationId}.1`,
+      'turn-log',
+      'mira.1',
       'raw-events.jsonl',
     ),
     '{"eventId":"evt_torn","kin',
@@ -202,7 +198,7 @@ it('storage.crash-open-turn-readable: a log a crash left in the middle of a turn
     await broken;
   };
   const first = await run();
-  const log = () => sessionLog(home, 'mira', `${first.conversationId}.1`);
+  const log = () => sessionLog(home, 'mira', 'mira.1');
   const held = model.hold();
   const anyone = first.say('Anyone?', 'anyone');
 
@@ -270,7 +266,13 @@ it('storage.crash-open-turn-readable: a log a crash left in the middle of a turn
 
 it('storage.catalog-torn-tail: a sessions catalog a crash cut off in its last row still names every session before the cut, and a last row without its newline is not read', async () => {
   const {home, conversationId, segment} = await threeSegments();
-  const catalog = join(home, 'character-data', 'mira', 'sessions.jsonl');
+  const catalog = join(
+    home,
+    'character-data',
+    'mira',
+    'turn-log',
+    'sessions.jsonl',
+  );
   const [one = '', two = '', three = ''] = readFileSync(catalog, 'utf8')
     .trimEnd()
     .split('\n');
@@ -307,7 +309,7 @@ it('storage.catalog-torn-tail: a sessions catalog a crash cut off in its last ro
     ).resolves.toMatchObject({
       status: 'completed',
       messages: [
-        {messageId: expect.stringMatching(/\.2:message-/u) as string},
+        {messageId: expect.stringMatching(/^mira\.2:message-/u) as string},
         {},
       ],
     });
@@ -316,13 +318,19 @@ it('storage.catalog-torn-tail: a sessions catalog a crash cut off in its last ro
   }
 });
 
-it('storage.crash-residue-tolerated: residue an interrupted operation left is passed over: a session directory nothing names, a conversation directory without its record, a cataloged continuation that holds no record, which is let go so that the segment before it takes the next line, and an uncataloged segment holding only a torn line, which the next rotation takes with the torn bytes gone', async () => {
+it('storage.crash-residue-tolerated: residue an interrupted operation left is passed over: a session directory nothing names, a conversation directory without its record, a cataloged continuation that holds no record, which is let go so that the session before it takes the next line, and an uncataloged session holding only a torn line, which the next rotation takes with the torn bytes gone', async () => {
   const {home, conversationId, segment} = await threeSegments();
-  const catalog = join(home, 'character-data', 'mira', 'sessions.jsonl');
+  const catalog = join(
+    home,
+    'character-data',
+    'mira',
+    'turn-log',
+    'sessions.jsonl',
+  );
 
-  mkdirSync(join(home, 'character-data', 'mira', 'sessions', 'conv_orphan.1'));
+  mkdirSync(segment(9));
   mkdirSync(join(home, 'conversations', 'conv_unfinished'));
-  // The rotation into the third segment was cut off before its first record.
+  // The rotation into the third session was cut off before its first record.
   rmSync(join(segment(3), 'raw-events.jsonl'));
 
   const daemon = await startDaemon(home, fixedReplies);
@@ -341,9 +349,9 @@ it('storage.crash-residue-tolerated: residue an interrupted operation left is pa
     lineOn(wire, conversationId, 'Three.', 'three'),
   ).resolves.toMatchObject({
     status: 'completed',
-    messages: [{messageId: `${conversationId}.2:message-3`}, {}],
+    messages: [{messageId: 'mira.2:message-3'}, {}],
   });
-  expect(readFileSync(catalog, 'utf8')).not.toContain(`${conversationId}.3`);
+  expect(readFileSync(catalog, 'utf8')).not.toContain('mira.3');
   daemon.signal('SIGINT');
   await daemon.exit();
   writeFileSync(join(home, 'config.json'), rotatingEveryTurn);
@@ -359,23 +367,21 @@ it('storage.crash-residue-tolerated: residue an interrupted operation left is pa
   await expect(
     lineOn(rotating, conversationId, 'Four.', 'four'),
   ).resolves.toMatchObject({status: 'completed'});
-  expect(sessionLog(home, 'mira', `${conversationId}.3`)).toMatchObject([
+  expect(sessionLog(home, 'mira', 'mira.3')).toMatchObject([
     {kind: 'session_continued'},
   ]);
-  expect(readFileSync(catalog, 'utf8')).toContain(`${conversationId}.3`);
+  expect(readFileSync(catalog, 'utf8')).toContain('mira.3');
 });
 
-it('storage.damaged-record: damage that would lose history is reported, never read as a shorter history: a segment the catalog names that the disk lacks, or a catalog gone or empty while segment directories hold records, fails the open, history and turns missing_file, the catalog left as it was', async () => {
+it('storage.damaged-record: damage that would lose history is reported, never read as a shorter history: a session the catalog names that the disk lacks, or a catalog gone or empty while session directories hold records, fails the open, history and turns missing_file, the catalog left as it was', async () => {
   const {home: stopped, conversationId} = await threeSegments();
-  const data = join('character-data', 'mira');
-  const catalog = join(data, 'sessions.jsonl');
+  const turnLog = join('character-data', 'mira', 'turn-log');
+  const catalog = join(turnLog, 'sessions.jsonl');
   const damages = [
     [
       'is missing',
       (home: string) => {
-        rmSync(join(home, data, 'sessions', `${conversationId}.1`), {
-          recursive: true,
-        });
+        rmSync(join(home, turnLog, 'mira.1'), {recursive: true});
       },
     ],
     [
@@ -430,15 +436,18 @@ it('storage.damaged-record: damage that would lose history is reported, never re
   }
 });
 
-it('storage.damaged-segment-tolerance: a committed line that is no record, in an older segment or the current one, a sessions catalog row that is no session row, and a line of her inbox that is no line are skipped and said: serve warns once on stderr as the thread opens past them, and once as she reads her inbox, inspect --session warns of the lines and --sessions of the row, the character chats on, history reads every message around them, and a line the damaged segment took is still refused duplicate_submission', async () => {
+it('storage.damaged-segment-tolerance: a committed line that is no record, in an older session or the current one, a sessions catalog row that is no session row, and a line of her inbox that is no line are skipped and said: serve warns once on stderr as the thread opens past them, and once as she reads her inbox, inspect --session warns of the lines and --sessions of the row, the character chats on, history reads every message around them, and a line the damaged session took is still refused duplicate_submission', async () => {
   const {home, conversationId, segment} = await threeSegments();
   const data = join(home, 'character-data', 'mira');
-  const current = `${conversationId}.3`;
+  const current = 'mira.3';
 
   rmSync(join(data, 'taken-lines', `${conversationId}.json`));
   appendFileSync(join(segment(1), 'raw-events.jsonl'), damagedRecord);
   appendFileSync(join(segment(3), 'raw-events.jsonl'), damagedRecord);
-  appendFileSync(join(data, 'sessions.jsonl'), '{"session": "lost"}\n');
+  appendFileSync(
+    join(data, 'turn-log', 'sessions.jsonl'),
+    '{"session": "lost"}\n',
+  );
   appendFileSync(join(data, 'inbox.jsonl'), '{"text": "No stamps."}\n');
 
   const daemon = await startDaemon(home, fixedReplies);
@@ -638,18 +647,18 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
   expect(readFileSync(memory, 'utf8')).toBe('{"notes": [');
 });
 
-it('storage.symlink-guards: storage behind a symbolic link is refused, never followed: the character-data, conversations, character data, sessions and taken-lines directories, a segment or conversation directory, the catalog, her inbox, the overlay and a plugin store, nothing written where the link points', async () => {
+it('storage.symlink-guards: storage behind a symbolic link is refused, never followed: the character-data, conversations, character data, turn-log and taken-lines directories, a session or conversation directory, the catalog, her inbox, the overlay and a plugin store, nothing written where the link points', async () => {
   const {home: stopped, conversationId} = await threeSegments();
   const data = join('character-data', 'mira');
   const linked = [
     join('character-data'),
     join('conversations'),
     data,
-    join(data, 'sessions'),
+    join(data, 'turn-log'),
     join(data, 'taken-lines'),
-    join(data, 'sessions', `${conversationId}.1`),
+    join(data, 'turn-log', 'mira.1'),
     join('conversations', conversationId),
-    join(data, 'sessions.jsonl'),
+    join(data, 'turn-log', 'sessions.jsonl'),
     join(data, 'inbox.jsonl'),
     join(data, 'config.json'),
     join(data, 'plugin-data', 'character-state'),
@@ -685,11 +694,13 @@ it('storage.symlink-guards: storage behind a symbolic link is refused, never fol
   }
 });
 
-it('storage.finder-metadata: Finder metadata in the sessions directory, or alone in a session directory a crash interrupted, breaks neither reading a conversation nor starting a fresh one', async () => {
+it('storage.finder-metadata: Finder metadata in her turn log, or alone in a session directory a crash interrupted, breaks neither reading a conversation nor starting a fresh one', async () => {
   const {home, conversationId} = await threeSegments();
-  const sessions = join(home, 'character-data', 'mira', 'sessions');
 
-  writeFileSync(join(sessions, '.DS_Store'), 'Finder');
+  writeFileSync(
+    join(home, 'character-data', 'mira', 'turn-log', '.DS_Store'),
+    'Finder',
+  );
 
   const daemon = await startDaemon(home, fixedReplies);
   const wire = wireOf(daemon);
@@ -715,8 +726,8 @@ it('storage.finder-metadata: Finder metadata in the sessions directory, or alone
     fresh,
     'character-data',
     'mira',
-    'sessions',
-    'conv_interrupted.1',
+    'turn-log',
+    'mira.1',
   );
 
   mkdirSync(interrupted, {recursive: true});

@@ -1,17 +1,16 @@
-//! A conversation as one scrollback: its character keeps it in segments,
-//! a page is filled backward across them, newest first, and its cursor
-//! names where the next page ends; the newest messages of one app, as her
-//! phone shows them; the person's newest message as they wrote it, which
-//! her translator reads; and one message of hers, by its id. Only
-//! committed messages are read, from the store, so a stopped character's
-//! thread reads as a running one's.
+//! A conversation as one scrollback: its character keeps it in the sessions
+//! of her turn log, a page is filled backward across them, newest first,
+//! and its cursor names where the next page ends; the newest messages of
+//! one app, as her phone shows them; the person's newest message as they
+//! wrote it, which her translator reads; and one message of hers, by its
+//! id. Only committed messages are read, from the store, so a stopped
+//! character's thread reads as a running one's.
 
 use std::num::NonZeroU64;
 use std::ops::Range;
 
 use p02_core::{
-    Conversation, ConversationId, MESSAGES, MessageId, SessionId, VisibleMessageRole, VisibleText,
-    app_of,
+    Conversation, ConversationId, MessageId, SessionId, VisibleMessageRole, VisibleText,
 };
 use p02_shared::Identifier;
 use p02_store::{
@@ -169,7 +168,7 @@ pub(crate) fn newest(
     let mut segments = Segments::of(data, conversation)?;
     let mut newest = Vec::new();
 
-    for segment in (0..segments.numbers.len()).rev() {
+    for segment in (0..segments.sessions.len()).rev() {
         let missing = count - newest.len();
 
         newest.extend(
@@ -207,7 +206,7 @@ pub(crate) fn person_wrote(home: &Home, character: &Identifier) -> Option<Visibl
 type Scrolled = (Vec<HistoryMessage>, Option<String>);
 
 /// A conversation as the store keeps it: the character whose it is, and
-/// its segments.
+/// the sessions of her turn log.
 struct Scrollback {
     character: Identifier,
     segments: Segments,
@@ -244,32 +243,32 @@ impl Scrollback {
     }
 }
 
-/// A conversation's segments, oldest first, each read at most once a page.
+/// A conversation's sessions in her turn log, oldest first, each read at
+/// most once a page.
 struct Segments {
     data: CharacterData,
     conversation: Conversation,
-    numbers: Vec<NonZeroU64>,
+    sessions: Vec<SessionId>,
     read: Vec<Option<Vec<HistoryMessage>>>,
 }
 
 impl Segments {
     fn of(data: CharacterData, conversation: Conversation) -> Result<Self, StorageError> {
-        let mut numbers: Vec<NonZeroU64> = data
+        let mut sessions: Vec<SessionId> = data
             .sessions()?
             .sessions
             .iter()
             .map(SessionEntry::session_id)
-            .filter(|session| session.conversation_id() == conversation.id())
-            .map(SessionId::segment)
+            .cloned()
             .collect();
 
-        numbers.sort_unstable();
+        sessions.sort_unstable();
 
         Ok(Self {
-            read: vec![None; numbers.len()],
+            read: vec![None; sessions.len()],
             data,
             conversation,
-            numbers,
+            sessions,
         })
     }
 
@@ -277,15 +276,15 @@ impl Segments {
     /// older messages exist; none for a cursor no page handed out.
     fn page(&mut self, page: &Page) -> Result<Option<Scrolled>, StorageError> {
         let start = match page.before {
-            None => match self.numbers.len().checked_sub(1) {
+            None => match self.sessions.len().checked_sub(1) {
                 Some(newest) => Some((newest, self.len(newest)?)),
                 None => None,
             },
             Some(Position { segment, index }) => {
                 let Some(at) = self
-                    .numbers
+                    .sessions
                     .iter()
-                    .position(|number| number.get() == segment)
+                    .position(|session| session.segment().get() == segment)
                 else {
                     return Ok(None);
                 };
@@ -324,7 +323,7 @@ impl Segments {
 
         Ok(Some((
             chunks.into_iter().rev().flatten().collect(),
-            at.map(|(segment, end)| cursor(self.numbers[segment], end)),
+            at.map(|(segment, end)| cursor(self.sessions[segment].segment(), end)),
         )))
     }
 
@@ -350,16 +349,10 @@ impl Segments {
 
     /// The message `id` names, when it is one of the conversation's.
     fn find(&mut self, id: &MessageId) -> Result<Option<&HistoryMessage>, StorageError> {
-        let session = id.session_id();
-
-        if session.conversation_id() != self.conversation.id() {
-            return Ok(None);
-        }
-
         let Some(segment) = self
-            .numbers
+            .sessions
             .iter()
-            .position(|number| *number == session.segment())
+            .position(|session| session == id.session_id())
         else {
             return Ok(None);
         };
@@ -374,10 +367,7 @@ impl Segments {
     /// them.
     fn messages(&mut self, segment: usize) -> Result<&[HistoryMessage], StorageError> {
         if self.read[segment].is_none() {
-            let replay = self
-                .data
-                .session_log(&self.conversation, self.numbers[segment])?
-                .read()?;
+            let replay = self.data.session_log(&self.sessions[segment]).read()?;
 
             self.read[segment] = Some(messages_of(replay.records()));
         }
@@ -389,13 +379,8 @@ impl Segments {
 /// The messages `records`, one segment's, committed: each with when it was
 /// sent, the app it is in and its other form when it has one, and the
 /// person's lines with when she read them, the moment of the record that
-/// holds each, and the stamps they carry. A message of hers an earlier
-/// build kept names no app: it is in
-/// the app of the person's line nearest before it in the segment, which it
-/// answered, and in Messages when there is none.
+/// holds each, and the stamps they carry.
 fn messages_of(records: &[LogRecord]) -> Vec<HistoryMessage> {
-    let mut nearest = MESSAGES;
-
     records
         .iter()
         .filter_map(|record| match record.body() {
@@ -404,13 +389,8 @@ fn messages_of(records: &[LogRecord]) -> Vec<HistoryMessage> {
         })
         .map(|(identity, commit)| {
             let message = commit.message().clone();
-            let (app, read_at) = match message.role {
-                VisibleMessageRole::User => {
-                    nearest = app_of(commit.source());
-                    (nearest, Some(identity.created_at().clone()))
-                }
-                VisibleMessageRole::Character => (commit.app().unwrap_or(nearest), None),
-            };
+            let read_at =
+                (message.role == VisibleMessageRole::User).then(|| identity.created_at().clone());
 
             HistoryMessage {
                 message_id: message.id,
@@ -422,7 +402,7 @@ fn messages_of(records: &[LogRecord]) -> Vec<HistoryMessage> {
                 translation: commit.translation().cloned(),
                 sent_at: message.sent_at,
                 read_at,
-                app: app.to_owned(),
+                app: commit.app().to_owned(),
                 source: commit.source().cloned(),
                 client_message_id: commit.client_message_id().cloned(),
             }
@@ -441,7 +421,7 @@ mod tests {
     /// a minute before the turn that took it began, at its record's moment,
     /// and hers four seconds after.
     fn commit(number: u64, role: &str, fields: &Value) -> LogRecord {
-        let id = format!("conv_a.1:message-{number}");
+        let id = format!("mira.1:message-{number}");
         let theirs = role == "user";
         let sent = if theirs {
             "2026-11-24T08:59:30.000Z"
@@ -468,37 +448,6 @@ mod tests {
             .unwrap()
             .extend(fields.as_object().unwrap().clone());
         LogRecord::from_line(line.to_string().as_bytes()).unwrap()
-    }
-
-    /// A message of hers an earlier build kept, which names no app, is in
-    /// the app of the person's line nearest before it in its segment, and
-    /// in Messages before the first; one this build kept is in its own.
-    #[test]
-    fn a_message_of_hers_kept_without_its_app_is_in_the_app_of_the_line_before_it() {
-        let hers = json!({"round": 1});
-        let records = [
-            commit(1, "character", &hers),
-            commit(
-                2,
-                "user",
-                &json!({"source": "telegram:mira_bot", "clientMessageId": "a"}),
-            ),
-            commit(3, "character", &hers),
-            commit(4, "user", &json!({"source": "web", "clientMessageId": "b"})),
-            commit(5, "character", &hers),
-            commit(6, "character", &json!({"app": "telegram", "round": 2})),
-        ];
-        let apps: Vec<String> = messages_of(&records)
-            .into_iter()
-            .map(|message| message.app)
-            .collect();
-
-        assert_eq!(
-            apps,
-            [
-                "messages", "telegram", "telegram", "messages", "messages", "telegram"
-            ]
-        );
     }
 
     /// The person's line was read when her turn took it, the moment of the

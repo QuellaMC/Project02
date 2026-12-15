@@ -417,14 +417,14 @@ it('turns.fatal-turn-restart: a turn whose line or whose reply the store cannot 
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
   const events = await openEvents(daemon);
-  const sessions = join(home, 'character-data', 'mira', 'sessions');
+  const session = join(home, 'character-data', 'mira', 'turn-log', 'mira.1');
   const restarted = async (): Promise<void> => {
     for (const state of ['failed', 'starting', 'ready']) {
       await events.next(frameOf('state_changed', {characterId: 'mira', state}));
     }
   };
 
-  chmod(sessions, 0o000);
+  chmod(session, 0o000);
 
   try {
     expect(await say('Lost?', 'lost')).toMatchObject({
@@ -432,7 +432,7 @@ it('turns.fatal-turn-restart: a turn whose line or whose reply the store cannot 
       committed: false,
     });
   } finally {
-    chmod(sessions, 0o755);
+    chmod(session, 0o755);
   }
 
   await restarted();
@@ -441,13 +441,13 @@ it('turns.fatal-turn-restart: a turn whose line or whose reply the store cannot 
   const fatal = say('First.', 'fatal');
 
   await held.arrived();
-  chmod(sessions, 0o000);
+  chmod(session, 0o000);
 
   try {
     held.release(reply('Never written.'));
     expect(await fatal).toMatchObject({status: 'failed', committed: true});
   } finally {
-    chmod(sessions, 0o755);
+    chmod(session, 0o755);
   }
 
   await restarted();

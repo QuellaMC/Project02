@@ -1,9 +1,9 @@
-//! A character's sessions catalog, `sessions.jsonl`: one row per session,
-//! rewritten whole under its lock, beside one directory per session. The
-//! two must agree: a directory holding evidence that the catalog does not
-//! list is a session lost, never one to read past. A row that is no
-//! session row, or lists a session again, is skipped, and the next rewrite
-//! leaves it out.
+//! The catalog of a character's turn log, `turn-log/sessions.jsonl`: one
+//! row per session, rewritten whole under its lock, beside one directory
+//! per session. The two must agree: a directory holding evidence that the
+//! catalog does not list is a session lost, never one to read past. A row
+//! that is no session row, or lists a session again, is skipped, and the
+//! next rewrite leaves it out.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use std::io;
 use std::num::NonZeroU64;
 use std::path::Path;
 
-use p02_core::{ConversationId, SessionId, Timestamp};
+use p02_core::{SessionId, Timestamp};
 use p02_shared::{
     PathEntry, create_directories, create_directory, describe_entry, list_directory,
     remove_directory, remove_file, write_file_atomically,
@@ -19,7 +19,6 @@ use p02_shared::{
 use serde::{Deserialize, Serialize};
 
 use crate::character_data::CharacterData;
-use crate::conversations::ConversationWriter;
 use crate::error::StorageError;
 use crate::jsonl::{SkippedLines, committed_lines, holds_a_line, read_coherently, read_lines};
 use crate::layout::{EntryKind, FINDER_METADATA, RAW_EVENTS_FILE};
@@ -100,36 +99,27 @@ impl CharacterData {
         read_coherently(&path, || self.agreeing_row(&path, id)).map(|(_, entry)| entry)
     }
 
-    /// The newest segment of `conversation`, if it has one.
+    /// The newest session of her turn log, if it has one.
     ///
     /// # Errors
     ///
     /// An error of [`CharacterData::sessions`].
-    pub fn latest_segment(
-        &self,
-        conversation: &ConversationId,
-    ) -> Result<Option<SessionEntry>, StorageError> {
-        Ok(newest(&self.read_catalog()?.listed, conversation).cloned())
+    pub fn latest_segment(&self) -> Result<Option<SessionEntry>, StorageError> {
+        Ok(newest(&self.read_catalog()?.listed).cloned())
     }
 
-    /// Makes the first segment, `<conversation>.1`, of the conversation
-    /// `holder` holds, and hands back its writer: only its holder makes a
-    /// conversation's segments, and each is listed and its writer taken
-    /// under one lock. When the writer cannot be taken, the row and the
-    /// directory it made are taken back before the error leaves.
+    /// Makes the first session of her turn log, `<character>.1`, and hands
+    /// back its writer: a session is listed and its writer taken under one
+    /// lock. When the writer cannot be taken, the row and the directory it
+    /// made are taken back before the error leaves.
     ///
     /// # Errors
     ///
-    /// [`StorageError::SessionExists`] when it was made before,
-    /// [`StorageError::NotAParticipant`] when the conversation is not
-    /// between this character and the person, or an error of
-    /// [`CharacterData::sessions`], of the writes or of
+    /// [`StorageError::SessionExists`] when it was made before, or an error
+    /// of [`CharacterData::sessions`], of the writes or of
     /// [`SessionLog::writer`].
-    pub fn create_session(
-        &self,
-        holder: &ConversationWriter,
-    ) -> Result<SessionWriter, StorageError> {
-        let log = self.session_log(holder.conversation(), NonZeroU64::MIN)?;
+    pub fn create_session(&self) -> Result<SessionWriter, StorageError> {
+        let log = self.session_log(&SessionId::new(self.character().clone(), NonZeroU64::MIN));
 
         self.with_catalog(|catalog| {
             if catalog.contains_key(log.session_id()) {
@@ -140,32 +130,24 @@ impl CharacterData {
         })
     }
 
-    /// Makes the segment after `from`, which must be the newest of the
-    /// conversation `holder` holds, and hands back its writer: only its
-    /// holder makes a conversation's segments, so none comes after one it
-    /// is still writing, and the number is chosen, the segment listed and
-    /// its writer taken under one lock. When the writer cannot be taken,
-    /// the row and the directory it made are taken back before the error
-    /// leaves.
+    /// Makes the session after `from`, which must be the newest of her turn
+    /// log, and hands back its writer: the writer of `from` asks for it, so
+    /// none comes after one still being written, and the number is chosen,
+    /// the session listed and its writer taken under one lock. When the
+    /// writer cannot be taken, the row and the directory it made are taken
+    /// back before the error leaves.
     ///
     /// # Errors
     ///
     /// [`StorageError::NotLatestSegment`] when `from` is not the newest
-    /// segment of the conversation `holder` holds,
-    /// [`StorageError::NotAParticipant`] when that conversation is not
-    /// between this character and the person, or an error of
-    /// [`CharacterData::sessions`], of the writes or of
-    /// [`SessionLog::writer`].
-    pub fn continue_session(
-        &self,
-        holder: &ConversationWriter,
-        from: &SessionId,
-    ) -> Result<SessionWriter, StorageError> {
-        let conversation = holder.conversation();
-        let log = self.session_log(conversation, from.segment().saturating_add(1))?;
+    /// session of her turn log, or an error of [`CharacterData::sessions`],
+    /// of the writes or of [`SessionLog::writer`].
+    pub fn continue_session(&self, from: &SessionId) -> Result<SessionWriter, StorageError> {
+        let next = SessionId::new(self.character().clone(), from.segment().saturating_add(1));
+        let log = self.session_log(&next);
 
         self.with_catalog(|catalog| {
-            if newest(catalog, conversation.id()).map(SessionEntry::session_id) != Some(from) {
+            if newest(catalog).map(SessionEntry::session_id) != Some(from) {
                 return Err(StorageError::NotLatestSegment(from.clone()));
             }
 
@@ -173,14 +155,14 @@ impl CharacterData {
         })
     }
 
-    /// Removes session `id`, which must hold no evidence and be its
-    /// conversation's newest segment, so the segments left run unbroken
-    /// from the first; for its writer, whose lease keeps every append out
-    /// while it goes. The catalog row goes first; a directory left behind
-    /// reads as an interrupted start.
+    /// Removes session `id`, which must hold no evidence and be the newest
+    /// of her turn log, so the sessions left run unbroken from the first;
+    /// for its writer, whose lease keeps every append out while it goes.
+    /// The catalog row goes first; a directory left behind reads as an
+    /// interrupted start.
     pub(crate) fn discard_empty_session(&self, id: &SessionId) -> Result<(), StorageError> {
         self.with_catalog(|catalog| {
-            if newest(catalog, id.conversation_id()).map(SessionEntry::session_id) != Some(id) {
+            if newest(catalog).map(SessionEntry::session_id) != Some(id) {
                 return Err(StorageError::NotLatestSegment(id.clone()));
             }
 
@@ -387,11 +369,10 @@ impl CharacterData {
     }
 }
 
-/// The newest segment of `conversation` the catalog lists.
-fn newest<'a>(catalog: &'a Catalog, conversation: &ConversationId) -> Option<&'a SessionEntry> {
+/// The newest session the catalog lists.
+fn newest(catalog: &Catalog) -> Option<&SessionEntry> {
     catalog
         .values()
-        .filter(|entry| entry.session_id.conversation_id() == conversation)
         .max_by_key(|entry| entry.session_id.segment())
 }
 
@@ -475,7 +456,7 @@ pub(crate) fn holds_evidence(directory: &Path) -> Result<bool, StorageError> {
     reason = "a test reads the files the store wrote, and puts a directory where one must fail"
 )]
 mod tests {
-    use p02_core::{Conversation, Participant};
+    use p02_core::{Conversation, ConversationId, Participant};
     use p02_shared::{DanglingLinks, Identifier, canonical_path, temporary_target};
 
     use super::*;
@@ -510,8 +491,8 @@ mod tests {
         let data = CharacterData::ensure(&home, &mira).unwrap();
         let participants = vec![Participant::character(mira), Participant::local_user()];
         let conversation = home.ensure_conversation(participants.clone()).unwrap();
-        let holder = home.conversation_writer(conversation.clone()).unwrap();
-        let first = data.create_session(&holder).unwrap();
+        let first = data.create_session().unwrap();
+        let turn_log = data.sessions_root();
         let conversation_directory = home.conversations_root().join(conversation.id().as_str());
         let replaced = [
             home.root().join("schema.json"),
@@ -536,7 +517,7 @@ mod tests {
             #[cfg(unix)]
             assert_eq!(mode_of(path), 0o600, "{}", path.display());
         }
-        for directory in [home.root(), data.root(), &conversation_directory] {
+        for directory in [home.root(), data.root(), &turn_log, &conversation_directory] {
             assert!(
                 names_in(directory)
                     .iter()
@@ -547,9 +528,10 @@ mod tests {
         }
 
         let catalog = std::fs::read(data.catalog_path()).unwrap();
-        let next = data
-            .session_log(&conversation, NonZeroU64::new(2).unwrap())
-            .unwrap();
+        let next = data.session_log(&SessionId::new(
+            data.character().clone(),
+            NonZeroU64::new(2).unwrap(),
+        ));
         let failed = data.with_catalog(|catalog| {
             data.insert(catalog, next, &|_, _| {
                 Err(io::Error::new(
@@ -562,8 +544,8 @@ mod tests {
         assert_eq!(failed.unwrap_err().code(), "write_failed");
         assert_eq!(std::fs::read(data.catalog_path()).unwrap(), catalog);
         assert_eq!(
-            names_in(&data.sessions_root()),
-            [first.session_id().to_string()]
+            names_in(&turn_log),
+            [first.session_id().to_string(), "sessions.jsonl".to_owned()]
         );
 
         let unmade = Conversation::new(
@@ -592,7 +574,7 @@ mod tests {
         std::fs::create_dir_all(&record).unwrap();
         assert_eq!(
             TakenLines::default()
-                .write(&data, &holder)
+                .write(&data, conversation.id())
                 .unwrap_err()
                 .code(),
             "write_failed"
@@ -602,6 +584,5 @@ mod tests {
             [format!("{}.json", conversation.id())]
         );
         first.release();
-        holder.release();
     }
 }

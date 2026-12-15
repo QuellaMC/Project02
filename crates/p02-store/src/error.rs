@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use p02_contracts::TEXT_FILE_KIB;
 use p02_core::{ConversationId, ParseConversationError, SessionId};
-use p02_shared::{BoundJsonError, Identifier};
+use p02_shared::BoundJsonError;
 
 use crate::database::OpenDatabaseError;
 use crate::layout::EntryKind;
@@ -69,17 +69,12 @@ pub enum StorageError {
     SessionExists(SessionId),
     #[error("session \"{0}\" does not exist")]
     SessionNotFound(SessionId),
-    #[error("session \"{0}\" is not the latest segment of its conversation")]
+    #[error("session \"{0}\" is not the latest of her turn log")]
     NotLatestSegment(SessionId),
     #[error("session \"{0}\" holds evidence and cannot be discarded")]
     SessionNotEmpty(SessionId),
     #[error("conversation \"{0}\" does not exist")]
     ConversationNotFound(ConversationId),
-    #[error("conversation \"{conversation}\" is not between {participant} and the person")]
-    NotAParticipant {
-        conversation: ConversationId,
-        participant: Identifier,
-    },
     #[error("a conversation cannot be made between these participants")]
     InvalidParticipants(#[source] ParseConversationError),
     #[error(
@@ -145,7 +140,6 @@ impl StorageError {
         match self {
             Self::NewerSchemaVersion { .. } => "unsupported_schema_version",
             Self::MalformedMarker { .. } | Self::WrongScope { .. } => "malformed_schema_marker",
-            Self::NotAParticipant { .. } => "character_identity_mismatch",
             Self::UnmarkedHome { .. }
             | Self::NotReal { .. }
             | Self::NoMarker { .. }

@@ -362,7 +362,7 @@ it('stream.maintenance-failed: a segment rotation that fails behind a completed 
   const daemon = await startDaemon(home, fixedReplies);
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
-  const data = join(home, 'character-data', 'mira');
+  const turnLog = join(home, 'character-data', 'mira', 'turn-log');
   const summary = async () =>
     (
       (await wire.health()) as {
@@ -370,14 +370,14 @@ it('stream.maintenance-failed: a segment rotation that fails behind a completed 
       }
     ).characters[0];
 
-  // The first rotation makes all the next one needs but a new catalog,
-  // which her data directory, taking no new file, then refuses.
+  // The first rotation makes all the next one needs but its session, which
+  // her turn log, taking no new entry, then refuses.
   await say('One.', 'one');
 
   const events = await openEvents(daemon);
   let failure: unknown;
 
-  chmod(data, 0o555);
+  chmod(turnLog, 0o555);
 
   try {
     expect(await say('Two.', 'two')).toMatchObject({status: 'completed'});
@@ -385,7 +385,7 @@ it('stream.maintenance-failed: a segment rotation that fails behind a completed 
       await events.next(frameOf('maintenance_failed', {characterId: 'mira'})),
     );
   } finally {
-    chmod(data, 0o755);
+    chmod(turnLog, 0o755);
   }
 
   const {at, message} = failure as {
@@ -393,7 +393,7 @@ it('stream.maintenance-failed: a segment rotation that fails behind a completed 
     readonly message: string;
   };
 
-  expect(message).toContain('sessions.jsonl');
+  expect(message).toContain('mira.3');
   expect(await summary()).toMatchObject({
     state: 'ready',
     maintenance: {at, message},
