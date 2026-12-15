@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use p02_shared::redact_credentials;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -56,6 +58,10 @@ impl ModelOutput {
 pub struct TokenUsage {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
+    /// Of the prompt, the tokens the provider read from what it kept of an
+    /// earlier request, when it read any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_prompt_tokens: Option<NonZeroU64>,
 }
 
 /// How a provider failed a round.

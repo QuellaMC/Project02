@@ -2,9 +2,9 @@
  * Anthropic's Messages protocol as the model server speaks it in the
  * Claude API's place: a message's content blocks, her reply or another
  * tool call, plain text or a thought, each streamed by its events at its
- * place in the message, and the message stopped for its reason; a decline
- * and the service's error; and the conversation a request showed the
- * model.
+ * place in the message, and the message stopped for its reason, its
+ * prompt's tokens counted; a decline and the service's error; and the
+ * system prompt and the conversation a request showed the model.
  */
 import {
   pieces,
@@ -19,7 +19,7 @@ export type ContentBlock = {
   readonly calls: boolean;
 };
 
-/** A block of a request's message: text, a call of a tool or a call's result. */
+/** A block of a request's message or of its system prompt: text, a call of a tool or a call's result, and the mark that asks the service to keep the request up to it. */
 export type MessageBlock = {
   readonly type: string;
   readonly text?: string;
@@ -28,9 +28,10 @@ export type MessageBlock = {
   readonly input?: unknown;
   readonly tool_use_id?: string;
   readonly content?: string;
+  readonly cache_control?: {readonly type: string; readonly ttl?: string};
 };
 
-/** A message of a request's conversation: a line as its text, or its blocks. */
+/** A message of a request's conversation: its blocks, or a system message's text. */
 export type Turn = {
   readonly role: string;
   readonly content: string | readonly MessageBlock[];
@@ -83,10 +84,23 @@ export function thinkingBlock(words: string): ContentBlock {
   );
 }
 
-/** The events of a message with these blocks, stopped as they end it: for a tool if one calls one, else at the end of its turn. */
-function messageEvents(...blocks: readonly ContentBlock[]): ResponseEvent[] {
+/** What the service counts of the prompt a message answers: the tokens it read fresh, and those it read from what it kept and newly kept, none where it leaves them out. */
+export type PromptTokens = {
+  readonly input_tokens: number;
+  readonly cache_read_input_tokens?: number;
+  readonly cache_creation_input_tokens?: number;
+};
+
+/** A prompt of twelve tokens, all read fresh. */
+const fresh: PromptTokens = {input_tokens: 12};
+
+/** The events of a message with these blocks, its prompt's tokens counted as `tokens` says, stopped as they end it: for a tool if one calls one, else at the end of its turn. */
+function messageEvents(
+  tokens: PromptTokens,
+  blocks: readonly ContentBlock[],
+): ResponseEvent[] {
   return [
-    ...started(),
+    ...started(tokens),
     ...streamed(blocks),
     ...stopped(blocks.some(content => content.calls) ? 'tool_use' : 'end_turn'),
   ];
@@ -94,7 +108,15 @@ function messageEvents(...blocks: readonly ContentBlock[]): ResponseEvent[] {
 
 /** A message with these blocks, stopped as they end it. */
 export function messaged(...blocks: readonly ContentBlock[]): Answer {
-  return {events: messageEvents(...blocks)};
+  return {events: messageEvents(fresh, blocks)};
+}
+
+/** A message with these blocks, stopped as they end it, its prompt's tokens counted as `tokens` says. */
+export function messagedCounting(
+  tokens: PromptTokens,
+  ...blocks: readonly ContentBlock[]
+): Answer {
+  return {events: messageEvents(tokens, blocks)};
 }
 
 /** A message the model declines to write, for the category the service names. */
@@ -125,6 +147,16 @@ export function messageErred(
   };
 }
 
+/** The system prompt a request showed the model, as its blocks. */
+export function systemOf(
+  request: ModelRequest | undefined,
+): readonly MessageBlock[] {
+  return (
+    (request?.body as {readonly system?: readonly MessageBlock[]} | undefined)
+      ?.system ?? []
+  );
+}
+
 /** The conversation a request showed the model, in order. */
 export function turnsOf(request: ModelRequest | undefined): readonly Turn[] {
   return (
@@ -148,8 +180,8 @@ function block(
   };
 }
 
-/** A message begun, its input tokens counted, and a ping. */
-function started(): ResponseEvent[] {
+/** A message begun, its prompt's tokens counted as `tokens` says, and a ping. */
+function started(tokens = fresh): ResponseEvent[] {
   return [
     {
       type: 'message_start',
@@ -159,7 +191,7 @@ function started(): ResponseEvent[] {
         role: 'assistant',
         content: [],
         stop_reason: null,
-        usage: {input_tokens: 12, output_tokens: 1},
+        usage: {...tokens, output_tokens: 1},
       },
     },
     {type: 'ping'},

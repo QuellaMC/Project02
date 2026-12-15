@@ -158,6 +158,7 @@ fn token_usage(usage: &Value) -> Option<TokenUsage> {
     Some(TokenUsage {
         prompt_tokens: usage.get("prompt_tokens")?.as_u64()?,
         completion_tokens: usage.get("completion_tokens")?.as_u64()?,
+        cached_prompt_tokens: None,
     })
 }
 
@@ -223,6 +224,7 @@ mod tests {
                 usage: Some(TokenUsage {
                     prompt_tokens: 42,
                     completion_tokens: 17,
+                    cached_prompt_tokens: None,
                 }),
             })
         );

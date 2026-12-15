@@ -146,10 +146,13 @@ impl InputEnvelope {
     }
 }
 
-/// A rendered model call: the wire messages and the tools.
+/// A rendered model call: the wire messages, where the lines that stand on
+/// every turn end among them and where this turn begins, and the tools.
 #[derive(Debug)]
 pub(crate) struct Prompt {
     messages: Vec<ChatMessage>,
+    standing: usize,
+    turn: usize,
     tools: Vec<ChatCompletionTool>,
 }
 
@@ -158,22 +161,37 @@ impl Prompt {
         &self.messages
     }
 
+    /// How many of the messages stand on every turn: the persona and the
+    /// protocol, the tool protocol and the curated notes.
+    pub(crate) fn standing(&self) -> usize {
+        self.standing
+    }
+
+    /// Where this turn begins among the messages, after the conversation
+    /// before it: its notes, then the message it opens with.
+    pub(crate) fn turn(&self) -> usize {
+        self.turn
+    }
+
     pub(crate) fn tools(&self) -> &[ChatCompletionTool] {
         &self.tools
     }
 }
 
-/// Frames the envelope into chat messages. The persona and the runtime's
-/// protocol, the curated notes and the runtime notes are trusted and travel
-/// as system messages, the stable ones first so the prefix stays cacheable;
-/// a continued session's recollection, which a model wrote, rides a fenced
-/// user message where the earlier turns would have been; the turns replay
-/// natively, each of the person's lines under its heading; the turn opens
-/// with the person's message under its heading, or with the fenced note of
-/// a moment of the character's own; what plugins hand over without the
-/// trust to speak in the runtime's voice is fenced inside that message;
-/// this turn's rounds follow on the history's wire; the note about an
-/// unusable last reply comes last.
+/// Frames the envelope into chat messages: what stays the same from turn to
+/// turn first, then what was said, then what is so right now, so all before
+/// this turn's notes is what the next turn's request begins with, and a
+/// provider can reuse it. The persona and the runtime's protocol, then the
+/// curated notes, are trusted and travel as system messages; a continued
+/// session's recollection, which a model wrote, rides a fenced user message
+/// where the earlier turns would have been; the turns replay natively, each
+/// of the person's lines under its heading; this turn's notes, trusted too,
+/// follow as a system message; the turn opens with the person's message
+/// under its heading, or with the fenced note of a moment of the
+/// character's own; what plugins hand over without the trust to speak in
+/// the runtime's voice is fenced inside that message; this turn's rounds
+/// follow on the history's wire; the note about an unusable last reply
+/// comes last.
 pub(crate) fn render(
     envelope: &InputEnvelope,
     history: &[ConversationTurn],
@@ -202,7 +220,8 @@ pub(crate) fn render(
     ];
 
     messages.extend(curated_context(prepared).map(system));
-    messages.extend(runtime_context(prepared).map(system));
+
+    let standing = messages.len();
 
     if let Some(summary) = prepared.context_summary() {
         messages.push(ChatMessage::User {
@@ -218,6 +237,10 @@ pub(crate) fn render(
             .iter()
             .flat_map(|turn| turn_messages(turn, apps, clock)),
     );
+
+    let turn = messages.len();
+
+    messages.extend(runtime_context(prepared).map(system));
 
     let (recalled, untrusted) = plugin_context(prepared, person);
     let opening = match &envelope.opening {
@@ -248,6 +271,8 @@ pub(crate) fn render(
 
     Prompt {
         messages,
+        standing,
+        turn,
         tools: envelope
             .tool_definitions()
             .iter()
@@ -257,8 +282,8 @@ pub(crate) fn render(
 }
 
 /// The notes the character's trusted plugins keep for it, section by
-/// section: a snapshot that changes rarely, so it comes before the notes
-/// that change every turn.
+/// section: a snapshot that changes rarely, so it comes before the
+/// conversation; the notes that change every turn come after it.
 fn curated_context(prepared: &DecisionContext) -> Option<String> {
     let sections = prepared.curated_sections();
 

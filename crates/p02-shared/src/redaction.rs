@@ -59,6 +59,7 @@ mod tests {
             ("webhookSecret", true),
             ("prompt_tokens", false),
             ("total_tokens", false),
+            ("cachedPromptTokens", false),
             ("token_count", false),
             ("tokenizer", false),
             ("secretary", false),

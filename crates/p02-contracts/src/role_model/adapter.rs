@@ -32,18 +32,35 @@ pub struct Invocation<'a> {
     messages: &'a [ChatMessage],
     tools: &'a [ChatCompletionTool],
     history: &'a [ConversationTurn],
+    /// How many of the messages stand on every turn.
+    standing: usize,
+    /// Where this turn begins among the messages.
+    turn: usize,
 }
 
 impl<'a> Invocation<'a> {
     /// The wire a round sends. The earlier turns it replays are in its
     /// messages as the round rendered them, so a provider replays nothing
-    /// else.
+    /// else. Its leading system lines stand on every turn, and all after
+    /// them is this turn, until its parts are told.
     #[must_use]
     pub fn new(messages: &'a [ChatMessage], tools: &'a [ChatCompletionTool]) -> Self {
+        let standing = messages
+            .iter()
+            .take_while(|message| {
+                matches!(
+                    message,
+                    ChatMessage::System { .. } | ChatMessage::Developer { .. }
+                )
+            })
+            .count();
+
         Self {
             messages,
             tools,
             history: &[],
+            standing,
+            turn: standing,
         }
     }
 
@@ -55,9 +72,31 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// Where the parts of the messages end: the first `standing` stand on
+    /// every turn, the conversation before this turn follows them, and this
+    /// turn begins at the message `turn`.
+    #[must_use]
+    pub fn with_parts(mut self, standing: usize, turn: usize) -> Self {
+        self.standing = standing;
+        self.turn = turn;
+        self
+    }
+
     #[must_use]
     pub fn messages(&self) -> &'a [ChatMessage] {
         self.messages
+    }
+
+    /// The messages in their parts: the lines that stand on every turn,
+    /// the conversation before this turn, and this turn, what a provider
+    /// that keeps what requests have in common is told to keep by.
+    #[must_use]
+    pub fn parts(&self) -> (&'a [ChatMessage], &'a [ChatMessage], &'a [ChatMessage]) {
+        (
+            &self.messages[..self.standing],
+            &self.messages[self.standing..self.turn],
+            &self.messages[self.turn..],
+        )
     }
 
     #[must_use]

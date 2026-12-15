@@ -9,6 +9,7 @@ mod plan;
 mod stream;
 
 use std::fmt;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -710,11 +711,17 @@ fn text_of(output: &[Value]) -> String {
         .collect()
 }
 
-/// The token counts of a response's usage, when it has both.
+/// The token counts of a response's usage, when it has both, and what of
+/// the prompt the service read from what it kept, none when it says
+/// nothing of it.
 fn usage(response: &Value) -> Option<TokenUsage> {
     Some(TokenUsage {
         prompt_tokens: response.pointer("/usage/input_tokens")?.as_u64()?,
         completion_tokens: response.pointer("/usage/output_tokens")?.as_u64()?,
+        cached_prompt_tokens: response
+            .pointer("/usage/input_tokens_details/cached_tokens")
+            .and_then(Value::as_u64)
+            .and_then(NonZeroU64::new),
     })
 }
 

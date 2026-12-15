@@ -286,8 +286,9 @@ impl<'a> Rounds<'a> {
     ) -> Result<Said, S::Error> {
         let note = self.refusal_note.take();
         let prompt = render(&self.envelope, self.history, self.persona, note.as_deref());
-        let invocation =
-            Invocation::new(prompt.messages(), prompt.tools()).with_history(self.history);
+        let invocation = Invocation::new(prompt.messages(), prompt.tools())
+            .with_history(self.history)
+            .with_parts(prompt.standing(), prompt.turn());
         let answer = adapter.invoke(&invocation).await;
         let result = DecisionResult::judge(
             &answer,
