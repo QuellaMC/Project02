@@ -6,6 +6,7 @@
 //! took are what is judged.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 use p02_contracts::TokenUsage;
 use p02_shared::SseFrameSplitter;
@@ -52,7 +53,8 @@ pub(super) struct MessageFold {
     blocks: BTreeMap<u64, Block>,
     stop_reason: Option<String>,
     category: Option<String>,
-    input_tokens: Option<u64>,
+    prompt_tokens: Option<u64>,
+    cached_prompt_tokens: Option<NonZeroU64>,
     output_tokens: Option<u64>,
 }
 
@@ -75,12 +77,7 @@ impl MessageFold {
         let (kind, event) = typed_event(data)?;
 
         match kind.as_str() {
-            "message_start" => {
-                self.input_tokens = event
-                    .get("message")
-                    .and_then(|message| message.pointer("/usage/input_tokens"))
-                    .and_then(Value::as_u64);
-            }
+            "message_start" => self.message_started(&event),
             "content_block_start" => self.started(&event)?,
             "content_block_delta" => self.delta(&event)?,
             "message_delta" => self.message_delta(&event),
@@ -95,6 +92,26 @@ impl MessageFold {
         }
 
         Ok(None)
+    }
+
+    /// The tokens of the prompt, as the message's start counts them: those
+    /// read fresh, those read from what the service kept, and those it
+    /// newly kept, together the whole prompt; a count of what was kept that
+    /// is missing is none.
+    fn message_started(&mut self, event: &Map<String, Value>) {
+        let usage = event
+            .get("message")
+            .and_then(|message| message.get("usage"));
+        let count = |name: &str| {
+            usage
+                .and_then(|usage| usage.get(name))
+                .and_then(Value::as_u64)
+        };
+        let read = count("cache_read_input_tokens").unwrap_or(0);
+        let kept = count("cache_creation_input_tokens").unwrap_or(0);
+
+        self.prompt_tokens = count("input_tokens").map(|fresh| fresh + read + kept);
+        self.cached_prompt_tokens = NonZeroU64::new(read);
     }
 
     /// A block, started: a text block, or a tool call under its name;
@@ -214,10 +231,11 @@ impl MessageFold {
             category: fold.category,
             calls,
             text,
-            usage: fold.input_tokens.zip(fold.output_tokens).map(
+            usage: fold.prompt_tokens.zip(fold.output_tokens).map(
                 |(prompt_tokens, completion_tokens)| TokenUsage {
                     prompt_tokens,
                     completion_tokens,
+                    cached_prompt_tokens: fold.cached_prompt_tokens,
                 },
             ),
         }
@@ -237,13 +255,14 @@ mod tests {
     use super::*;
 
     /// Written by hand after the protocol's events: the message started
-    /// with its input tokens, a ping, a thinking block with its signature,
+    /// with the tokens of its prompt, read fresh, newly kept and read from
+    /// what the service kept, a ping, a thinking block with its signature,
     /// a text block in two pieces, her reply's call in two pieces, a call
     /// that wrote no arguments, the stop with the tokens written, and an
     /// event after it that is never read. CRLF and LF both end lines, and
     /// the text is not all ASCII.
     const SAMPLE: &str = concat!(
-        "event: message_start\r\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":42,\"output_tokens\":1}}}\r\n\r\n",
+        "event: message_start\r\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":42,\"cache_creation_input_tokens\":8,\"cache_read_input_tokens\":1000,\"output_tokens\":1}}}\r\n\r\n",
         "event: ping\ndata: {\"type\":\"ping\"}\n\n",
         "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
         "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hmm\"}}\n\n",
@@ -300,8 +319,9 @@ mod tests {
                 ],
                 text: "ダーリン、一緒に".to_owned(),
                 usage: Some(TokenUsage {
-                    prompt_tokens: 42,
+                    prompt_tokens: 1050,
                     completion_tokens: 17,
+                    cached_prompt_tokens: NonZeroU64::new(1000),
                 }),
             }))
         );

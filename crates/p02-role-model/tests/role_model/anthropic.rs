@@ -20,7 +20,8 @@ const KEY: &str = "sk-ant-fixture-key";
 type Adapter = Arc<dyn RoleModelAdapter>;
 
 /// The Claude API at the stub, as a test harness names it, asked for a
-/// model the setting offers, which takes Anthropic's own fallback.
+/// model the setting offers, which takes Anthropic's own fallback, for a
+/// character whose heartbeat is off.
 fn adapter(stub: &Stub) -> Adapter {
     select_adapter(
         None,
@@ -28,6 +29,7 @@ fn adapter(stub: &Stub) -> Adapter {
             api_key: Some(KEY.to_owned()),
             model: "claude-opus-5-5".to_owned(),
             fallback: true,
+            heartbeat: None,
             base_url: Some(stub.at("anthropic/v1")),
         })),
         None,
@@ -282,9 +284,13 @@ async fn a_round_goes_out_in_the_protocol_s_terms_and_its_answer_is_read_back_as
         json!({
             "model": "claude-opus-5-5",
             "max_tokens": 32_768,
-            "system": "You are Mira.\n\nBe brief.",
+            "system": [{
+                "type": "text",
+                "text": "You are Mira.\n\nBe brief.",
+                "cache_control": {"type": "ephemeral"},
+            }],
             "messages": [
-                {"role": "user", "content": "Hello?"},
+                {"role": "user", "content": [{"type": "text", "text": "Hello?"}]},
                 {
                     "role": "assistant",
                     "content": [
@@ -499,8 +505,11 @@ async fn a_plain_completion_streams_from_the_same_model_and_reads_its_text() {
         json!({
             "model": "claude-opus-5-5",
             "max_tokens": 32_768,
-            "system": "Condense.",
-            "messages": [{"role": "user", "content": "<conversation>...</conversation>"}],
+            "system": [{"type": "text", "text": "Condense."}],
+            "messages": [{
+                "role": "user",
+                "content": [{"type": "text", "text": "<conversation>...</conversation>"}],
+            }],
             "stream": true,
             "fallbacks": "default",
         })

@@ -1,7 +1,7 @@
 //! The Responses adapter, as the OpenAI API's and as a ChatGPT plan's,
 //! against a model server on the loopback interface.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -177,7 +177,12 @@ async fn a_round_goes_out_in_the_protocol_s_terms_and_its_answer_is_read_back_as
     let response = json!({
         "status": "completed",
         "output": [replied, searched, message("A note.")],
-        "usage": {"input_tokens": 12, "output_tokens": 34, "total_tokens": 46},
+        "usage": {
+            "input_tokens": 12,
+            "input_tokens_details": {"cached_tokens": 8},
+            "output_tokens": 34,
+            "total_tokens": 46,
+        },
     });
 
     stub.answer(Answer::events(
@@ -232,7 +237,13 @@ async fn a_round_goes_out_in_the_protocol_s_terms_and_its_answer_is_read_back_as
         (
             serde_json::to_value(output).unwrap(),
             finish_reason,
-            usage.map(|usage| (usage.prompt_tokens, usage.completion_tokens))
+            usage.map(|usage| {
+                (
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                    usage.cached_prompt_tokens,
+                )
+            })
         ),
         (
             json!({
@@ -243,7 +254,7 @@ async fn a_round_goes_out_in_the_protocol_s_terms_and_its_answer_is_read_back_as
                 "text": "A note.",
             }),
             Some("completed".to_owned()),
-            Some((12, 34))
+            Some((12, 34, NonZeroU64::new(8)))
         )
     );
 }

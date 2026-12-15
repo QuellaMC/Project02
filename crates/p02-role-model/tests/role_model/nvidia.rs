@@ -339,6 +339,7 @@ fn a_model_is_built_from_a_chosen_service_with_a_key_or_a_server_of_ones_own() {
             api_key: None,
             model: "claude-opus-5-5".to_owned(),
             fallback: true,
+            heartbeat: None,
             base_url,
         })
     };

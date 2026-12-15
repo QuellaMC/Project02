@@ -2,17 +2,25 @@ import {expect, it} from 'vitest';
 
 import {inspect, startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
-import {characterJson, configJson, createHome} from './harness/home.ts';
+import {
+  characterJson,
+  configJson,
+  createHome,
+  sessionRecords,
+} from './harness/home.ts';
 import {
   declined,
   messaged,
+  messagedCounting,
   messageErred,
   replyUse,
+  systemOf,
   textBlock,
   thinkingBlock,
   toolUse,
   turnsOf,
   type MessageBlock,
+  type Turn,
 } from './harness/messages.ts';
 import {
   headed,
@@ -56,6 +64,24 @@ function claudeAsked(request: ModelRequest): object {
     fallbacks: body?.fallbacks,
   };
 }
+
+/** The person's line as a request to the Claude API shows it: one text block, under the line's heading. */
+function claudeLine(text: string): object {
+  return {
+    role: 'user',
+    content: [
+      {type: 'text', text: expect.stringMatching(headed(text)) as string},
+    ],
+  };
+}
+
+/** Her notes of right now as a request to the Claude API shows them: a system message of their own. */
+const claudeNotes = {
+  role: 'system',
+  content: expect.stringMatching(
+    /^Right now, as you know it yourself:\n/u,
+  ) as string,
+};
 
 it("services.openai-turn: a home on the OpenAI API answers through its Responses protocol: its key as a bearer at the service's address, the service's default model until another is chosen, nothing stored, the reply streamed and offered as a function tool", async () => {
   const model = await startModelServer();
@@ -224,7 +250,7 @@ it("services.openai-reusable-prefix: through the OpenAI API, each turn's first r
   expect(third.at(-2)).not.toEqual(second.at(-2));
 });
 
-it("services.claude-turn: a home on the Claude API answers through Anthropic's Messages protocol: its key and the protocol's version in its headers at the service's address; Claude Opus 5.5 until another is chosen; the system's lines as its system prompt and the person's line as the conversation, streamed, with the room the other services give and each tool streaming its arguments as they are written, and no sampling, thinking, effort or forced tool choice asked for; Anthropic's own fallback asked for a model the setting offers and not for one typed in; her note never said, and her thought read past and never sent back", async () => {
+it("services.claude-turn: a home on the Claude API answers through Anthropic's Messages protocol: its key and the protocol's version in its headers at the service's address; Claude Opus 5.5 until another is chosen; the lines that stand on every turn as its system prompt, and the person's line, then her notes, as the conversation, streamed, with the room the other services give and each tool streaming its arguments as they are written, and no sampling, thinking, effort or forced tool choice asked for; Anthropic's own fallback asked for a model the setting offers and not for one typed in; her note never said, and her thought read past and never sent back", async () => {
   const model = await startModelServer();
   const {anthropicApiKey} = model.anthropic.settings;
   const wire = wireOf(
@@ -296,11 +322,11 @@ it("services.claude-turn: a home on the Claude API answers through Anthropic's M
   expect(body).toMatchObject({
     max_tokens: 32768,
     stream: true,
-    system: expect.stringContaining('send a message') as string,
+    system: [
+      {type: 'text', text: expect.stringContaining('send a message') as string},
+    ],
   });
-  expect(turnsOf(first)).toEqual([
-    {role: 'user', content: expect.stringMatching(headed('Hello?')) as string},
-  ]);
+  expect(turnsOf(first)).toEqual([claudeLine('Hello?'), claudeNotes]);
   expect((body['tools'] as readonly unknown[] | undefined)?.[0]).toEqual({
     name: 'send_message',
     description: expect.any(String) as string,
@@ -339,14 +365,12 @@ it("services.claude-tool-round: a tool her model calls through the Claude API go
   const turns = turnsOf(model.requests[1]);
   const blocks = (turn: number) =>
     turns[turn]?.content as readonly MessageBlock[] | undefined;
-  const id = blocks(1)?.[0]?.id;
+  const id = blocks(2)?.[0]?.id;
 
   expect(id).toEqual(expect.any(String));
   expect(turns).toEqual([
-    {
-      role: 'user',
-      content: expect.stringMatching(headed('What can you do?')) as string,
-    },
+    claudeLine('What can you do?'),
+    claudeNotes,
     {
       role: 'assistant',
       content: [{type: 'tool_use', id, name: 'runtime_plugin_list', input: {}}],
@@ -362,9 +386,101 @@ it("services.claude-tool-round: a tool her model calls through the Claude API go
       ],
     },
   ]);
-  expect(JSON.parse(blocks(2)?.[0]?.content ?? 'null')).toMatchObject({
+  expect(JSON.parse(blocks(3)?.[0]?.content ?? 'null')).toMatchObject({
     status: 'accepted',
     toolName: 'runtime.plugin.list',
+  });
+});
+
+it("services.claude-reusable-prefix: through the Claude API, every request's system prompt is the same one text block, marked to be kept and never holding her notes; each turn's request begins with all that the turn before's held ahead of her notes, unchanged and in order once its mark is taken out, then that turn's reply, marked, then the person's line, then her notes, which differ from turn to turn, so the service reads back what the turn before kept and newly keeps only what it added; what is marked is kept an hour while her heartbeat brings her a moment within one, and five minutes once it is an hour; and the round's record keeps the whole prompt and how much of it the service read back", async () => {
+  const model = await startModelServer();
+  const home = createHome({
+    'config.json': configJson({project02: model.anthropic.settings}),
+  });
+  const wire = wireOf(await startDaemon(home, model.anthropic.env));
+  const say = await converse(wire, 'mira');
+  const hour = {type: 'ephemeral', ttl: '1h'};
+  const fiveMinutes = {type: 'ephemeral'};
+  const reply = (text: string, mark: object) => ({
+    role: 'assistant',
+    content: [{type: 'text', text, cache_control: mark}],
+  });
+  // A request's messages as the next one holds them: without their mark.
+  const unmarked = (turns: readonly Turn[]) =>
+    JSON.parse(
+      JSON.stringify(turns, (key, value: unknown) =>
+        key === 'cache_control' ? undefined : value,
+      ),
+    ) as readonly Turn[];
+
+  model.answer(
+    messaged(replyUse('One.')),
+    messaged(replyUse('Two.')),
+    messagedCounting(
+      {
+        input_tokens: 40,
+        cache_read_input_tokens: 1000,
+        cache_creation_input_tokens: 200,
+      },
+      replyUse('Three.'),
+    ),
+    messaged(replyUse('Four.')),
+  );
+  await say('First?', 'first');
+  // Her notes say a thing the person leaves her as new once, then as one
+  // of the things there.
+  await wire.leaveThing('mira', {
+    name: 'A jar of honey',
+    kind: 'food',
+    place: 'flat',
+  });
+  await say('Second?', 'second');
+  await say('Third?', 'third');
+  await saveConfig(
+    wire,
+    {scope: 'character', characterId: 'mira'},
+    {kind: 'set', path: 'project02.heartbeat', value: '1h'},
+  );
+  await say('Fourth?', 'fourth');
+
+  const [first = [], second = [], third = [], fourth = []] =
+    model.requests.map(turnsOf);
+  const standing = systemOf(model.requests[0])[0]?.text;
+
+  expect(model.requests.map(systemOf)).toEqual([
+    [{type: 'text', text: standing, cache_control: hour}],
+    [{type: 'text', text: standing, cache_control: hour}],
+    [{type: 'text', text: standing, cache_control: hour}],
+    [{type: 'text', text: standing, cache_control: fiveMinutes}],
+  ]);
+  expect(standing).not.toContain('Right now, as you know it yourself:');
+  expect(first).toEqual([claudeLine('First?'), claudeNotes]);
+  expect(second).toEqual([
+    ...unmarked(first.slice(0, -1)),
+    reply('One.', hour),
+    claudeLine('Second?'),
+    claudeNotes,
+  ]);
+  expect(third).toEqual([
+    ...unmarked(second.slice(0, -1)),
+    reply('Two.', hour),
+    claudeLine('Third?'),
+    claudeNotes,
+  ]);
+  expect(fourth).toEqual([
+    ...unmarked(third.slice(0, -1)),
+    reply('Three.', fiveMinutes),
+    claudeLine('Fourth?'),
+    claudeNotes,
+  ]);
+  expect(second.at(-1)).not.toEqual(first.at(-1));
+  expect(third.at(-1)).not.toEqual(second.at(-1));
+  expect(
+    sessionRecords(home, 'mira', 'role_model_round')[2]?.['usage'],
+  ).toEqual({
+    promptTokens: 1240,
+    completionTokens: 34,
+    cachedPromptTokens: 1000,
   });
 });
 

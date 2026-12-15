@@ -5,13 +5,13 @@
 mod stream;
 
 use std::fmt;
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use p02_contracts::{
-    ChatCompletionTool, ChatMessage, Invocation, ModelOutput, ProviderAnswer, ProviderName,
-    RoleModelAdapter, TextCompletion, TextCompletionRequest, ToolCallId, WrittenCall,
-    scrub_reasoning_blocks,
+    ChatMessage, Invocation, ModelOutput, ProviderAnswer, ProviderName, RoleModelAdapter,
+    TextCompletion, TextCompletionRequest, ToolCallId, WrittenCall, scrub_reasoning_blocks,
 };
 use p02_shared::BaseUrl;
 use reqwest::Url;
@@ -53,6 +53,10 @@ pub struct AnthropicSettings {
     /// Whether a request asks for Anthropic's own fallback for a decline,
     /// which each model the setting offers takes.
     pub fallback: bool,
+    /// How many minutes apart her moments of her own come while the person
+    /// is quiet, none when her heartbeat is off: what says how long the
+    /// service keeps what her requests have in common.
+    pub heartbeat: Option<NonZeroU32>,
     /// Where the Claude API is, as a test harness names it; its own address
     /// when unset.
     pub base_url: Option<BaseUrl>,
@@ -65,8 +69,38 @@ impl fmt::Debug for AnthropicSettings {
             .field("api_key", &self.api_key.as_ref().map(|_| "[redacted]"))
             .field("model", &self.model)
             .field("fallback", &self.fallback)
+            .field("heartbeat", &self.heartbeat)
             .field("base_url", &self.base_url)
             .finish()
+    }
+}
+
+/// What a block carries to have the service keep the request up to it, and
+/// for how long after it was last read: five minutes, or an hour.
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Mark {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ttl: Option<&'static str>,
+}
+
+impl Mark {
+    /// The mark for her requests while her moments of her own come
+    /// `heartbeat` minutes apart: an hour while that brings her next moment
+    /// within one, five minutes otherwise. A moment comes a period of her
+    /// heartbeat after her last turn ended, so its request comes a little
+    /// more than a period after the one before: what is kept an hour, which
+    /// costs twice a plain read to write, lasts to it while the period is
+    /// under an hour; what is kept five minutes, a quarter more, never does,
+    /// but still serves a quick exchange and the rounds of one turn.
+    fn lasting(heartbeat: Option<NonZeroU32>) -> Self {
+        let ttl = heartbeat.filter(|minutes| minutes.get() < 60).map(|_| "1h");
+
+        Self {
+            kind: "ephemeral",
+            ttl,
+        }
     }
 }
 
@@ -76,6 +110,7 @@ pub(crate) struct AnthropicAdapter {
     endpoint: Url,
     model: String,
     fallback: bool,
+    mark: Mark,
     access: Access,
     http: Client,
     silence: Duration,
@@ -84,7 +119,8 @@ pub(crate) struct AnthropicAdapter {
 impl AnthropicAdapter {
     /// The Claude API as `settings` choose it, bounding its silence at
     /// `silence`: on the person's key, in the protocol's version, naming the
-    /// fallback's beta when it asks for the fallback.
+    /// fallback's beta when it asks for the fallback, and keeping what her
+    /// requests have in common as long as her heartbeat says.
     pub(crate) fn new(
         settings: &AnthropicSettings,
         silence: Duration,
@@ -106,6 +142,7 @@ impl AnthropicAdapter {
             endpoint: base.endpoint("messages"),
             model: settings.model.clone(),
             fallback: settings.fallback,
+            mark: Mark::lasting(settings.heartbeat),
             access: if settings.fallback {
                 access.header(ANTHROPIC_BETA, HeaderValue::from_static(FALLBACK_BETA))
             } else {
@@ -158,12 +195,7 @@ impl AnthropicAdapter {
 #[async_trait]
 impl RoleModelAdapter for AnthropicAdapter {
     async fn invoke(&self, invocation: &Invocation<'_>) -> ProviderAnswer {
-        let request = RoundRequest::new(
-            &self.model,
-            self.fallback,
-            invocation.messages(),
-            invocation.tools(),
-        );
+        let request = RoundRequest::new(&self.model, self.fallback, self.mark, invocation);
 
         self.exchange(&request)
             .await
@@ -198,12 +230,17 @@ struct RoundRequest {
 /// forced tool choice is asked for: a current model refuses each or reads
 /// it otherwise, and its own defaults suit a conversation. Nothing of the
 /// model's thinking is sent back: a round replays her earlier calls as the
-/// runtime keeps them, and the model thinks afresh.
+/// runtime keeps them, and the model thinks afresh. The service keeps what
+/// a request has in common with an earlier one from its first byte on, its
+/// tools, then its system prompt, then its conversation, but only as far as
+/// a block marked to be kept: a round marks its system prompt and the last
+/// block of the conversation before its turn, so a turn reads back what the
+/// turn before marked and newly keeps only what that turn added.
 #[derive(Serialize)]
 struct Body<'a> {
     model: &'a str,
     max_tokens: u32,
-    system: String,
+    system: [Block<'a>; 1],
     messages: Vec<Turn<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<Tool<'a>>,
@@ -212,39 +249,63 @@ struct Body<'a> {
     fallbacks: Option<&'static str>,
 }
 
-/// One message of the conversation, under its role.
+/// One message of the conversation, under its role: a message of the
+/// person's or hers as its blocks, and a system message as its text, which
+/// the protocol never takes a mark on.
 #[derive(Serialize)]
 #[serde(tag = "role", rename_all = "snake_case")]
 enum Turn<'a> {
-    User { content: Content<'a> },
+    User { content: Vec<Block<'a>> },
     Assistant { content: Vec<Block<'a>> },
     System { content: String },
 }
 
-/// What a message of the person's holds: a line, or the results of her
-/// calls.
-#[derive(Serialize)]
-#[serde(untagged)]
-enum Content<'a> {
-    Text(&'a str),
-    Results(Vec<Block<'a>>),
+impl<'a> Turn<'a> {
+    /// A line of the person's, as one text block: the same bytes whether it
+    /// carries a mark or not.
+    fn line(text: &'a str) -> Self {
+        Self::User {
+            content: vec![Block::Text {
+                text,
+                cache_control: None,
+            }],
+        }
+    }
 }
 
+/// A block of a message, with the mark it carries when the request is to be
+/// kept up to it.
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Block<'a> {
     Text {
         text: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<Mark>,
     },
     ToolUse {
         id: ToolCallId,
         name: String,
         input: Map<String, Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<Mark>,
     },
     ToolResult {
         tool_use_id: ToolCallId,
         content: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<Mark>,
     },
+}
+
+impl Block<'_> {
+    fn mark(&mut self, mark: Mark) {
+        let (Self::Text { cache_control, .. }
+        | Self::ToolUse { cache_control, .. }
+        | Self::ToolResult { cache_control, .. }) = self;
+
+        *cache_control = Some(mark);
+    }
 }
 
 /// A tool as the protocol offers one, its arguments streamed as the model
@@ -260,19 +321,19 @@ struct Tool<'a> {
 }
 
 impl RoundRequest {
-    fn new(
-        model: &str,
-        fallback: bool,
-        messages: &[ChatMessage],
-        tools: &[ChatCompletionTool],
-    ) -> Self {
+    fn new(model: &str, fallback: bool, mark: Mark, invocation: &Invocation<'_>) -> Self {
+        let tools = invocation.tools();
         let mappings = provider_names(tools);
-        let (system, messages) = conversation(messages, &mappings);
+        let (standing, earlier, this_turn) = invocation.parts();
+        let system = system_prompt(standing);
         let bytes = json_text(&Body {
             model,
             max_tokens: MAX_OUTPUT_TOKENS,
-            system,
-            messages,
+            system: [Block::Text {
+                text: &system,
+                cache_control: Some(mark),
+            }],
+            messages: conversation(earlier, this_turn, &mappings, mark),
             tools: tools
                 .iter()
                 .map(|tool| Tool {
@@ -293,23 +354,16 @@ impl RoundRequest {
 
 /// A plain completion's body, exactly as it goes on the wire: its
 /// instructions as the system prompt and its input as the person's line,
-/// no tools, streamed as every request is.
+/// no tools, streamed as every request is, and nothing marked to be kept.
 fn completion_request(model: &str, fallback: bool, request: &TextCompletionRequest) -> Vec<u8> {
-    let messages = [
-        ChatMessage::System {
-            content: request.instructions.clone(),
-        },
-        ChatMessage::User {
-            content: request.input.clone(),
-        },
-    ];
-    let (system, messages) = conversation(&messages, &[]);
-
     json_text(&Body {
         model,
         max_tokens: MAX_OUTPUT_TOKENS,
-        system,
-        messages,
+        system: [Block::Text {
+            text: &request.instructions,
+            cache_control: None,
+        }],
+        messages: vec![Turn::line(&request.input)],
         tools: Vec::new(),
         stream: true,
         fallbacks: fallback.then_some("default"),
@@ -317,38 +371,74 @@ fn completion_request(model: &str, fallback: bool, request: &TextCompletionReque
     .into_bytes()
 }
 
-/// The messages as the protocol takes them: the lines before the first of
-/// the person's or hers as the system prompt, and each later line under its
-/// role; her calls as tool uses under the names the tools go by, each with
-/// the arguments the runtime ran it on, and each round's results as one
-/// message of the person's, each tied to its call by the id the request
-/// shows for it. A later system or developer line goes as the protocol's
-/// own system message, which the protocol takes only after a message of the
-/// person's and before one of hers or last, never two in a row: such a line
-/// waits for a message of the person's to end, the one before it or a later
-/// one, and goes just before her next message, or last, joined to any line
-/// waiting with it.
-fn conversation<'a>(
-    messages: &'a [ChatMessage],
-    mappings: &[ToolNameMapping],
-) -> (String, Vec<Turn<'a>>) {
-    let mut system = Vec::new();
-    let mut waiting = Vec::new();
-    let mut turns = Vec::new();
-    let mut ids = CallIds::default();
+/// The lines that stand on every turn as one system prompt.
+fn system_prompt(standing: &[ChatMessage]) -> String {
+    standing
+        .iter()
+        .filter_map(|message| match message {
+            ChatMessage::System { content } | ChatMessage::Developer { content } => {
+                Some(content.as_str())
+            }
+            ChatMessage::User { .. } | ChatMessage::Assistant { .. } | ChatMessage::Tool { .. } => {
+                None
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
 
-    for message in messages {
+/// The conversation before this turn, `earlier`, then `this_turn`, as the
+/// protocol takes them, with `mark` on the last block of the conversation
+/// before this turn, when there is one: each line under its role, a line of
+/// the person's as one text block; her calls as tool uses under the names
+/// the tools go by, each with the arguments the runtime ran it on, and each
+/// round's results as one message of the person's, each tied to its call by
+/// the id the request shows for it. A system or developer line goes as the
+/// protocol's own system message, which the protocol takes only after a
+/// message of the person's and before one of hers or last, never two in a
+/// row: such a line waits for a message of the person's to end, the one
+/// before it or a later one, and goes just before her next message, or
+/// last, joined to any line waiting with it. This turn's notes, first in
+/// it, so go after the line it opens with, on a first turn too.
+fn conversation<'a>(
+    earlier: &'a [ChatMessage],
+    this_turn: &'a [ChatMessage],
+    mappings: &[ToolNameMapping],
+    mark: Mark,
+) -> Vec<Turn<'a>> {
+    let mut conversation = Conversation::default();
+
+    for message in earlier {
+        conversation.add(message, mappings);
+    }
+
+    conversation.mark_last(mark);
+
+    for message in this_turn {
+        conversation.add(message, mappings);
+    }
+
+    conversation.send_waiting();
+    conversation.turns
+}
+
+/// A request's conversation as it is made, message by message: its turns,
+/// the system lines waiting for a message of the person's to end, and the
+/// ids the request shows for her calls.
+#[derive(Default)]
+struct Conversation<'a> {
+    turns: Vec<Turn<'a>>,
+    waiting: Vec<&'a str>,
+    ids: CallIds,
+}
+
+impl<'a> Conversation<'a> {
+    fn add(&mut self, message: &'a ChatMessage, mappings: &[ToolNameMapping]) {
         match message {
             ChatMessage::System { content } | ChatMessage::Developer { content } => {
-                if turns.is_empty() {
-                    system.push(content.as_str());
-                } else {
-                    waiting.push(content.as_str());
-                }
+                self.waiting.push(content.as_str());
             }
-            ChatMessage::User { content } => turns.push(Turn::User {
-                content: Content::Text(content),
-            }),
+            ChatMessage::User { content } => self.turns.push(Turn::line(content)),
             ChatMessage::Assistant {
                 content,
                 tool_calls,
@@ -356,21 +446,25 @@ fn conversation<'a>(
                 let blocks: Vec<Block<'a>> = content
                     .as_deref()
                     .filter(|content| !content.is_empty())
-                    .map(|text| Block::Text { text })
+                    .map(|text| Block::Text {
+                        text,
+                        cache_control: None,
+                    })
                     .into_iter()
                     .chain(tool_calls.iter().map(|call| Block::ToolUse {
-                        id: ids.shown(call.id()),
+                        id: self.ids.shown(call.id()),
                         name: provider_name(&call.function().name, mappings),
                         input: serde_json::from_str(&call.function().arguments).unwrap_or_default(),
+                        cache_control: None,
                     }))
                     .collect();
 
                 if !blocks.is_empty() {
-                    if matches!(turns.last(), Some(Turn::User { .. })) {
-                        send_waiting(&mut turns, &mut waiting);
+                    if matches!(self.turns.last(), Some(Turn::User { .. })) {
+                        self.send_waiting();
                     }
 
-                    turns.push(Turn::Assistant { content: blocks });
+                    self.turns.push(Turn::Assistant { content: blocks });
                 }
             }
             ChatMessage::Tool {
@@ -378,35 +472,43 @@ fn conversation<'a>(
                 tool_call_id,
             } => {
                 let result = Block::ToolResult {
-                    tool_use_id: ids.shown(tool_call_id),
+                    tool_use_id: self.ids.shown(tool_call_id),
                     content,
+                    cache_control: None,
                 };
 
-                match turns.last_mut() {
-                    Some(Turn::User {
-                        content: Content::Results(results),
-                    }) => results.push(result),
-                    _ => turns.push(Turn::User {
-                        content: Content::Results(vec![result]),
+                match self.turns.last_mut() {
+                    Some(Turn::User { content: results })
+                        if matches!(results.last(), Some(Block::ToolResult { .. })) =>
+                    {
+                        results.push(result);
+                    }
+                    _ => self.turns.push(Turn::User {
+                        content: vec![result],
                     }),
                 }
             }
         }
     }
 
-    send_waiting(&mut turns, &mut waiting);
+    /// Marks the last block so far with `mark`, when there is one.
+    fn mark_last(&mut self, mark: Mark) {
+        if let Some(Turn::User { content } | Turn::Assistant { content }) = self.turns.last_mut()
+            && let Some(block) = content.last_mut()
+        {
+            block.mark(mark);
+        }
+    }
 
-    (system.join("\n\n"), turns)
-}
-
-/// Sends the system lines waiting, if any, as one system message, joined
-/// as the system prompt joins its parts.
-fn send_waiting(turns: &mut Vec<Turn<'_>>, waiting: &mut Vec<&str>) {
-    if !waiting.is_empty() {
-        turns.push(Turn::System {
-            content: waiting.join("\n\n"),
-        });
-        waiting.clear();
+    /// Sends the system lines waiting, if any, as one system message, joined
+    /// as the system prompt joins its parts.
+    fn send_waiting(&mut self) {
+        if !self.waiting.is_empty() {
+            self.turns.push(Turn::System {
+                content: self.waiting.join("\n\n"),
+            });
+            self.waiting.clear();
+        }
     }
 }
 
@@ -480,87 +582,144 @@ mod tests {
 
     use crate::transport::PROVIDER_SILENCE;
 
-    /// A system line after the conversation began waits for a message of
-    /// the person's to end: this turn's notes, after her last reply or after
-    /// a line she left unanswered, go after the line the turn opens with,
-    /// before her round, and the note about an unusable reply, with no round
-    /// before it, joins them.
+    fn system(content: &str) -> ChatMessage {
+        ChatMessage::System {
+            content: content.to_owned(),
+        }
+    }
+
+    fn line(content: &str) -> ChatMessage {
+        ChatMessage::User {
+            content: content.to_owned(),
+        }
+    }
+
+    /// A round of hers that searched her memory, the call under the
+    /// runtime's id `id`.
+    fn search(id: &ToolCallId) -> ChatMessage {
+        ChatMessage::Assistant {
+            content: None,
+            tool_calls: vec![ChatToolCall::new(
+                id.clone(),
+                ChatFunctionCall {
+                    name: "memory.search".to_owned(),
+                    arguments: "{}".to_owned(),
+                },
+            )],
+        }
+    }
+
+    /// What the search under `id` found.
+    fn found(id: &ToolCallId) -> ChatMessage {
+        ChatMessage::Tool {
+            content: "{}".to_owned(),
+            tool_call_id: id.clone(),
+        }
+    }
+
+    /// The conversation before this turn, `earlier`, and `this_turn` as a
+    /// request sends them, for a character whose heartbeat is off.
+    fn sent(earlier: &[ChatMessage], this_turn: &[ChatMessage]) -> Value {
+        serde_json::to_value(conversation(earlier, this_turn, &[], Mark::lasting(None))).unwrap()
+    }
+
+    /// A system line waits for a message of the person's to end: this
+    /// turn's notes, after her last reply or after a line she left
+    /// unanswered, go after the line the turn opens with, before her round,
+    /// and the note about an unusable reply, with no round before it, joins
+    /// them.
     #[test]
     fn this_turn_s_notes_wait_for_the_line_the_turn_opens_with_and_a_note_after_it_joins_them() {
-        let system = |content: &str| ChatMessage::System {
-            content: content.to_owned(),
-        };
-        let line = |content: &str| ChatMessage::User {
-            content: content.to_owned(),
-        };
         let id = ToolCallId::new("evt.trace.round-1.1.memory.search").unwrap();
-        let sent = |messages: &[ChatMessage]| {
-            let (system, turns) = conversation(messages, &[]);
-
-            (system, serde_json::to_value(turns).unwrap())
-        };
+        let kept = json!({"type": "ephemeral"});
 
         assert_eq!(
-            sent(&[
-                system("You are Mira."),
-                line("Hello?"),
-                ChatMessage::Assistant {
-                    content: Some("Hi.".to_owned()),
-                    tool_calls: Vec::new(),
-                },
-                system("It is raining."),
-                line("Still there?"),
-                ChatMessage::Assistant {
-                    content: None,
-                    tool_calls: vec![ChatToolCall::new(
-                        id.clone(),
-                        ChatFunctionCall {
-                            name: "memory.search".to_owned(),
-                            arguments: "{}".to_owned(),
-                        },
-                    )],
-                },
-                ChatMessage::Tool {
-                    content: "{}".to_owned(),
-                    tool_call_id: id,
-                },
-            ]),
-            (
-                "You are Mira.".to_owned(),
-                json!([
-                    {"role": "user", "content": "Hello?"},
-                    {"role": "assistant", "content": [{"type": "text", "text": "Hi."}]},
-                    {"role": "user", "content": "Still there?"},
-                    {"role": "system", "content": "It is raining."},
-                    {
-                        "role": "assistant",
-                        "content": [
-                            {"type": "tool_use", "id": "call_1", "name": "memory_search", "input": {}},
-                        ],
+            sent(
+                &[
+                    line("Hello?"),
+                    ChatMessage::Assistant {
+                        content: Some("Hi.".to_owned()),
+                        tool_calls: Vec::new(),
                     },
-                    {
-                        "role": "user",
-                        "content": [{"type": "tool_result", "tool_use_id": "call_1", "content": "{}"}],
-                    },
-                ])
-            )
+                ],
+                &[
+                    system("It is raining."),
+                    line("Still there?"),
+                    search(&id),
+                    found(&id),
+                ],
+            ),
+            json!([
+                {"role": "user", "content": [{"type": "text", "text": "Hello?"}]},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "Hi.", "cache_control": kept}],
+                },
+                {"role": "user", "content": [{"type": "text", "text": "Still there?"}]},
+                {"role": "system", "content": "It is raining."},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "tool_use", "id": "call_1", "name": "memory_search", "input": {}},
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "call_1", "content": "{}"}],
+                },
+            ])
         );
         assert_eq!(
-            sent(&[
-                system("You are Mira."),
-                line("Hello?"),
-                system("It is raining."),
-                line("Still there?"),
-                system("That did not go through."),
-            ]),
-            (
-                "You are Mira.".to_owned(),
-                json!([
-                    {"role": "user", "content": "Hello?"},
-                    {"role": "user", "content": "Still there?"},
-                    {"role": "system", "content": "It is raining.\n\nThat did not go through."},
-                ])
-            )
+            sent(
+                &[line("Hello?")],
+                &[
+                    system("It is raining."),
+                    line("Still there?"),
+                    system("That did not go through."),
+                ],
+            ),
+            json!([
+                {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "Hello?", "cache_control": kept}],
+                },
+                {"role": "user", "content": [{"type": "text", "text": "Still there?"}]},
+                {"role": "system", "content": "It is raining.\n\nThat did not go through."},
+            ])
+        );
+    }
+
+    /// The conversation before this turn carries its mark on its last
+    /// block, the result of a call of hers when a round of hers ends it.
+    #[test]
+    fn the_conversation_before_this_turn_is_marked_on_its_last_block_a_result_when_one_ends_it() {
+        let id = ToolCallId::new("evt.trace.round-1.1.memory.search").unwrap();
+
+        assert_eq!(
+            sent(
+                &[line("Hello?"), search(&id), found(&id)],
+                &[system("It is raining."), line("Still there?")],
+            ),
+            json!([
+                {"role": "user", "content": [{"type": "text", "text": "Hello?"}]},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "tool_use", "id": "call_1", "name": "memory_search", "input": {}},
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": "call_1",
+                        "content": "{}",
+                        "cache_control": {"type": "ephemeral"},
+                    }],
+                },
+                {"role": "user", "content": [{"type": "text", "text": "Still there?"}]},
+                {"role": "system", "content": "It is raining."},
+            ])
         );
     }
 
@@ -572,6 +731,7 @@ mod tests {
                     api_key: Some("sk-ant-key".to_owned()),
                     model: "claude-opus-5-5".to_owned(),
                     fallback: true,
+                    heartbeat: None,
                     base_url: base_url.map(|base| BaseUrl::parse(base).unwrap()),
                 },
                 PROVIDER_SILENCE,

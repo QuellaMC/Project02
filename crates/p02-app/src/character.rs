@@ -1632,6 +1632,7 @@ pub(crate) fn model(
             api_key: host.anthropic_api_key.clone(),
             model: host.anthropic_model.clone(),
             fallback: host.anthropic_fallback(),
+            heartbeat: host.heartbeat,
             base_url: world.anthropic_api.clone(),
         }),
         RoleModelProvider::Nvidia => ServiceSettings::Nvidia(NvidiaSettings {

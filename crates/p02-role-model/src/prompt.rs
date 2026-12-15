@@ -146,16 +146,31 @@ impl InputEnvelope {
     }
 }
 
-/// A rendered model call: the wire messages and the tools.
+/// A rendered model call: the wire messages, where the lines that stand on
+/// every turn end among them and where this turn begins, and the tools.
 #[derive(Debug)]
 pub(crate) struct Prompt {
     messages: Vec<ChatMessage>,
+    standing: usize,
+    turn: usize,
     tools: Vec<ChatCompletionTool>,
 }
 
 impl Prompt {
     pub(crate) fn messages(&self) -> &[ChatMessage] {
         &self.messages
+    }
+
+    /// How many of the messages stand on every turn: the persona and the
+    /// protocol, the tool protocol and the curated notes.
+    pub(crate) fn standing(&self) -> usize {
+        self.standing
+    }
+
+    /// Where this turn begins among the messages, after the conversation
+    /// before it: its notes, then the message it opens with.
+    pub(crate) fn turn(&self) -> usize {
+        self.turn
     }
 
     pub(crate) fn tools(&self) -> &[ChatCompletionTool] {
@@ -206,6 +221,8 @@ pub(crate) fn render(
 
     messages.extend(curated_context(prepared).map(system));
 
+    let standing = messages.len();
+
     if let Some(summary) = prepared.context_summary() {
         messages.push(ChatMessage::User {
             content: fenced(
@@ -220,6 +237,9 @@ pub(crate) fn render(
             .iter()
             .flat_map(|turn| turn_messages(turn, apps, clock)),
     );
+
+    let turn = messages.len();
+
     messages.extend(runtime_context(prepared).map(system));
 
     let (recalled, untrusted) = plugin_context(prepared, person);
@@ -251,6 +271,8 @@ pub(crate) fn render(
 
     Prompt {
         messages,
+        standing,
+        turn,
         tools: envelope
             .tool_definitions()
             .iter()
