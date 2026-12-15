@@ -312,19 +312,15 @@ impl Resident {
     }
 
     /// What happens to her by itself until `now`, worked through in order,
-    /// each at its own instant: awake, she falls asleep the instant her
-    /// tiredness is full; asleep, she wakes once she has slept as long as
-    /// the most tired needs to be rested, however tired she went to sleep.
-    /// Nothing happens by itself to one with no needs, or with them off.
+    /// each at its own instant: asleep, she wakes once she has slept a full
+    /// rest, however tired she went to sleep, with needs or without, on or
+    /// off, so that every sleep ends by itself; awake, she falls asleep the
+    /// instant her tiredness is full, only while she has needs and they are
+    /// on.
     pub(crate) fn lived_until(&mut self, now: &Timestamp) -> Vec<(Timestamp, Deed)> {
         let mut happened = Vec::new();
 
-        while let Some(at) = self
-            .needs
-            .as_ref()
-            .and_then(|needs| needs.turns(self.slept()))
-            .filter(|at| at <= now)
-        {
+        while let Some(at) = self.turns().filter(|at| at <= now) {
             let deed = if self.is_asleep() {
                 self.woke(&at);
                 Deed::WokeUp
@@ -337,6 +333,16 @@ impl Resident {
         }
 
         happened
+    }
+
+    /// The instant the next thing happens to her by itself: asleep, she has
+    /// slept a full rest; awake, her tiredness is full, none while she has
+    /// no needs or has them off.
+    fn turns(&self) -> Option<Timestamp> {
+        match self.slept() {
+            Some(slept) => rested(slept),
+            None => self.needs.as_ref()?.worn_out(),
+        }
     }
 
     /// Her needs eased at `at` by what `relief` brings down of each, a need
@@ -564,14 +570,10 @@ impl Needs {
         self.as_of = at.clone();
     }
 
-    /// The instant the next thing happens to her by itself. Awake, her
-    /// tiredness is full, from the instant they are at. Asleep since
-    /// `slept`, she has slept as long as full tiredness takes to be gone:
-    /// a sleep she went to hardly tired lasts as long, since its end is
-    /// hers, or her alarm's, before it is her body's. Never sooner than the
-    /// instant they are at, which is later when they were off, or are new.
-    /// None while they are off.
-    fn turns(&self, slept: Option<&Timestamp>) -> Option<Timestamp> {
+    /// The instant her tiredness is full, she awake all the while from the
+    /// instant they are at: none while they are off, or she has no
+    /// tiredness.
+    fn worn_out(&self) -> Option<Timestamp> {
         if !self.on {
             return None;
         }
@@ -580,21 +582,12 @@ impl Needs {
             .levels
             .iter()
             .find(|level| level.growth == Growth::Listed(Need::TIREDNESS))?;
-        let (from, distance, pace) = match slept {
-            Some(slept) => (slept, FULL, tiredness.pace(true)),
-            None => (
-                &self.as_of,
-                FULL.saturating_sub(tiredness.strength),
-                tiredness.pace(false),
-            ),
-        };
-        let millis = (u128::from(distance) * HOUR_IN_HUNDREDTHS.unsigned_abs())
-            .div_ceil(pace.unsigned_abs());
-        let at = i64::try_from(millis)
-            .ok()?
-            .checked_add(from.unix_millis())?;
 
-        Timestamp::from_unix_millis(at.max(self.as_of.unix_millis()))
+        reached(
+            &self.as_of,
+            FULL.saturating_sub(tiredness.strength),
+            tiredness.pace(false),
+        )
     }
 
     /// Each need she has and no level for, as `package` says, begins at
@@ -689,6 +682,31 @@ impl Level {
 
         u32::try_from(strength).expect("a strength held within nothing and full is a u32")
     }
+}
+
+/// The instant one asleep since `slept` has slept a full rest: as long as
+/// full tiredness takes to be gone at the pace it falls while she sleeps,
+/// which no ratio changes, so a rest is as long for every character.
+fn rested(slept: &Timestamp) -> Option<Timestamp> {
+    reached(
+        slept,
+        FULL,
+        i128::from(Need::TIREDNESS.asleep) * i128::from(ORDINARY),
+    )
+}
+
+/// The instant a strength that moves by `pace` an hour, in hundredths, has
+/// moved by `distance` since `from`: rounded up, so that it has gone all the
+/// way by then. None past the last instant a timestamp holds.
+fn reached(from: &Timestamp, distance: u32, pace: i128) -> Option<Timestamp> {
+    let millis =
+        (u128::from(distance) * HOUR_IN_HUNDREDTHS.unsigned_abs()).div_ceil(pace.unsigned_abs());
+
+    Timestamp::from_unix_millis(
+        i64::try_from(millis)
+            .ok()?
+            .checked_add(from.unix_millis())?,
+    )
 }
 
 impl Serialize for Needs {
@@ -908,39 +926,87 @@ mod tests {
                 since: at("2026-12-09T08:36:13.588Z"),
             })
         );
+    }
 
-        let mut rested = mira(&midnight);
-
-        rested.fell_asleep(&midnight);
-        assert_eq!(
-            rested.clone().lived_until(&at("2026-12-07T09:26:02.264Z")),
-            [],
-            "one who went to sleep hardly tired sleeps as long"
-        );
-        assert_eq!(
-            rested.lived_until(&at("2026-12-07T12:00:00.000Z")),
-            [(at("2026-12-07T09:26:02.265Z"), Deed::WokeUp)]
-        );
-
+    #[test]
+    fn asleep_she_wakes_a_full_rest_after_she_slept_whatever_her_needs_and_only_with_them_on_falls_asleep_by_herself()
+     {
+        let midnight = at("2026-12-07T00:00:00.000Z");
+        let two = at("2026-12-07T02:00:00.000Z");
+        let rested = at("2026-12-07T09:26:02.265Z");
+        let three_days = at("2026-12-10T00:00:00.000Z");
         let mut without = Resident::new(Identifier::new("flat").unwrap(), &midnight);
+        let mut on = mira(&midnight);
         let mut off = mira(&midnight);
+        let mut off_asleep = mira(&midnight);
+        let mut on_asleep = mira(&midnight);
 
         off.switched(false, &midnight).unwrap();
+        on_asleep.switched(false, &midnight).unwrap();
 
-        for (who, her) in [("without needs", &mut without), ("with them off", &mut off)] {
-            assert_eq!(her.lived_until(&three_days), [], "{who}, awake");
+        for her in [
+            &mut without,
+            &mut on,
+            &mut off,
+            &mut off_asleep,
+            &mut on_asleep,
+        ] {
             her.fell_asleep(&midnight);
-            assert_eq!(her.lived_until(&three_days), [], "{who}, asleep");
-            assert!(her.is_asleep(), "{who}");
         }
 
-        let noon = at("2026-12-09T12:00:00.000Z");
+        off_asleep.switched(false, &two).unwrap();
+        on_asleep.switched(true, &two).unwrap();
 
-        off.switched(true, &noon).unwrap();
+        let stood = felt(&off_asleep, &two);
+
         assert_eq!(
-            off.lived_until(&three_days),
-            [(noon, Deed::WokeUp)],
-            "she had slept as long while they were off, and wakes when they are on again"
+            without.clone().lived_until(&at("2026-12-06T23:00:00.000Z")),
+            [],
+            "a clock that went back is no time slept"
+        );
+
+        for (who, her) in [
+            ("without needs", &mut without),
+            ("with them on, hardly tired", &mut on),
+            ("with them off", &mut off),
+            ("with them switched off as she slept", &mut off_asleep),
+            ("with them switched on as she slept", &mut on_asleep),
+        ] {
+            assert_eq!(
+                her.clone().lived_until(&at("2026-12-07T09:26:02.264Z")),
+                [],
+                "{who}, a moment before"
+            );
+            assert_eq!(
+                her.lived_until(&rested),
+                [(rested.clone(), Deed::WokeUp)],
+                "{who}"
+            );
+        }
+
+        assert_eq!(
+            felt(&off_asleep, &three_days),
+            stood,
+            "her needs stood still from the moment they were off, waking too"
+        );
+
+        for (who, her) in [("without needs", &mut without), ("with them off", &mut off)] {
+            assert_eq!(
+                her.lived_until(&three_days),
+                [],
+                "{who}, awake, she does not fall asleep by herself"
+            );
+        }
+
+        let mut away = Resident::new(Identifier::new("flat").unwrap(), &midnight);
+
+        away.fell_asleep(&midnight);
+        away.moved_out(&two);
+        away.returned(&at("2026-12-07T12:00:00.000Z"));
+        assert_eq!(
+            away.lived_until(&three_days),
+            [(at("2026-12-07T19:26:02.265Z"), Deed::WokeUp)],
+            "the ten hours she lived elsewhere are no time slept"
         );
     }
 }

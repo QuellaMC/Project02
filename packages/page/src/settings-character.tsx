@@ -525,7 +525,7 @@ function HerHeartbeat({
   return (
     <Group
       title="Heartbeat"
-      footer="How often she gets a moment of her own while you are quiet, to think, use what she has, or write to you. Asleep, she gets one an hour. Each moment uses your AI model."
+      footer="How often she gets a moment of her own while you are quiet, to think, use what she has, or write to you. Asleep, she gets none. Each moment uses your AI model."
     >
       <MenuRow
         ctx={ctx}

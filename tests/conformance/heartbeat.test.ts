@@ -50,12 +50,14 @@ import {
 const minute = 100;
 /** A heartbeat of a quarter of an hour, in milliseconds. */
 const heartbeat = 15 * minute;
-/** An hour, in milliseconds: how far apart her moments come while she is asleep. */
+/** An hour, in milliseconds. */
 const hour = 60 * minute;
+/** How long the stream is silent before each ping, in milliseconds. */
+const ping = 500;
 const shortened = {PROJECT02_TEST_DURATIONS: `minute=${String(minute)}`};
 /** The minute shortened, and a ping each half second the stream is silent: a clock to outlast a heartbeat by. */
 const pinging = {
-  PROJECT02_TEST_DURATIONS: `minute=${String(minute)},ping=500`,
+  PROJECT02_TEST_DURATIONS: `minute=${String(minute)},ping=${String(ping)}`,
 };
 const mira = {scope: 'character', characterId: 'mira'} as const;
 const nova = {scope: 'character', characterId: 'nova'} as const;
@@ -74,7 +76,7 @@ function heartbeatHome(model: ModelServer): string {
   });
 }
 
-/** A daemon at the shortened minute, of a home where Mira answers through `model` at the heartbeat she has unless she chooses one, and her world says her needs stood a minute ago as `levels` says; her thread with the person is not open yet, so no moment of hers has begun. */
+/** A daemon at the shortened minute, pinging while its stream is silent, of a home where Mira answers through `model` at the heartbeat she has unless she chooses one, and her world says her needs stood a minute ago as `levels` says; her thread with the person is not open yet, so no moment of hers has begun. */
 async function needing(
   model: ModelServer,
   levels: Readonly<Record<string, object>>,
@@ -82,7 +84,7 @@ async function needing(
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
   });
-  const daemon = await startDaemon(home, shortened);
+  const daemon = await startDaemon(home, pinging);
   const wire = wireOf(daemon);
 
   await wire.world('mira');
@@ -581,19 +583,22 @@ it("heartbeat.setting: off means no moment, each character's heartbeat is her ow
   });
 });
 
-it('heartbeat.asleep: once she goes to sleep in a moment of her own, her next comes an hour after it, not five minutes, and finds her asleep', async () => {
+it("heartbeat.asleep: once she goes to sleep in a moment of her own, no moment of hers comes while she sleeps: the stream silent for over an hour, the next request the model gets is the turn of the person's line, whose note says she is asleep", async () => {
   const model = await startModelServer();
   const {wire, events} = await needing(model, {});
 
-  model.answer(calling(['world_sleep', {}]), nothing, nothing);
-  await conversationOf(wire, 'mira');
+  model.answer(calling(['world_sleep', {}]), nothing);
+
+  const say = await converse(wire, 'mira');
+
   await nextMoment(events);
-
-  const slept = performance.now();
-
-  await events.next(own('turn_running'));
-  expect(performance.now() - slept).toBeGreaterThanOrEqual(hour / 2);
-  await events.next(own('turn_completed'));
+  await silent(events, hour / ping + 1);
+  model.answer(reply('Mm.'));
+  await say('Asleep?', 'asleep');
+  expect(messagesOf(model.requests[2]).at(-1)).toMatchObject({
+    role: 'user',
+    content: expect.stringMatching(headed('Asleep?')) as string,
+  });
   expect(herself(model.requests[2])).toBe(
     '- You are asleep. You fell asleep just now.',
   );
