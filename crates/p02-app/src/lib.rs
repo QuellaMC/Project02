@@ -8,6 +8,7 @@ mod confirmation;
 mod connections;
 mod daemon;
 mod history;
+mod keeper;
 mod outcome;
 mod packages;
 mod pairing;

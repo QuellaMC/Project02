@@ -1431,10 +1431,11 @@ export type WorldEnough = { left: number, of: number, };
 
 /**
  * A line of a world's journal: when, whose deed it was, what happened,
- * the place and the thing it was about, and, on a line that says she
- * started doing something, what she started, in her words.
+ * the place and the thing it was about, on a line that says she started
+ * doing something, what she started, in her words, and whether her world
+ * was kept in step with what she wrote by it, absent when it was not.
  */
-export type WorldEntry = { when: Timestamp, who: WorldHand, what: WorldDeed, place: WorldNamed, thing?: WorldNamed, doing?: WorldWords, };
+export type WorldEntry = { when: Timestamp, who: WorldHand, what: WorldDeed, place: WorldNamed, thing?: WorldNamed, doing?: WorldWords, kept?: boolean, };
 
 /**
  * A hand that changes a world: the world itself, the person, a

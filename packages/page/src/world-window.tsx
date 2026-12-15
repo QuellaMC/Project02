@@ -633,7 +633,7 @@ function ThingRow({
   );
 }
 
-/** A line of the journal: who, what happened with the name it names in semibold, and when. A reader of the screen hears who it was, which a plugin's line says in its words. */
+/** A line of the journal: who, what happened with the name it names in semibold, From her words after it, quiet, on a line her world was kept in step with what she wrote by, and when. A reader of the screen hears who it was, which a plugin's line says in its words. */
 function LineRow({line}: {readonly line: Line}) {
   const {who} = line;
 
@@ -661,6 +661,9 @@ function LineRow({line}: {readonly line: Line}) {
           </>
         )}
       </span>
+      {line.kept === true ? (
+        <span className="ui-value">From her words</span>
+      ) : null}
       <span className="ui-value">{line.when}</span>
     </div>
   );

@@ -167,8 +167,9 @@ pub struct WorldDoing {
 }
 
 /// A line of a world's journal: when, whose deed it was, what happened,
-/// the place and the thing it was about, and, on a line that says she
-/// started doing something, what she started, in her words.
+/// the place and the thing it was about, on a line that says she started
+/// doing something, what she started, in her words, and whether her world
+/// was kept in step with what she wrote by it, absent when it was not.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
@@ -181,6 +182,9 @@ pub struct WorldEntry {
     pub thing: Option<WorldNamed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub doing: Option<WorldWords>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>")]
+    pub kept: bool,
 }
 
 /// What a line of the journal says happened: she went somewhere, made a
