@@ -27,7 +27,7 @@ use stream::{Completion, Flow, StreamFold};
 /// What the person and a failure's words call the service.
 const NVIDIA: &str = "NVIDIA";
 const CLOUD: &str = "https://integrate.api.nvidia.com/v1";
-const DEFAULT_MODEL: &str = "nvidia/nemotron-3-nano-30b-a3b";
+const DEFAULT_MODEL: &str = "nvidia/nemotron-3.5-lightning-30b-a3b";
 const MAX_TOKENS: u32 = 16_384;
 const REASONING_BUDGET: u32 = 16_384;
 
@@ -38,7 +38,7 @@ const TERMINAL_FINISH_REASONS: [&str; 2] = ["stop", "tool_calls"];
 #[derive(Clone, Default)]
 pub struct NvidiaSettings {
     pub api_key: Option<String>,
-    /// The model to ask; NVIDIA's Nemotron 3 Nano when unset.
+    /// The model to ask; the provider's default when unset.
     pub model: Option<String>,
     /// A server of one's own that speaks the same wire; NVIDIA's cloud
     /// when unset.
