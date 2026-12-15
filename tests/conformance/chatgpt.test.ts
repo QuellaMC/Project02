@@ -652,7 +652,7 @@ it("chatgpt.own-plan: a character whose own settings choose the ChatGPT plan thi
     {
       path: '/v1/chat/completions',
       authorization: `Bearer ${model.settings.nvidiaApiKey}`,
-      model: 'nvidia/nemotron-3-nano-30b-a3b',
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     },
     {
       path: '/chatgpt/responses',
