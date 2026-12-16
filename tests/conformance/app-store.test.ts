@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {
+  at,
   entryOf,
   fileOf,
   lookup,
@@ -19,11 +20,12 @@ import {configJson, createHome} from './harness/home.ts';
 import {exchange, jsonFrom} from './harness/http.ts';
 import {
   calling,
-  messagesOf,
+  rejected,
   reply,
   startModelServer,
+  systemLines,
+  toolNames,
   toolResults,
-  type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
 import {converse, saveConfig, wireOf} from './harness/wire.ts';
@@ -70,31 +72,11 @@ function phoneData(home: string): string {
   return join(home, 'character-data', 'mira', 'plugin-data', 'phone');
 }
 
-/** `app` at `version`, the rest of it as it is. */
-function at(app: App, version: string): App {
-  return {...app, manifest: {...app.manifest, version}};
-}
-
 /** The ids of her apps, as a client reads her phone. */
 function appsOf(phone: unknown): readonly string[] {
   return (phone as {readonly apps: readonly {readonly id: string}[]}).apps.map(
     app => app.id,
   );
-}
-
-/** The lines of the system messages the model was shown. */
-function systemLines(request: ModelRequest | undefined): readonly string[] {
-  return messagesOf(request)
-    .filter(message => message.role === 'system')
-    .flatMap(message => String(message.content).split('\n'));
-}
-
-function toolNames(request: ModelRequest | undefined): readonly string[] {
-  return (
-    request?.body as {
-      readonly tools: readonly {readonly function: {readonly name: string}}[];
-    }
-  ).tools.map(tool => tool.function.name);
 }
 
 it('store.look-through: before she opens the App Store a look at it says so; her note names it; her opening it reads the catalog and lists its apps, each with whether it is on her phone; show_app answers what one is and may do and turns her phone to its page, which a client reads as what she has in front without a request reaching the catalog; with the catalog out of reach her open says so, the store still shows what it showed, and the Clock still opens', async () => {
@@ -377,14 +359,6 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const say = await converse(wire, 'mira');
-  const refused = (reason: string, message: string) => ({
-    status: 'rejected',
-    pluginId: 'phone',
-    toolName: 'phone.install',
-    reason,
-    message,
-  });
-
   model.answer(
     calling(['phone_install', {app: 'lookup'}]),
     reply('Never mind.'),
@@ -411,7 +385,8 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   });
   await denied;
   expect(toolResults(model.requests.at(-1))).toEqual([
-    refused(
+    rejected(
+      'phone.install',
       'approval_denied',
       'Sam said no to "phone.install", so nothing was done.',
     ),
@@ -436,23 +411,31 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   );
   await say('Get anything.', 'anything');
   expect(toolResults(model.requests.at(-1)).slice(1)).toEqual([
-    refused(
+    rejected(
+      'phone.install',
       'not_in_store',
       'There is no app "weather" in the App Store. Its apps: Lookup ("lookup"), Notes ("notes"), Broken ("broken").',
     ),
-    refused(
+    rejected(
+      'phone.install',
       'comes_with_phone',
       'Clock comes with your phone: there is nothing to install.',
     ),
-    refused(
+    rejected(
+      'phone.install',
       'comes_with_phone',
       'App Store comes with your phone: there is nothing to install.',
     ),
-    refused(
+    rejected(
+      'phone.install',
       'app_not_as_listed',
       'Broken in the App Store does not match its listing, so it cannot be installed.',
     ),
-    refused('already_installed', 'Notes 1.0.0 is on your phone already.'),
+    rejected(
+      'phone.install',
+      'already_installed',
+      'Notes 1.0.0 is on your phone already.',
+    ),
   ]);
   expect(events.frames.filter(frameOf('confirmation_requested'))).toHaveLength(
     1,

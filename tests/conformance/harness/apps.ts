@@ -316,6 +316,10 @@ export function quiet(id: string, name: string, version: string): App {
   };
 }
 
+export function at(app: App, version: string): App {
+  return {...app, manifest: {...app.manifest, version}};
+}
+
 /** The app's one file: as kept to publish, or else its manifest, exported, then its functions. */
 export function fileOf(app: App | Kept): string {
   return 'file' in app

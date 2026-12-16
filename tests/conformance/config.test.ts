@@ -8,9 +8,9 @@ import {frameOf, openEvents} from './harness/events.ts';
 import {characterJson, chmod, configJson, createHome} from './harness/home.ts';
 import {
   calling,
-  messagesOf,
   reply,
   startModelServer,
+  systemLines,
   toolResults,
   type ModelRequest,
 } from './harness/model-server.ts';
@@ -68,10 +68,7 @@ function homeDocument(home: string): string {
 
 /** The line of the model's system messages where her reply style names the tone. */
 function toneIn(request: ModelRequest | undefined): string | undefined {
-  return messagesOf(request)
-    .filter(message => message.role === 'system')
-    .flatMap(message => String(message.content).split('\n'))
-    .find(line => line.includes(' tone'));
+  return systemLines(request).find(line => line.includes(' tone'));
 }
 
 it("config.view-global: the home's view lists the host fields the home may set in page order, each with its label, what the home authored, what is in effect and where it comes from, every section the home may set with how a page draws it and its fields laid out in cards, the document's diagnostics and a fingerprint", async () => {

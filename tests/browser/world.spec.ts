@@ -10,6 +10,7 @@ import {
 } from '../conformance/harness/home.ts';
 import {
   calling,
+  refused,
   reply,
   startModelServer,
   type ModelServer,
@@ -535,10 +536,7 @@ test("page.world-not-translated: what could not be put into her language is not 
   const name = sheet.getByRole('textbox', {name: 'What it is'});
   const note = sheet.getByRole('textbox', {name: 'A note with it'});
 
-  model.answer(inEnglish, {
-    status: 400,
-    body: {error: {message: 'No translations today.'}},
-  });
+  model.answer(inEnglish, refused);
   await page.goto(worldOf(daemon, 'kana'));
   await expect(page).toHaveTitle('The Harbour Town');
   await page.getByRole('button', {name: 'Leave Something'}).click();

@@ -250,6 +250,13 @@ export function needsStood(
   writeFileSync(file, JSON.stringify(kept));
 }
 
+export function journal(home: string, world: string): unknown[] {
+  return readFileSync(join(home, 'world-data', world, 'journal.jsonl'), 'utf8')
+    .trimEnd()
+    .split('\n')
+    .map(line => JSON.parse(line) as unknown);
+}
+
 /** The records of one of a character's sessions, as her turn log holds them. */
 export function sessionLog(
   home: string,

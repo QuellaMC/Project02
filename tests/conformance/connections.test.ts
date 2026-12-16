@@ -16,6 +16,7 @@ import {
 import {configJson, createHome, snapshot} from './harness/home.ts';
 import {
   calling,
+  rejected,
   reply,
   startModelServer,
   toolResults,
@@ -347,14 +348,6 @@ it("connections.unasked: her ask to sign in is refused before anyone is asked, e
   );
 
   const say = await converse(wire, 'mira');
-  const refused = (reason: string, message: string) => ({
-    status: 'rejected',
-    pluginId: 'phone',
-    toolName: 'phone.sign_in',
-    reason,
-    message,
-  });
-
   model.answer(
     calling(
       ['phone_sign_in', {app: 'asker'}],
@@ -365,12 +358,18 @@ it("connections.unasked: her ask to sign in is refused before anyone is asked, e
   );
   await say('Sign in, please.', 'none');
   expect(toolResults(model.requests.at(-1))).toEqual([
-    refused(
+    rejected(
+      'phone.sign_in',
       'not_connected',
       "This needs Sam's ChatGPT plan or OpenAI API key, connected in Settings.",
     ),
-    refused('signs_in_to_nothing', 'Clock signs in to nothing.'),
-    refused(
+    rejected(
+      'phone.sign_in',
+      'signs_in_to_nothing',
+      'Clock signs in to nothing.',
+    ),
+    rejected(
+      'phone.sign_in',
       'app_not_found',
       'There is no app "nope" on the phone. Your apps: Messages ("messages"), Clock ("clock"), Calendar ("calendar"), Asker ("asker"), App Store ("store").',
     ),
@@ -392,7 +391,11 @@ it("connections.unasked: her ask to sign in is refused before anyone is asked, e
   );
   await say('Sign in again.', 'already');
   expect(toolResults(model.requests.at(-1)).at(-1)).toEqual(
-    refused('already_signed_in', 'Asker is signed in already.'),
+    rejected(
+      'phone.sign_in',
+      'already_signed_in',
+      'Asker is signed in already.',
+    ),
   );
   expect(events.frames.filter(frameOf('confirmation_requested'))).toEqual([]);
 });

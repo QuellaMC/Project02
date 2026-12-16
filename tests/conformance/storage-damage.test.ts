@@ -30,6 +30,7 @@ import {
   snapshot,
 } from './harness/home.ts';
 import {
+  asksForTone,
   calling,
   messagesOf,
   reply,
@@ -230,24 +231,8 @@ it('storage.crash-open-turn-readable: a log a crash left in the middle of a turn
   });
 
   const second = await run();
-  const {fingerprint} = (await second.wire.configView({
-    scope: 'character',
-    characterId: 'mira',
-  })) as {readonly fingerprint: string};
 
-  model.answer(
-    reply('Here.'),
-    calling([
-      'runtime_plugin_config_update',
-      {
-        pluginId: 'reply-style',
-        fieldName: 'tone',
-        operation: 'set',
-        value: 'warm',
-        expectedFingerprint: fingerprint,
-      },
-    ]),
-  );
+  model.answer(reply('Here.'), await asksForTone(second.wire, 'warm'));
   expect(await second.say('Hello again.', 'again')).toMatchObject({
     status: 'completed',
   });

@@ -6,8 +6,8 @@ import {configJson, createHome, sessionRecords} from './harness/home.ts';
 import {
   calling,
   content,
+  conversationIn,
   finish,
-  messagesOf,
   reply,
   startModelServer,
   toolCall,
@@ -30,10 +30,7 @@ function decisionsOf(home: string): Decision[] {
 
 /** The system notes a request carries after the conversation began. */
 function notesIn(request: ModelRequest): string[] {
-  const messages = messagesOf(request);
-
-  return messages
-    .slice(messages.findIndex(message => message.role !== 'system'))
+  return conversationIn(request)
     .filter(message => message.role === 'system')
     .map(message => message.content ?? '');
 }

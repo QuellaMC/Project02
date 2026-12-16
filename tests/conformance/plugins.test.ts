@@ -6,30 +6,16 @@ import {configJson, createHome} from './harness/home.ts';
 import {startMem0Server} from './harness/mem0-server.ts';
 import {
   calling,
-  messagesOf,
   reply,
   startModelServer,
+  systemLines,
+  toolNames,
   toolResults,
   type ModelRequest,
 } from './harness/model-server.ts';
 import {converse, saveConfig, wireOf, type Wire} from './harness/wire.ts';
 
 const mira = {scope: 'character', characterId: 'mira'} as const;
-
-function toolNames(request: ModelRequest | undefined): readonly string[] {
-  return (
-    request?.body as {
-      readonly tools: readonly {readonly function: {readonly name: string}}[];
-    }
-  ).tools.map(tool => tool.function.name);
-}
-
-/** The lines of the system messages the model was shown. */
-function systemLines(request: ModelRequest | undefined): readonly string[] {
-  return messagesOf(request)
-    .filter(message => message.role === 'system')
-    .flatMap(message => String(message.content).split('\n'));
-}
 
 async function fingerprintOf(wire: Wire): Promise<string> {
   return ((await wire.configView(mira)) as {readonly fingerprint: string})

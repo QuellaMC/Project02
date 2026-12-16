@@ -23,17 +23,17 @@ import {
 } from './harness/home.ts';
 import {
   calling,
+  conversationIn,
   finish,
   headed,
   herself,
   messagesOf,
+  nothing,
   reply,
   startModelServer,
   toolResults,
+  toolsOf,
   visibleReply,
-  type Answer,
-  type ChatMessage,
-  type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
 import {messageFrom, startTelegramServer} from './harness/telegram-server.ts';
@@ -62,8 +62,6 @@ const pinging = {
 };
 const mira = {scope: 'character', characterId: 'mira'} as const;
 const nova = {scope: 'character', characterId: 'nova'} as const;
-/** An answer of nothing at all: no text, no call. */
-const nothing: Answer = {chunks: [finish('stop')]};
 
 /** A home where Mira answers through the model server, the person goes by Sam, and her heartbeat is a quarter of an hour. */
 function heartbeatHome(model: ModelServer): string {
@@ -94,17 +92,6 @@ async function needing(
   return {wire, events: await openEvents(daemon)};
 }
 
-/** The request's messages after its leading system frames. */
-function conversationIn(
-  request: ModelRequest | undefined,
-): readonly ChatMessage[] {
-  const messages = messagesOf(request);
-
-  return messages.slice(
-    messages.findIndex(message => message.role !== 'system'),
-  );
-}
-
 function momentNote(when: string): RegExp {
   return new RegExp(
     `^<time_of_your_own>\\nNobody has written to you\\. It is ${when}\\nIf there is something you want Sam to read, send a message\\. Anything else stays your own thought\\.\\n</time_of_your_own>$`,
@@ -131,14 +118,6 @@ const answerLater = {
     strict: true,
   },
 };
-
-/** The tools a request offered her, in order. */
-function toolsOf(request: ModelRequest | undefined): readonly unknown[] {
-  return (
-    (request?.body as {readonly tools?: readonly unknown[]} | undefined)
-      ?.tools ?? []
-  );
-}
 
 it("heartbeat.moment: after a person's turn and a heartbeat of quiet a turn of her own runs, the model asked with the moment's note last, naming how long ago the person wrote, said running and completed with no line's stamps; another comes a heartbeat after it, and a turn of the person's sets the next one a whole heartbeat ahead", async () => {
   const model = await startModelServer();

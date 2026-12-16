@@ -23,8 +23,10 @@ import {
   calling,
   finish,
   messagesOf,
+  rejected,
   reply,
   startModelServer,
+  systemLines,
   toolResults,
   visibleReply,
   type ModelRequest,
@@ -242,13 +244,6 @@ function dayAndTime(at: string): string {
   });
 
   return `${day}, ${at.slice(11, 16)}`;
-}
-
-/** The lines of the system messages the model was shown. */
-function systemLines(request: ModelRequest | undefined): readonly string[] {
-  return messagesOf(request)
-    .filter(message => message.role === 'system')
-    .flatMap(message => String(message.content).split('\n'));
 }
 
 it('phone.clock-alarm: she opens the Clock and is shown its views, its actions and its screen, then sets an alarm and is shown its answer and the screen with the alarm on it; every request names her apps, the Clock keeps the alarm and its ring in its one file, and after a restart the Clock opens with the alarm still there', async () => {
@@ -540,14 +535,6 @@ it("phone.refusals: what her phone refuses she reads as its sentence with what t
     'config.json': configJson({project02: model.settings}),
   });
   const say = await converse(wireOf(await startDaemon(home)), 'mira');
-  const refused = (toolName: string, reason: string, message: string) => ({
-    status: 'rejected',
-    pluginId: 'phone',
-    toolName,
-    reason,
-    message,
-  });
-
   model.answer(
     calling(
       ['phone_open', {app: 'weather'}],
@@ -565,22 +552,22 @@ it("phone.refusals: what her phone refuses she reads as its sentence with what t
     messages: [{}, {text: 'My phone would not.'}],
   });
   expect(toolResults(model.requests.at(-1))).toEqual([
-    refused(
+    rejected(
       'phone.open',
       'app_not_found',
       'There is no app "weather" on the phone. Your apps: Messages ("messages"), Clock ("clock"), Calendar ("calendar"), App Store ("store").',
     ),
-    refused(
+    rejected(
       'phone.open',
       'view_not_found',
       'Clock has no view "calendar". Its views: world, alarms, stopwatch, timers.',
     ),
-    refused(
+    rejected(
       'phone.use',
       'action_not_found',
       'Clock has no action "snooze". Its actions: set_alarm, change_alarm, delete_alarm, set_sleep_times, start_timer, cancel_timer, start_stopwatch, stop_stopwatch, lap_stopwatch, reset_stopwatch, add_city, remove_city.',
     ),
-    refused(
+    rejected(
       'phone.use',
       'invalid_input',
       'Clock cannot take that: set_alarm input field "hour" is refused: its value is greater than the maximum of 23.',

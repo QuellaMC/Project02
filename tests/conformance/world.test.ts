@@ -9,6 +9,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  journal,
   level,
   needsStood,
   passageMd,
@@ -19,13 +20,15 @@ import {
   calling,
   herself,
   messagesOf,
+  refused,
   reply,
   startModelServer,
   systemLines,
+  toolNames,
   toolResults,
   whatCameBack,
   whatSheRead,
-  type Answer,
+  whereShe,
   type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
@@ -207,32 +210,11 @@ async function whoIsWhere(
   return world.characters.map(({id, place}) => `${id} in ${place}`);
 }
 
-/** The note on where she is that a request showed her, none when it showed none. */
-function whereShe(request: ModelRequest | undefined): string | undefined {
-  return systemLines(request).find(line => line.startsWith('- You are in '));
-}
-
-function toolNames(request: ModelRequest | undefined): readonly string[] {
-  return (
-    request?.body as {
-      readonly tools: readonly {readonly function: {readonly name: string}}[];
-    }
-  ).tools.map(tool => tool.function.name);
-}
-
 /** A document of the world `world` keeps in the home. */
 function worldFile(home: string, world: string, path: string): unknown {
   return JSON.parse(
     readFileSync(join(home, 'world-data', world, path), 'utf8'),
   ) as unknown;
-}
-
-/** What the journal of the world `world` says happened, in order. */
-function journal(home: string, world: string): unknown[] {
-  return readFileSync(join(home, 'world-data', world, 'journal.jsonl'), 'utf8')
-    .trimEnd()
-    .split('\n')
-    .map(line => JSON.parse(line) as unknown);
 }
 
 it('world.told: in a fresh home, Mira is told from her first turn where she is in the world her package brings, what is there and where else she can go, and the home keeps that world, apart from her data', async () => {
@@ -1788,12 +1770,6 @@ const honey = {
   kind: 'food',
   place: 'heya',
   note: 'For your toast.',
-};
-
-/** A request the translator's service refuses. */
-const refused: Answer = {
-  status: 400,
-  body: {error: {message: 'No translations today.'}},
 };
 
 /** A home where Kana, whose package says she speaks Japanese, lives in Minato, which comes with its lore, and notes how one word of hers is put, answers through `model`, the person going by Sam and choosing no language of theirs; with the packages of `others`, by character id, and the yard's for them to live in. */

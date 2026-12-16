@@ -16,6 +16,7 @@ import {text} from 'node:stream/consumers';
 
 import {served} from './server.ts';
 import {attachEvidence, within} from './wait.ts';
+import type {Wire} from './wire.ts';
 
 export type ModelRequest = {
   readonly path: string;
@@ -26,6 +27,8 @@ export type ModelRequest = {
   readonly text: string;
   readonly body: unknown;
 };
+
+type Tool = {readonly function: {readonly name: string}};
 
 export type ChatMessage = {
   readonly role: string;
@@ -293,6 +296,29 @@ export function messagesOf(
   );
 }
 
+export function conversationIn(
+  request: ModelRequest | undefined,
+): readonly ChatMessage[] {
+  const messages = messagesOf(request);
+
+  return messages.slice(
+    messages.findIndex(message => message.role !== 'system'),
+  );
+}
+
+export function toolsOf(request: ModelRequest | undefined): readonly Tool[] {
+  return (
+    (request?.body as {readonly tools?: readonly Tool[]} | undefined)?.tools ??
+    []
+  );
+}
+
+export function toolNames(
+  request: ModelRequest | undefined,
+): readonly string[] {
+  return toolsOf(request).map(tool => tool.function.name);
+}
+
 /**
  * A line of the person's as the model reads it: under the heading of the
  * app it came in and when it was sent, then its text as written. The time
@@ -342,6 +368,12 @@ function inFence(
 
   // Past the fence's tag and the line that says what is inside it.
   return opened < 0 ? [] : lines.slice(opened + 2, lines.indexOf(`</${tag}>`));
+}
+
+export function whereShe(
+  request: ModelRequest | undefined,
+): string | undefined {
+  return systemLines(request).find(line => line.startsWith('- You are in '));
 }
 
 /** The note just before the one on where she is in her world, which is the note of herself when her world has anything to say of her. */
@@ -504,6 +536,35 @@ export function calling(
   };
 }
 
+export const nothing: Answer = {chunks: [finish('stop')]};
+
+export const refused: Answer = {
+  status: 400,
+  body: {error: {message: 'No translations today.'}},
+};
+
+export function rejected(toolName: string, reason: string, message: string) {
+  return {status: 'rejected', pluginId: 'phone', toolName, reason, message};
+}
+
+export async function asksForTone(wire: Wire, tone: string): Promise<Answer> {
+  const view = (await wire.configView({
+    scope: 'character',
+    characterId: 'mira',
+  })) as {readonly fingerprint: string};
+
+  return calling([
+    'runtime_plugin_config_update',
+    {
+      pluginId: 'reply-style',
+      fieldName: 'tone',
+      operation: 'set',
+      value: tone,
+      expectedFingerprint: view.fingerprint,
+    },
+  ]);
+}
+
 /** `whole` cut at the given offsets. */
 export function pieces(whole: string, cuts: readonly number[]): string[] {
   return [0, ...cuts].map((start, at) => whole.slice(start, cuts[at]));
@@ -515,5 +576,5 @@ export function pieces(whole: string, cuts: readonly number[]): string[] {
  * turn ends rejected once its rounds — the first and 99 more — are spent.
  */
 export function undecided(rounds = 100): Answer[] {
-  return Array.from({length: rounds}, () => ({chunks: [finish('stop')]}));
+  return Array.from({length: rounds}, () => nothing);
 }

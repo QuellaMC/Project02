@@ -5,6 +5,7 @@ import {expect, type Locator, type Page} from '@playwright/test';
 
 import {
   asker,
+  at,
   fileOf,
   lookup,
   publish,
@@ -19,7 +20,7 @@ import {
   calling,
   reply,
   startModelServer,
-  type ModelRequest,
+  toolNames,
   type ModelServer,
 } from '../conformance/harness/model-server.ts';
 import {saveConfig, wireOf} from '../conformance/harness/wire.ts';
@@ -73,11 +74,6 @@ function appsHome(model: ModelServer, ...installed: readonly App[]): string {
   });
 }
 
-/** `app` at `version`, the rest of it as it is. */
-function at(app: App, version: string): App {
-  return {...app, manifest: {...app.manifest, version}};
-}
-
 /** Mira's own config.json as it stands; none until something of hers is saved. */
 function miraConfig(home: string): unknown {
   const path = join(home, 'character-data', 'mira', 'config.json');
@@ -109,15 +105,6 @@ function signedInOf(phone: unknown, appId: string): unknown {
       }[];
     }
   ).apps.find(app => app.id === appId)?.signIn?.signedIn;
-}
-
-/** The names of the tools a request to her model offered. */
-function toolNames(request: ModelRequest | undefined): readonly string[] {
-  return (
-    request?.body as {
-      readonly tools: readonly {readonly function: {readonly name: string}}[];
-    }
-  ).tools.map(tool => tool.function.name);
 }
 
 async function herPage(page: Page): Promise<void> {

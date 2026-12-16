@@ -10,25 +10,14 @@ import {
 } from './harness/home.ts';
 import {
   calling,
+  conversationIn,
   headed,
   messagesOf,
   reply,
   startModelServer,
-  type ChatMessage,
   type ModelRequest,
 } from './harness/model-server.ts';
 import {conversationOf, converse, sender, wireOf} from './harness/wire.ts';
-
-/** The request's messages after its leading system frames. */
-function conversationIn(
-  request: ModelRequest | undefined,
-): readonly ChatMessage[] {
-  const messages = messagesOf(request);
-
-  return messages.slice(
-    messages.findIndex(message => message.role !== 'system'),
-  );
-}
 
 /** The `<earlier>` fence of a request, when it has one. */
 function earlierConversation(request: ModelRequest | undefined): string {

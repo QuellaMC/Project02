@@ -6,7 +6,7 @@ import {expect, it} from 'vitest';
 import {connector, startDaemon} from './harness/daemon.ts';
 import {dataOf, frameOf, openEvents, type Events} from './harness/events.ts';
 import {configJson, createHome} from './harness/home.ts';
-import {calling, reply, startModelServer} from './harness/model-server.ts';
+import {asksForTone, reply, startModelServer} from './harness/model-server.ts';
 import {
   messageFrom,
   pressOn,
@@ -16,7 +16,7 @@ import {
   type TelegramCall,
   type TelegramServer,
 } from './harness/telegram-server.ts';
-import {converse, wireOf, type Wire} from './harness/wire.ts';
+import {converse, wireOf} from './harness/wire.ts';
 
 const homeBot = {token: '123456:home', id: 123456, username: 'home_bot'};
 const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
@@ -24,7 +24,6 @@ const alice = {id: 4242, first_name: 'Alice'};
 const bob = {id: 5151, first_name: 'Bob', username: 'bob'};
 /** The stamp of a bot this connector does not run, which a pairing request may name. */
 const otherBot = 'telegram:other_bot';
-const mira = {scope: 'character', characterId: 'mira'} as const;
 
 type Parked = {
   readonly id: string;
@@ -71,22 +70,6 @@ function cardsHome(
       },
     },
   });
-}
-
-/** The model asking to set one field of Mira's reply style, against the fingerprint her settings hand out now. */
-async function asksToSet(wire: Wire, fieldName: string, value: string) {
-  const view = (await wire.configView(mira)) as {readonly fingerprint: string};
-
-  return calling([
-    'runtime_plugin_config_update',
-    {
-      pluginId: 'reply-style',
-      fieldName,
-      operation: 'set',
-      value,
-      expectedFingerprint: view.fingerprint,
-    },
-  ]);
 }
 
 async function nextParked(events: Events): Promise<Parked> {
@@ -212,7 +195,7 @@ it("connectors.telegram-cards: a confirmation a bot's line raised is a card with
 
   await run.printed('Telegram: @mira_bot answers for Mira.');
   model.answer(
-    await asksToSet(wire, 'tone', 'pirate'),
+    await asksForTone(wire, 'pirate'),
     reply('Arr.'),
     reply('Yo ho ho.'),
   );
@@ -258,7 +241,7 @@ it('connectors.telegram-management-bot: the management bot posts what waits when
   const events = await openEvents(daemon);
   const sayOnWeb = await converse(wire, 'mira');
 
-  model.answer(await asksToSet(wire, 'tone', 'pirate'), reply('Arr.'));
+  model.answer(await asksForTone(wire, 'pirate'), reply('Arr.'));
 
   const webTurn = sayOnWeb('Talk like a pirate.', 'web');
   const pending = await nextParked(events);

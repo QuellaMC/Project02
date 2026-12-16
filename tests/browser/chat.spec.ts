@@ -12,13 +12,14 @@ import {
   createHome,
 } from '../conformance/harness/home.ts';
 import {
+  asksForTone,
   calling,
   finish,
+  refused,
   reply,
   startModelServer,
   undecided,
   visibleReply,
-  type Answer,
 } from '../conformance/harness/model-server.ts';
 import {
   conversationOf,
@@ -26,7 +27,6 @@ import {
   saveConfig,
   sender,
   wireOf,
-  type Wire,
 } from '../conformance/harness/wire.ts';
 import {test} from './fixture.ts';
 
@@ -188,24 +188,6 @@ function firstLineWhileTheDockMoves(page: Page): Promise<number[]> {
 
     look();
   })`);
-}
-
-/** The model asks to set Mira's tone, against the fingerprint her settings hand out now. */
-async function asksForTone(wire: Wire, tone: string): Promise<Answer> {
-  const view = (await wire.configView(mira)) as {
-    readonly fingerprint: string;
-  };
-
-  return calling([
-    'runtime_plugin_config_update',
-    {
-      pluginId: 'reply-style',
-      fieldName: 'tone',
-      operation: 'set',
-      value: tone,
-      expectedFingerprint: view.fingerprint,
-    },
-  ]);
 }
 
 test("page.chat-typing-and-second-tab: the printed address opens the page and the one character opens herself; a sent line is the person's bubble, her typing shows as three dots in a bubble of hers while her answer is held back and gives way to her whole message, and a second tab shows the same thread", async ({
@@ -934,10 +916,7 @@ test('page.rejected-line-kept: a line the post refuses, one that could not be pu
   });
   const composer = page.getByRole('textbox', {name: 'Message Nova'});
 
-  model.answer({
-    status: 400,
-    body: {error: {message: 'No translations today.'}},
-  });
+  model.answer(refused);
   await page.goto(daemon.url);
   await page.getByRole('button', {name: /^Nova\b/u}).click();
   await composer.fill('Say something.');

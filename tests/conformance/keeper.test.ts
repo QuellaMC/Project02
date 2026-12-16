@@ -1,6 +1,3 @@
-import {readFileSync} from 'node:fs';
-import {join} from 'node:path';
-
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
@@ -9,26 +6,23 @@ import {
   characterJson,
   configJson,
   createHome,
+  journal,
   worldJson,
 } from './harness/home.ts';
 import {
   calling,
-  finish,
   messagesOf,
+  nothing,
   reply,
   startModelServer,
-  systemLines,
+  whereShe,
   type Answer,
-  type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
 import {converse, wireOf} from './harness/wire.ts';
 
 /** A minute of her heartbeat, in milliseconds: a quarter of an hour passes in a second and a half. */
 const shortened = {PROJECT02_TEST_DURATIONS: 'minute=100'};
-
-/** An answer of nothing at all: no text, no call. */
-const nothing: Answer = {chunks: [finish('stop')]};
 
 /** How her note ends while she sleeps, naming what she goes, makes, uses and starts something with. */
 const howAsleep =
@@ -88,22 +82,6 @@ function deeds(...done: readonly object[]): Answer {
   return reply(JSON.stringify(done));
 }
 
-/** What the journal of the yard says happened, in order. */
-function journal(home: string): unknown[] {
-  return readFileSync(
-    join(home, 'world-data', 'the-yard', 'journal.jsonl'),
-    'utf8',
-  )
-    .trimEnd()
-    .split('\n')
-    .map(line => JSON.parse(line) as unknown);
-}
-
-/** Where a request's note says she is, what is there and where else she can go. */
-function whereShe(request: ModelRequest | undefined): string | undefined {
-  return systemLines(request).find(line => line.startsWith('- You are in '));
-}
-
 it("keeper.keeps: a turn in which she did something in her world herself asks her world keeper nothing; once a turn in which she only wrote has ended, as the stream says first, it is asked once what her words say she did, reading her world as she left it, what she did there lately with her own going among it, the person's line for context and her message in her words; what it answers is done in her world as hers, its lines of the journal saying they were kept from her words and her own line not, the stream says her world changed, and her next turn's note finds her world so", async () => {
   const model = await startModelServer();
   const home = keptHome(model);
@@ -159,7 +137,7 @@ it("keeper.keeps: a turn in which she did something in her world herself asks he
       ].join('\n'),
     },
   ]);
-  expect(journal(home)).toEqual([
+  expect(journal(home, 'the-yard')).toEqual([
     {
       when: expect.any(String) as string,
       who: {character: 'juno'},

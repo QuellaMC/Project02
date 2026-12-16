@@ -7,15 +7,12 @@ import {startDaemon} from './harness/daemon.ts';
 import {confirmationId, frameOf, openEvents} from './harness/events.ts';
 import {configJson, createHome} from './harness/home.ts';
 import {
-  calling,
+  asksForTone,
   reply,
   startModelServer,
   toolResults,
-  type Answer,
 } from './harness/model-server.ts';
-import {converse, wireOf, type Wire} from './harness/wire.ts';
-
-const mira = {scope: 'character', characterId: 'mira'} as const;
+import {converse, wireOf} from './harness/wire.ts';
 
 /** Mira on the model server, her reply style on, the plugin whose fields the model may ask to change, and Ask to Change Settings, through which it asks. */
 async function replyStyleHome(env: Readonly<Record<string, string>> = {}) {
@@ -38,24 +35,6 @@ async function replyStyleHome(env: Readonly<Record<string, string>> = {}) {
   const say = await converse(wire, 'mira');
 
   return {model, home, daemon, wire, say};
-}
-
-/** The model asks to set Mira's tone, against the fingerprint her settings hand out now. */
-async function asksForTone(wire: Wire, tone: string): Promise<Answer> {
-  const view = (await wire.configView(mira)) as {
-    readonly fingerprint: string;
-  };
-
-  return calling([
-    'runtime_plugin_config_update',
-    {
-      pluginId: 'reply-style',
-      fieldName: 'tone',
-      operation: 'set',
-      value: tone,
-      expectedFingerprint: view.fingerprint,
-    },
-  ]);
 }
 
 function miraOverlay(home: string): string {

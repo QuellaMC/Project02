@@ -8,8 +8,8 @@ import {
   finish,
   reply,
   startModelServer,
+  toolsOf,
   visibleReply,
-  type ModelRequest,
 } from './harness/model-server.ts';
 import {
   messageFrom,
@@ -131,11 +131,6 @@ async function sentIn(
   return {app: message.app, notify};
 }
 
-/** The tool a request offered the model first. */
-function offeredFirst(request: ModelRequest | undefined): unknown {
-  return (request?.body as {readonly tools: readonly unknown[]}).tools[0];
-}
-
 /** Settles once the bot has told the account a pairing code. */
 async function toldACode(
   telegram: TelegramServer,
@@ -171,7 +166,7 @@ it('connectors.telegram-app-offered: with her bot on, send_message offers the ap
   const {parameters} = sendMessage.function;
 
   expect(model.requests[0]?.text).toContain(JSON.stringify(sendMessage));
-  expect(offeredFirst(model.requests[1])).toEqual({
+  expect(toolsOf(model.requests[1])[0]).toEqual({
     ...sendMessage,
     function: {
       ...sendMessage.function,

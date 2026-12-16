@@ -17,6 +17,7 @@ import {
   finish,
   headed,
   messagesOf,
+  refused,
   reply,
   startModelServer,
   toolResults,
@@ -32,11 +33,6 @@ import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 const shortened = {PROJECT02_TEST_DURATIONS: 'minute=100'};
 /** What the person writes, in English. */
 const written = 'Would you like some tea?';
-/** A request the translator's service refuses. */
-const refused: Answer = {
-  status: 400,
-  body: {error: {message: 'No translations today.'}},
-};
 const kana = {scope: 'character', characterId: 'kana'} as const;
 
 /** A home where Kana, whose package says she speaks Japanese and holds the parts of `descriptor` too, answers through `model`, the person goes by Sam beside the home's `settings`, and her heartbeat is a quarter of an hour. */

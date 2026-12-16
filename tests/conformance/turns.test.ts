@@ -11,6 +11,7 @@ import {
   messagesOf,
   reply,
   startModelServer,
+  systemLines,
   undecided,
 } from './harness/model-server.ts';
 import {
@@ -537,10 +538,7 @@ it("turns.rename-from-now-on: a rename reaches the thread from the next line on,
     {speakerName: character},
   ];
   const told = (request: number) =>
-    messagesOf(model.requests[request])
-      .filter(message => message.role === 'system')
-      .map(message => message.content)
-      .join('\n');
+    systemLines(model.requests[request]).join('\n');
   const shown = (request: number) =>
     messagesOf(model.requests[request])
       .filter(message => message.role !== 'system')
