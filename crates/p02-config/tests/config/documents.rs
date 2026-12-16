@@ -1,5 +1,3 @@
-//! The documents as their files hold them: unreadable, or judged.
-
 use std::num::NonZeroU32;
 
 use p02_config::{ReadSettingsError, Resolution, TranslationWord};
@@ -85,9 +83,6 @@ fn what_a_document_holds_that_the_settings_do_not_know_is_not_used_and_said() {
     );
 }
 
-/// Her own service and model are hers, as every host value of hers is,
-/// while the home's key reaches her and the home keeps its own. Her
-/// translator's are the home's, put in place of her service and its model.
 #[test]
 fn a_hand_written_document_keeps_every_value_its_fields_take() {
     let world = World::new();
@@ -192,8 +187,6 @@ fn a_hand_written_document_keeps_every_value_its_fields_take() {
     );
 }
 
-/// The world keeper's service and model are the home's, put in place of
-/// her service and its model.
 #[test]
 fn the_world_keepers_service_and_model_are_the_homes_in_place_of_hers() {
     let world = World::new();

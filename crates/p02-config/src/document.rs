@@ -1,5 +1,3 @@
-//! A settings document: read from its file forgivingly, and written back.
-
 use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::io;
@@ -15,20 +13,14 @@ use crate::host::{HostField, host_fields};
 const TOP_LEVEL: [&str; 4] = ["version", "project02", "plugins", "connectors"];
 const STANZA: [&str; 2] = ["enabled", "config"];
 
-/// A document as its file was found.
 #[derive(Debug)]
 pub(crate) enum Read {
     Absent,
-    /// The file is there but holds no document: it cannot be read, is not
-    /// JSON, or is no object. Nothing is taken from it, and nothing is
-    /// written over it.
     Unreadable(Diagnostic),
     Document(Document),
 }
 
 impl Read {
-    /// Reads the document at `path`, a file that is not there being no
-    /// document at all.
     pub(crate) fn file(path: &Path) -> Self {
         let bytes = match read_file(path) {
             Ok(bytes) => bytes,
@@ -43,8 +35,6 @@ impl Read {
         }
     }
 
-    /// The document read, an absent file being an empty one, or what keeps
-    /// it from being read.
     pub(crate) fn usable(self) -> Result<Document, Box<Diagnostic>> {
         match self {
             Self::Absent => Ok(Document::empty()),
@@ -64,9 +54,6 @@ fn unreadable(path: &Path, why: impl Display) -> Read {
     ))
 }
 
-/// A document that is a JSON object, as authored, beside what of it is
-/// used: the host's fields and each section's stanza, by id. What it holds
-/// that the settings do not know is not used, and said.
 #[derive(Clone, Debug)]
 pub(crate) struct Document {
     raw: Map<String, Value>,
@@ -76,22 +63,14 @@ pub(crate) struct Document {
     connectors: BTreeMap<String, Stanza>,
 }
 
-/// A section's stanza, `{enabled?, config?}`, as authored, with what is
-/// wrong with its shape: a key it does not know, a warning, and a stanza or
-/// config that is no object, an error of the section.
 #[derive(Clone, Debug)]
 pub(crate) struct Stanza {
-    /// The switch as authored, whatever it holds: one that is not a
-    /// boolean is still a switch, refused, and judged where it is the
-    /// nearest, as a field's value is.
     pub(crate) enabled: Option<Value>,
     pub(crate) config: Option<Map<String, Value>>,
     pub(crate) findings: Vec<Diagnostic>,
 }
 
 impl Document {
-    /// The document a file that is not there stands for, and the one a
-    /// first write starts from.
     pub(crate) fn empty() -> Self {
         let mut raw = Map::new();
 
@@ -99,8 +78,8 @@ impl Document {
         Self::parse(raw)
     }
 
-    /// `raw`, every part the settings know taken as authored. Its version
-    /// is not judged: a home a newer build wrote is refused by its marker.
+    /// `raw`'s version is not judged: a home a newer build wrote is refused
+    /// by its marker.
     pub(crate) fn parse(raw: Map<String, Value>) -> Self {
         let mut ignored: Vec<Diagnostic> = unknown(&raw, &TOP_LEVEL)
             .map(|key| ignored_key(key, key.clone()))
@@ -129,12 +108,10 @@ impl Document {
         &self.raw
     }
 
-    /// What of the document is not used, outside any section.
     pub(crate) fn ignored(&self) -> &[Diagnostic] {
         &self.ignored
     }
 
-    /// The value the document gives host field `name`, whatever it is.
     pub(crate) fn host_value(&self, name: &str) -> Option<&Value> {
         self.host.get(name)
     }
@@ -151,17 +128,13 @@ impl Document {
     }
 }
 
-/// `document` as its file holds it: indented by two spaces, with a
-/// trailing newline, so a person can read and edit it.
 pub(crate) fn encode(document: &Map<String, Value>) -> Vec<u8> {
-    // An object of JSON values has nothing serde_json could refuse.
     let mut bytes = serde_json::to_vec_pretty(document).expect("a JSON object always serializes");
 
     bytes.push(b'\n');
     bytes
 }
 
-/// The warning for a key at `path` the settings do not know.
 pub(crate) fn ignored_key(name: &str, path: String) -> Diagnostic {
     Diagnostic::warning(
         Code::Ignored,
@@ -242,7 +215,6 @@ impl Stanza {
     }
 }
 
-/// The keys of `object` outside `known`, in code-point order.
 pub(crate) fn unknown<'a>(
     object: &'a Map<String, Value>,
     known: &[&str],

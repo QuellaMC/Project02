@@ -1,6 +1,3 @@
-//! A home of the test's own, the plugins it is judged against, and the
-//! ways a person, a page or a crash reaches its settings.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -22,7 +19,6 @@ pub(crate) fn id(text: &str) -> Identifier {
     Identifier::new(text).unwrap()
 }
 
-/// `stanzas` as a document of this version.
 pub(crate) fn document(stanzas: Value) -> Value {
     let Value::Object(stanzas) = stanzas else {
         panic!("a document's stanzas are an object");
@@ -34,8 +30,6 @@ pub(crate) fn document(stanzas: Value) -> Value {
     Value::Object(document)
 }
 
-/// A plugin's manifest with the config section given, as its author
-/// writes it.
 fn described(id: &str, kind: &str, scope: &str, on: bool, fields: &Value) -> Value {
     json!({
         "id": id,
@@ -59,14 +53,10 @@ fn described(id: &str, kind: &str, scope: &str, on: bool, fields: &Value) -> Val
     })
 }
 
-/// A plugin's manifest with the config section given.
 pub(crate) fn manifest(id: &str, kind: &str, scope: &str, on: bool, fields: &Value) -> Manifest {
     Manifest::from_value(&described(id, kind, scope, on, fields)).unwrap()
 }
 
-/// The plugins this build compiles in, their settings as theirs are: a
-/// memory whose account is the home's alone, drawn in cards, and a reply
-/// style that is each character's own.
 pub(crate) fn plugins() -> Vec<Manifest> {
     let platform = json!({"field": "backend", "is": ["platform"]});
     let mut mem0 = described(
@@ -151,8 +141,6 @@ pub(crate) fn plugins() -> Vec<Manifest> {
     ]
 }
 
-/// A home of the test's own, spelled canonically as the daemon spells its
-/// home, made a home as `serve` makes it; the directory goes with it.
 pub(crate) struct World {
     _directory: TempDir,
     pub(crate) home: Home,
@@ -196,13 +184,11 @@ impl World {
             .join("config.json")
     }
 
-    /// Writes the home's document by hand, as a person would.
     pub(crate) fn write_home(&self, content: &Value) -> &Self {
         std::fs::write(self.home_document(), content.to_string()).unwrap();
         self
     }
 
-    /// Writes her overlay by hand, before her first start if need be.
     pub(crate) fn write_overlay(&self, character: &str, content: &Value) -> &Self {
         let path = self.overlay(character);
 
@@ -211,8 +197,6 @@ impl World {
         self
     }
 
-    /// Adds a character package to the home, of `version`, whose descriptor
-    /// holds `parts`, such as her plugins, beside who she is.
     pub(crate) fn package(&self, character: &str, parts: &Value, version: &str) -> &Self {
         let folder = self.root().join("characters").join(character);
         let mut descriptor = json!({
@@ -247,15 +231,10 @@ impl World {
         Resolution::read(&self.home, &self.sections, &self.discovery(), target).unwrap()
     }
 
-    /// The view of `target` as a page receives it, whatever model its
-    /// settings choose taken as one a character can use, the home signed
-    /// in to no ChatGPT plan.
     pub(crate) fn view(&self, target: &ConfigTarget) -> Value {
         self.signed_in_view(target, None)
     }
 
-    /// [`World::view`], the home signed in to a ChatGPT plan as `account`
-    /// when there is one.
     pub(crate) fn signed_in_view(
         &self,
         target: &ConfigTarget,
@@ -282,7 +261,6 @@ impl World {
         .unwrap()
     }
 
-    /// `operation` as a page sends it, bound to the fingerprint `expected`.
     pub(crate) fn change_bound(
         &self,
         target: &ConfigTarget,
@@ -300,7 +278,6 @@ impl World {
         apply_change(&self.home, &self.sections, &self.discovery(), &change, WAIT)
     }
 
-    /// `operation` as a page sends it from a fresh view of `target`.
     pub(crate) fn change(&self, target: &ConfigTarget, operation: Value) -> ChangeOutcome {
         let fingerprint = self.view(target)["fingerprint"]
             .as_str()
@@ -310,7 +287,6 @@ impl World {
         self.change_bound(target, &fingerprint, operation)
     }
 
-    /// As [`World::change`], failing the test unless it applied.
     pub(crate) fn save(&self, target: &ConfigTarget, operation: Value) -> &Self {
         let outcome = self.change(target, operation);
 
@@ -341,7 +317,6 @@ fn target_json(target: &ConfigTarget) -> Value {
     }
 }
 
-/// The host field `name` of a view.
 pub(crate) fn host_field<'a>(view: &'a Value, name: &str) -> &'a Value {
     view["project02"]
         .as_array()
@@ -351,7 +326,6 @@ pub(crate) fn host_field<'a>(view: &'a Value, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no host field {name} in {view}"))
 }
 
-/// The section `id` of `namespace` in a view, if the view shows it.
 pub(crate) fn section<'a>(view: &'a Value, namespace: &str, id: &str) -> Option<&'a Value> {
     view["sections"]
         .as_array()
@@ -368,7 +342,6 @@ pub(crate) fn field<'a>(section: &'a Value, name: &str) -> Option<&'a Value> {
         .find(|field| field["name"] == name)
 }
 
-/// Each diagnostic of `diagnostics` as its code and its path.
 pub(crate) fn findings(diagnostics: &Value) -> Vec<(String, String)> {
     diagnostics
         .as_array()
@@ -383,8 +356,6 @@ pub(crate) fn findings(diagnostics: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The names of the files under `root`, as a person listing it sees them,
-/// spelled with `/` on every platform; a link is listed, never followed.
 pub(crate) fn tree(root: &Path) -> Vec<String> {
     let mut names = Vec::new();
 

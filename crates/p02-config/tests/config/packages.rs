@@ -1,6 +1,3 @@
-//! A character's package's settings, merged into her overlay as she
-//! starts.
-
 use p02_config::{MaterializeError, Resolution, materialize};
 use p02_store::CharacterData;
 use p02_wire::Code;
@@ -12,7 +9,6 @@ fn overlay_of(world: &World, character: &str) -> Value {
     serde_json::from_slice(&std::fs::read(world.overlay(character)).unwrap()).unwrap()
 }
 
-/// The paths her view names as her package's values that are not used.
 fn skipped(world: &World, character: &str) -> Vec<String> {
     world
         .resolve(&of(character))
@@ -32,8 +28,6 @@ fn start(world: &World, character: &str) -> Result<CharacterData, MaterializeErr
     )
 }
 
-/// Her package's language and notes become her own, and nothing else of
-/// the host's: a package that names a host field sets none.
 #[test]
 fn her_first_start_writes_only_her_packages_settings_for_the_plugins_this_build_has_her_language_and_her_notes()
  {
@@ -96,9 +90,6 @@ fn her_first_start_writes_only_her_packages_settings_for_the_plugins_this_build_
     );
 }
 
-/// The world's plugin runs for Mira, whose world comes with the app, and
-/// for no character whose package names none, whatever her package or her
-/// settings say: she starts without it, warned of it.
 #[test]
 fn the_worlds_plugin_runs_exactly_for_a_character_whose_world_is_here() {
     let world = World::new();
@@ -134,8 +125,6 @@ fn the_worlds_plugin_runs_exactly_for_a_character_whose_world_is_here() {
     );
 }
 
-/// Her words emptied are hers, as any value she set: a new version of her
-/// package brings none back.
 #[test]
 fn a_new_version_of_her_package_fills_in_only_what_her_overlay_lacks() {
     let world = World::new();
@@ -243,9 +232,6 @@ fn a_change_on_her_screen_before_she_starts_is_made_in_her_settings_as_her_start
     );
 }
 
-/// A package that says she starts off leaves her switched off until the
-/// person switches her on, and no later version of it switches her off
-/// again; a character whose package says nothing starts on.
 #[test]
 fn a_character_whose_package_says_she_starts_off_is_off_until_the_person_switches_her_on() {
     let world = World::new();
@@ -371,8 +357,6 @@ fn a_package_never_sets_a_credential_or_a_server_she_starts_without_them() {
     );
 }
 
-/// Her notes are judged as her screen judges them: a pair of her words
-/// that holds more than her word and how it is shown is no pair.
 #[test]
 fn a_package_value_her_screen_could_not_set_is_skipped_and_the_rest_merged() {
     let world = World::new();
