@@ -5,8 +5,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      // The page's sessions and its components run only in a browser; the
-      // browser suite is their cover. Everything else the page owns —
+      // The page's sessions and its components need a browser to run whole;
+      // the browser suite is their cover. Everything else the page owns —
       // its stores, every rule a surface follows — is covered here. The
       // fixtures are the tests' own.
       exclude: [
