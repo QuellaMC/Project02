@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use p02_contracts::{ChatMessage, ModelOutput, ToolCallOutcome};
-use p02_core::{Member, Timestamp, VisibleMessage, VisibleText};
+use p02_core::{Member, VisibleText};
 use p02_runtime::{CompletedTurn, Delivery, Progress, Taken};
 use p02_store::{RecordBody, RecordKind};
 use serde_json::{Value, json};
@@ -25,14 +25,9 @@ fn texts(turn: &CompletedTurn) -> Vec<&str> {
         .collect()
 }
 
-/// A first line through a fresh turn log lands its records in the gate's
-/// order, as its chat took it, and is announced before the model is asked,
-/// each message only once its record is on disk; the round is announced as
-/// its request goes out, and as it ends, after the message it said.
 #[tokio::test]
-async fn a_first_line_lands_in_order_and_is_announced_as_it_lands() {
+async fn a_first_line_lands_in_order_and_its_round_is_announced_as_it_runs() {
     let mut chat = Chat::new(&[]);
-    let sent_at = Timestamp::new("2026-11-24T14:10:00.000Z").unwrap();
 
     chat.model.script([Round::says(reply(&["Hello."]))]);
 
@@ -44,14 +39,11 @@ async fn a_first_line_lands_in_order_and_is_announced_as_it_lands() {
         board,
         ..
     } = &mut chat;
-    let message = VisibleMessage {
-        sent_at: sent_at.clone(),
-        ..board.post(
-            Member::local_user(),
-            "Sam",
-            &VisibleText::normalize("Hello?").unwrap(),
-        )
-    };
+    let message = board.post(
+        Member::local_user(),
+        "Sam",
+        &VisibleText::normalize("Hello?").unwrap(),
+    );
     let heard = Mutex::new(Vec::new());
     let delivery = log
         .as_mut()
@@ -82,23 +74,8 @@ async fn a_first_line_lands_in_order_and_is_announced_as_it_lands() {
         .map(|(progress, asked, on_disk)| (progress, (asked, on_disk)))
         .unzip();
 
-    assert_eq!(
-        told(&progress),
-        [
-            "user_message Hello?",
-            "round_began",
-            "visible_reply Hello.",
-            "round_ended"
-        ]
-    );
-    assert_eq!(moments, [(0, 1), (0, 1), (1, 2), (1, 2)]);
-    assert!(matches!(
-        &progress[0],
-        Progress::UserMessage { message, source, client_message_id, .. }
-            if source == &stamp("web")
-                && client_message_id == &stamp("hello")
-                && message.sent_at == sent_at
-    ));
+    assert_eq!(told(&progress), ["round_began", "round_ended"]);
+    assert_eq!(moments, [(0, 1), (1, 2)]);
 
     let Delivery::Completed(turn) = delivery else {
         panic!("{delivery:?}");
@@ -193,7 +170,6 @@ async fn a_tool_round_runs_its_calls_in_order_and_shows_the_model_their_results(
     assert_eq!(
         chat.heard.take(),
         [
-            "user_message Remember tea and cake.",
             "round_began",
             "round_ended",
             "tool_calls_requested 1 notes.add notes.burn notes.add",
@@ -201,7 +177,6 @@ async fn a_tool_round_runs_its_calls_in_order_and_shows_the_model_their_results(
             "tool_call_completed 1 notes.burn rejected",
             "tool_call_completed 1 notes.add accepted",
             "round_began",
-            "visible_reply Noted.",
             "round_ended",
         ]
     );

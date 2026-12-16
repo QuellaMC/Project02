@@ -120,7 +120,7 @@ it('lifecycle.daemon-record: while serving, daemon.json at mode 0600 holds the p
   const home = createHome();
   const daemon = await startDaemon(home);
   const address = {
-    protocolVersion: 20,
+    protocolVersion: 21,
     token: daemon.token,
     port: Number(new URL(daemon.origin).port),
   };
@@ -138,7 +138,7 @@ it('lifecycle.daemon-record: while serving, daemon.json at mode 0600 holds the p
 it("lifecycle.port-default-and-fallback: when another program holds the home's port, serve says so before its address line, binds a free port and records it for the next run", async () => {
   const port = await occupiedPort();
   const home = createHome({
-    'daemon.json': JSON.stringify({protocolVersion: 20, token: 'kept', port}),
+    'daemon.json': JSON.stringify({protocolVersion: 21, token: 'kept', port}),
   });
   const moved = await startDaemon(home);
 
@@ -211,11 +211,7 @@ it('lifecycle.stop-drains-in-flight: a stop says so, answers a line sent meanwhi
     status: 'completed',
     messages: [{text: 'Still there?'}, {text: 'Still here.'}],
   });
-  await events.next(
-    frameOf('turn_progress', {
-      progress: {kind: 'visible_reply', text: 'Still here.'},
-    }),
-  );
+  await events.next(frameOf('chat_message', {message: {text: 'Still here.'}}));
   await events.next(
     frameOf('turn_completed', {
       clientMessageId: 'in-flight',

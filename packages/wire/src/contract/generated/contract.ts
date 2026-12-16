@@ -244,6 +244,36 @@ diagnostic?: string,
  */
 maintenance?: MaintenanceFailure, };
 
+export type ChatMessage = { messageId: MessageId, role: VisibleMessageRole, speakerId: Identifier, speakerName: SpeakerName, 
+/**
+ * The message as she read it or wrote it.
+ */
+text: VisibleText, 
+/**
+ * The person's line as they wrote it, when she read it in her own
+ * language.
+ */
+written?: VisibleText, 
+/**
+ * Her message in the person's language, when she speaks another.
+ */
+translation?: VisibleText, sentAt: Timestamp, 
+/**
+ * When the other member read it: she the person's line, as her turn
+ * took it, and the person hers.
+ */
+readAt?: Timestamp, 
+/**
+ * The id of the app the person's line came in, or hers went in, as
+ * `messages` or `telegram`.
+ */
+app: string, source?: ClientStamp, clientMessageId?: ClientStamp, };
+
+/**
+ * `unread` counts the messages from its other members past the person's read mark.
+ */
+export type ChatSummary = { conversationId: ConversationId, members: ReadonlyArray<Member>, unread: number, newest?: ChatMessage, };
+
 /**
  * What came of starting a sign-in, calling off its wait or signing out:
  * the sign-in as it then stands, or the sentence saying why it failed.
@@ -415,16 +445,11 @@ export type GatewayErrorBody = { error: Refusal, };
 /**
  * What every surface hears.
  */
-export type GatewayEvent = { "kind": "turn_progress", characterId: Identifier, conversationId: ConversationId, progress: TurnProgress, } | { "kind": "turn_running" } & RunningTurn | { "kind": "turn_completed", characterId: Identifier, conversationId: ConversationId, 
+export type GatewayEvent = { "kind": "chat_message", conversationId: ConversationId, message: ChatMessage, notify: boolean, } | { "kind": "chat_read", conversationId: ConversationId, reader: Member, messageId: MessageId, readAt: Timestamp, } | { "kind": "chat_changed", chat: ChatSummary, } | { "kind": "turn_progress", characterId: Identifier, conversationId: ConversationId, progress: TurnProgress, } | { "kind": "turn_running" } & RunningTurn | { "kind": "turn_completed", characterId: Identifier, conversationId: ConversationId, 
 /**
  * Absent for a turn of her own, which no line began.
  */
-source?: ClientStamp, clientMessageId?: ClientStamp, status: TurnStatus, 
-/**
- * Whether the line that began it is in the log; true for a turn of
- * her own, which has none: nothing of the person's waits on it.
- */
-committed: boolean, reason?: string, message?: string, } | { "kind": "confirmation_requested" } & PendingConfirmation | { "kind": "confirmation_settled", characterId: Identifier, id: ConfirmationId, } & ({ "decision": "approved" } | { "decision": "denied" } | { "decision": "cancelled", reason: ConfirmationCancelReason, }) | { "kind": "pairing_requested" } & PairingRequest | { "kind": "pairing_settled", connectorId: Identifier, code: string, subject: PairingSubject, decision: PairingDecision, } | { "kind": "state_changed", characterId: Identifier, state: CharacterRuntimeState, 
+source?: ClientStamp, clientMessageId?: ClientStamp, status: TurnStatus, reason?: string, message?: string, } | { "kind": "confirmation_requested" } & PendingConfirmation | { "kind": "confirmation_settled", characterId: Identifier, id: ConfirmationId, } & ({ "decision": "approved" } | { "decision": "denied" } | { "decision": "cancelled", reason: ConfirmationCancelReason, }) | { "kind": "pairing_requested" } & PairingRequest | { "kind": "pairing_settled", connectorId: Identifier, code: string, subject: PairingSubject, decision: PairingDecision, } | { "kind": "state_changed", characterId: Identifier, state: CharacterRuntimeState, 
 /**
  * Present when a failure caused the change, when she needs a
  * model, or when she is ready with a warning: what to do about
@@ -435,7 +460,11 @@ message?: string, } | { "kind": "health_changed", health: GatewayHealth, } | { "
 /**
  * The daemon's whole state in one read.
  */
-export type GatewayHealth = { protocolVersion: 20, homeRoot: string, 
+export type GatewayHealth = { protocolVersion: 21, homeRoot: string, 
+/**
+ * You until they choose one.
+ */
+userDisplayName: SpeakerName, 
 /**
  * What the home's settings document says of itself.
  */
@@ -465,7 +494,11 @@ export type GatewayMessage = { conversationId: Short, text: Text, source: Client
  * The first frame of a stream that cannot be caught up: the state every
  * later frame moves on from.
  */
-export type GatewayReady = { protocolVersion: 20, health: GatewayHealth, confirmations: ReadonlyArray<PendingConfirmation>, pairings: ReadonlyArray<PairingRequest>, turns: ReadonlyArray<RunningTurn>, };
+export type GatewayReady = { protocolVersion: 21, health: GatewayHealth, confirmations: ReadonlyArray<PendingConfirmation>, pairings: ReadonlyArray<PairingRequest>, turns: ReadonlyArray<RunningTurn>, 
+/**
+ * In the order they were made.
+ */
+chats: ReadonlyArray<ChatSummary>, };
 
 /**
  * Why a line was refused before it was posted.
@@ -473,42 +506,11 @@ export type GatewayReady = { protocolVersion: 20, health: GatewayHealth, confirm
 export type GatewayRefusalReason = "unknown_conversation" | "character_unavailable" | "line_not_translated";
 
 /**
- * A message as the scrollback shows it: when it was sent, when the other
- * member read it, the app it is in, by its id, its other form when she
- * speaks another language than the person, and for the person's line the
- * stamps its client put on it.
- */
-export type HistoryMessage = { messageId: MessageId, role: VisibleMessageRole, speakerId: Identifier, speakerName: SpeakerName, 
-/**
- * The message as she read it or wrote it.
- */
-text: VisibleText, 
-/**
- * The person's line as they wrote it, when she read it in her own
- * language.
- */
-written?: VisibleText, 
-/**
- * Her message in the person's language, when she speaks another.
- */
-translation?: VisibleText, sentAt: Timestamp, 
-/**
- * When the other member read it: she the person's line, as her turn
- * took it, and the person hers.
- */
-readAt?: Timestamp, 
-/**
- * The id of the app the person's line came in, or hers went in, as
- * `messages` or `telegram`.
- */
-app: string, source?: ClientStamp, clientMessageId?: ClientStamp, };
-
-/**
  * One page of a conversation's scrollback, chronological within the page;
  * `earlier` is the cursor of the page before it, while older messages
  * exist.
  */
-export type HistoryOutcome = { "status": "ok", conversationId: ConversationId, characterId: Identifier, messages: ReadonlyArray<HistoryMessage>, earlier?: string, } | { "status": "refused", reason: HistoryRefusal, message: string, } | { "status": "failed" } & StorageFailure;
+export type HistoryOutcome = { "status": "ok", conversationId: ConversationId, characterId: Identifier, messages: ReadonlyArray<ChatMessage>, earlier?: string, } | { "status": "refused", reason: HistoryRefusal, message: string, } | { "status": "failed" } & StorageFailure;
 
 export type HistoryRefusal = "unknown_conversation" | "invalid_page";
 
@@ -589,6 +591,13 @@ export type LiveReading = { "counts": "up", from: number, } | { "counts": "down"
  * her thread skipped because it could not be read.
  */
 export type MaintenanceFailure = { at: Timestamp, message: string, };
+
+/**
+ * A member of a chat, the person or a character, by kind and id: a name is
+ * no part of a chat, since each message carries its sender's. Members
+ * order by kind, characters first, then by id.
+ */
+export type Member = { kind: VisibleMessageRole, id: Identifier, };
 
 /**
  * A message's place in its chat: `<conversation id>:message-<n>`,
@@ -1348,37 +1357,7 @@ export type ToolCallStatus = "accepted" | "rejected";
  */
 export type TurnIdentity = { conversationId: ConversationId, source: ClientStamp, clientMessageId: ClientStamp, };
 
-/**
- * What a turn says as it goes, in order.
- */
-export type TurnProgress = { "kind": "user_message", messageId: MessageId, speakerId: Identifier, speakerName: SpeakerName, 
-/**
- * The line as she read it: in her language when she speaks another
- * than the person.
- */
-text: VisibleText, 
-/**
- * The line as the person wrote it, when she read it in her own
- * language.
- */
-written?: VisibleText, sentAt: Timestamp, 
-/**
- * When she read it: the moment her turn took it.
- */
-readAt: Timestamp, 
-/**
- * The id of the app the line came in, as `messages` or `telegram`.
- */
-app: string, source: ClientStamp, clientMessageId: ClientStamp, } | { "kind": "visible_reply", messageId: MessageId, speakerId: Identifier, speakerName: SpeakerName, text: VisibleText, 
-/**
- * The same words in the person's language, when she speaks
- * another.
- */
-translation?: VisibleText, sentAt: Timestamp, 
-/**
- * The id of the app it went in, as `messages` or `telegram`.
- */
-app: string, } | { "kind": "tool_calls_requested", round: number, toolNames: ReadonlyArray<Identifier>, } | { "kind": "tool_call_completed", round: number, status: ToolCallStatus, 
+export type TurnProgress = { "kind": "tool_calls_requested", round: number, toolNames: ReadonlyArray<Identifier>, } | { "kind": "tool_call_completed", round: number, status: ToolCallStatus, 
 /**
  * The plugin that provides the tool, or `undeclared.<tool>` for a
  * tool the turn did not offer.
@@ -1388,7 +1367,7 @@ pluginId: Identifier, toolName: Identifier, };
 /**
  * How a turn ended, as the frame announcing it says.
  */
-export type TurnStatus = "completed" | "rejected" | "refused" | "failed";
+export type TurnStatus = "completed" | "rejected" | "failed";
 
 export type ValueSource = "config" | "default" | "missing";
 

@@ -242,7 +242,6 @@ it("keeper.failed: an answer of her world keeper's that is not the list asked fo
   await say('Tea?', 'tea');
   expect(await say('Where are you now?', 'now')).toMatchObject({
     status: 'completed',
-    committed: true,
   });
 
   const noted = await events.next(

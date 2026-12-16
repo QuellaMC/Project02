@@ -86,13 +86,12 @@ it("turns.posted: a line is answered posted at once with its message id, and the
   expect(
     dataOf(
       await events.next(
-        frameOf('turn_progress', {progress: {kind: 'visible_reply'}}),
+        frameOf('chat_message', {message: {role: 'character'}}),
       ),
     ),
   ).toMatchObject({
-    characterId: 'mira',
     conversationId,
-    progress: {
+    message: {
       speakerId: 'mira',
       speakerName: 'Mira',
       text: "I'm here. Tell me what you need.",
@@ -105,7 +104,6 @@ it("turns.posted: a line is answered posted at once with its message id, and the
     source: 'web',
     clientMessageId: 'hello',
     status: 'completed',
-    committed: true,
   });
 });
 
@@ -135,11 +133,11 @@ it('turns.multi-line-message: a line of several lines, CRLF and CR made LF and b
   });
 
   const announced = await events.next(
-    frameOf('turn_progress', {progress: {kind: 'user_message'}}),
+    frameOf('chat_message', {message: {role: 'user'}}),
   );
 
   expect(JSON.parse(announced.data ?? '')).toMatchObject({
-    progress: {clientMessageId: 'lines', text: taken},
+    message: {clientMessageId: 'lines', text: taken},
   });
 });
 

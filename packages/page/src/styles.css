@@ -247,159 +247,236 @@ code {
   background: var(--warn-tint);
 }
 
-/* The chat: the roster beside the thread. */
+/* The chat: the list of chats beside the open chat, and Chat Info beside that while it is open. */
 .page {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   height: 100vh;
 }
 
-.roster {
+.page-info {
+  grid-template-columns: 280px minmax(0, 1fr) 280px;
+}
+
+.chats {
   grid-row: 2;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px;
   border-right: 1px solid var(--divider);
   background: var(--side);
-  overflow-y: auto;
-  padding: 18px 14px;
 }
 
-.roster-header {
+.chats-head {
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 14px 8px;
+  height: 64px;
+  padding-left: 10px;
 }
 
-.roster-title {
+.chats-title {
+  flex: 1 1 auto;
   margin: 0;
-  font-size: 20px;
-  line-height: 1.15;
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 700;
-  letter-spacing: -0.01em;
 }
 
-.roster-settings {
-  flex: none;
-  height: 30px;
-  padding: 0 14px;
-  border: none;
-  border-radius: 15px;
-  background: var(--fill);
-  color: var(--link);
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.roster-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
+.chats-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   gap: 2px;
+  /* Room around the rows for the open row's shadow, which the scrolling would cut. */
+  margin: -4px -12px 0;
+  padding: 4px 12px;
+  list-style: none;
+  overflow-y: auto;
 }
 
-.roster-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  column-gap: 4px;
+.chat-row {
+  display: flex;
   align-items: center;
-  padding-right: 6px;
-  border-radius: 10px;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
 }
 
-.roster-item-open {
+.chat-row[aria-current='true'] {
   background: var(--chip);
   box-shadow: var(--chip-shadow);
 }
 
-/* The name has the row to itself; the state sits under it, so badges never squeeze it. */
-.roster-open {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: 10px;
-  align-items: center;
+.chat-row-words {
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 6px 4px 6px 8px;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--label);
-  text-align: left;
+  display: flex;
+  flex-direction: column;
 }
 
-.roster-open .face {
-  grid-row: 1 / 3;
-}
-
-/* Her name, and after it a dot while a reply of hers waits unseen in her chat. */
-.roster-line {
+.chat-row-top,
+.chat-row-line {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-.roster-name {
+.chat-row-name {
+  flex: 1 1 auto;
   min-width: 0;
   font-weight: 600;
+  line-height: 20px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.roster-unseen {
+.chat-row-time {
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-.roster-open .pill {
-  justify-self: start;
+.chat-row-time-new {
+  color: var(--link);
 }
 
-.roster-start {
-  height: 28px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 14px;
+.chat-row-line {
+  height: 20px;
+  font-size: 13.5px;
+  line-height: 18px;
+  color: var(--secondary);
+}
+
+.chat-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-row-line .pill {
+  flex: 1 1 auto;
+  font-size: inherit;
+}
+
+.chat-count {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
   background: var(--link);
   color: #ffffff;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.chats-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 64px;
+  margin: auto -12px 0;
+  padding: 0 12px 0 22px;
+  border-top: 1px solid var(--divider);
+}
+
+.chats-foot-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-info {
+  grid-row: 2;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--divider);
+  background: var(--side);
+  overflow-y: auto;
+}
+
+.chat-info-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.chat-info-title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 17px;
+  line-height: 22px;
   font-weight: 600;
 }
 
-.roster-gear {
+/* Above the round button's own size, which its rule sets later. */
+.chat-info-head > .chat-info-close {
   width: 30px;
   height: 30px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--secondary);
-  font-size: 15px;
 }
 
-.roster-gear:hover {
-  background: var(--fill);
+.chat-info-body {
+  display: flex;
+  flex-direction: column;
+  padding: 22px 16px 16px;
 }
 
-.roster-note {
-  grid-column: 1 / -1;
-  margin: 0 8px 6px 50px;
-  font-size: 13px;
-  line-height: 1.4;
+.chat-info-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 
-.roster-link {
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--link);
-  text-align: left;
+.chat-info-name {
+  margin: 8px 0 0;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.chat-info-hero > .pill {
+  margin-top: 2px;
+}
+
+.chat-info-hero + .ui-card {
+  margin-top: 22px;
+}
+
+.chat-info .ui-row {
+  min-height: 44px;
+  padding-block: 0;
+}
+
+.chat-info-label {
+  flex: 1 1 auto;
 }
 
 /* A character's state: a dot in its colour, then its word. */
@@ -453,7 +530,8 @@ code {
   margin: auto;
 }
 
-.notice {
+.notice,
+.her-note {
   margin: 0;
   padding: 9px 16px;
   background: var(--warn-tint);
@@ -761,25 +839,88 @@ code {
 }
 
 .thread-header {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 20px;
+  gap: 6px;
+  height: 64px;
+  padding: 0 20px 0 16px;
   border-bottom: 1px solid var(--divider);
   background: var(--side);
 }
 
 .thread-name {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
+}
+
+.thread-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  height: 40px;
+  padding: 0 10px 0 4px;
+  border: none;
+  border-radius: 20px;
+  background: transparent;
+}
+
+.thread-who[aria-expanded='true'] {
+  background: var(--fill);
+}
+
+.thread-who-name {
+  min-width: 0;
   font-size: 17px;
+  line-height: 22px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thread-who > svg {
+  flex: none;
+  color: var(--secondary);
+}
+
+.her-note {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 20px;
+  line-height: 20px;
+}
+
+.her-note-words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.her-note-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--link);
+  text-align: left;
+}
+
+/* In line with her note when both show. */
+.thread .notice {
+  padding-inline: 20px;
 }
 
 /* Her World and Her Phone, at the head's end: each filled while its window shows hers; her phone's with a dot while she is using it. */
 .thread-windows {
   flex: none;
   display: flex;
-  gap: 10px;
+  gap: 6px;
   margin-left: auto;
 }
 
@@ -1012,21 +1153,37 @@ button.bubble {
   font-weight: 600;
 }
 
+@media (max-width: 1039px) {
+  .page-info {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .page-info .main {
+    display: none;
+  }
+}
+
 @media (max-width: 720px) {
-  .page {
+  .page,
+  .page-info {
     grid-template-columns: 1fr;
     grid-template-rows: auto auto minmax(0, 1fr);
   }
 
-  .roster {
+  .chats {
     grid-row: 2;
     border-right: 0;
     border-bottom: 1px solid var(--divider);
     max-height: 40vh;
   }
 
-  .main {
+  .main,
+  .chat-info {
     grid-row: 3;
+  }
+
+  .chat-info {
+    border-left: 0;
   }
 }
 
@@ -1791,11 +1948,23 @@ img.face {
   font-size: 13px;
 }
 
-/* Among the characters beside the chat, and at the head of hers. */
+/* At the top of her chat, and the person's at the foot of the list of chats. */
 .face-chat {
   width: 32px;
   height: 32px;
   font-size: 14px;
+}
+
+.face-list {
+  width: 40px;
+  height: 40px;
+  font-size: 17px;
+}
+
+.face-info {
+  width: 72px;
+  height: 72px;
+  font-size: 31px;
 }
 
 .face-you {

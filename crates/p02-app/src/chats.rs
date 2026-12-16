@@ -9,19 +9,20 @@
 //! rings read each chat as its last append left it, never waiting on a
 //! post in flight.
 
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use p02_characters::discover;
 use p02_core::{
-    ClientStamp, Conversation, ConversationId, Member, MessageId, SpeakerName, Timestamp,
+    ClientStamp, Conversation, ConversationId, MESSAGES, Member, MessageId, SpeakerName, Timestamp,
     VisibleMessageRole, VisibleText, app_of,
 };
 use p02_runtime::Taken;
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
 use p02_store::{ChatState, ChatView, ChatWriter, Home, NewMessage, StorageError, StoredMessage};
 use p02_wire::{
-    HistoryOutcome, HistoryRefusal, OpenOutcome, OpenRefusal, ReadOutcome, ReadRefusal,
-    SubmitOutcome, TurnRefusal,
+    ChatSummary, Event, HistoryOutcome, HistoryRefusal, OpenOutcome, OpenRefusal, ReadOutcome,
+    ReadRefusal, SubmitOutcome, TurnRefusal,
 };
 
 use crate::daemon::{Daemon, World, blocking};
@@ -192,6 +193,29 @@ impl Chat {
             log: Arc::new(tokio::sync::Mutex::new(writer)),
         }
     }
+
+    fn summary(&self) -> ChatSummary {
+        self.view.read(|state| ChatSummary {
+            conversation_id: self.conversation.id().clone(),
+            members: self.conversation.members().to_vec(),
+            unread: u32::try_from(state.unread_by(&Member::local_user()).count())
+                .unwrap_or(u32::MAX),
+            newest: state
+                .messages()
+                .last()
+                .map(|message| history::shown(&self.conversation, state, message)),
+        })
+    }
+
+    fn message_event(&self, message: &StoredMessage) -> Event {
+        Event::ChatMessage {
+            conversation_id: self.conversation.id().clone(),
+            message: self
+                .view
+                .read(|state| history::shown(&self.conversation, state, message)),
+            notify: notifies(message),
+        }
+    }
 }
 
 impl Daemon {
@@ -288,10 +312,6 @@ impl Daemon {
             .read(|state| history::page(&chat.conversation, character, state, page))
     }
 
-    /// Marks every message of the person's chat `conversation` up to
-    /// `message`, one of hers, read by them now: her phone's Messages says
-    /// so, and the stream says her phone changed. A read of an older one
-    /// changes nothing.
     pub async fn read_hers(&self, conversation: &str, message: &str) -> ReadOutcome {
         let Some((chat, character)) = self.person_chat(conversation) else {
             return ReadOutcome::Refused {
@@ -321,7 +341,7 @@ impl Daemon {
         let daemon = self.clone();
 
         blocking(
-            move || match log.append_read(&person, n, Timestamp::now()) {
+            move || match daemon.mark_read(&mut log, &chat, &person, n) {
                 Ok(advanced) => {
                     if advanced {
                         daemon.phone_changed(&character);
@@ -365,40 +385,28 @@ impl Daemon {
         }
     }
 
-    /// Marks every message of the chat of `message` up to it read by `her`,
-    /// now, as her turn takes it: when her read reached it, or why it could
-    /// not be marked, in a few words.
     pub(crate) async fn read_by_her(
         &self,
         her: &Identifier,
         message: &MessageId,
-    ) -> Result<Timestamp, String> {
+    ) -> Result<(), String> {
         let chat = self
             .chats()
             .get(message.conversation_id())
             .ok_or_else(|| format!("there is no chat \"{}\"", message.conversation_id()))?;
         let mut log = Arc::clone(&chat.log).lock_owned().await;
-        let (reader, n) = (Member::character(her.clone()), message.number());
+        let (daemon, reader, n) = (
+            self.clone(),
+            Member::character(her.clone()),
+            message.number(),
+        );
 
-        blocking(move || {
-            let now = Timestamp::now();
-
-            if log.append_read(&reader, n, now.clone())? {
-                return Ok(now);
-            }
-
-            Ok(chat
-                .view
-                .read(|state| state.read_at(&reader, n).cloned())
-                .unwrap_or(now))
-        })
-        .await
-        .map_err(|error: StorageError| error_chain(&error))
+        blocking(move || daemon.mark_read(&mut log, &chat, &reader, n))
+            .await
+            .map(|_| ())
+            .map_err(|error| error_chain(&error))
     }
 
-    /// The messages that ring `her`: in each of her chats, the order they
-    /// were made, those from another member past her read mark, oldest
-    /// first, each as she takes it.
     pub(crate) fn unread_for(&self, her: &Identifier) -> Vec<Taken> {
         let reader = Member::character(her.clone());
 
@@ -407,14 +415,8 @@ impl Daemon {
             .iter()
             .flat_map(|chat| {
                 chat.view.read(|state| {
-                    let mark = state.read_mark(&reader);
-
                     state
-                        .messages()
-                        .iter()
-                        .filter(|message| {
-                            message.from != reader && mark.is_none_or(|mark| message.n > mark)
-                        })
+                        .unread_by(&reader)
                         .filter_map(|message| {
                             Some(Taken {
                                 message: message.visible(chat.conversation.id()),
@@ -511,6 +513,15 @@ impl Daemon {
         Some(chat.view.read(|state| read(&chat.conversation, state)))
     }
 
+    #[must_use]
+    pub fn chat_summaries(&self) -> Vec<ChatSummary> {
+        self.chats()
+            .of(&Member::local_user())
+            .iter()
+            .map(Chat::summary)
+            .collect()
+    }
+
     /// The person's chat with `her`, found or made on the calling thread,
     /// which waits on the disk: one made is given its writer, and every
     /// character in it told.
@@ -541,18 +552,6 @@ impl Daemon {
         Some((chat, character))
     }
 
-    /// Posts `post` into `chat`, the one way a message enters a chat, under
-    /// the chat's lock from the first step to the last. A line the person's
-    /// client posted before is answered as the message it became, and
-    /// nothing else happens; a message to a character who takes nothing now
-    /// is refused, saying why. While her translator stands between her and
-    /// the person, the message is put into the other's language, after the
-    /// chat's newest messages as their authors wrote them: a line of the
-    /// person's it cannot put into hers is refused, and a message of hers it
-    /// cannot put into theirs is posted as she wrote it and noted on her
-    /// health. Then it is appended, and every other character in the chat
-    /// told, which rings her, in one piece of work that a caller who stops
-    /// waiting does not cut in two.
     async fn post(&self, chat: &Chat, post: Post) -> PostOutcome {
         let mut log = Arc::clone(&chat.log).lock_owned().await;
         let Post {
@@ -641,16 +640,54 @@ impl Daemon {
             source: stamps.as_ref().map(|stamps| stamps.source.clone()),
             client_message_id: stamps.map(|stamps| stamps.client_message_id),
         };
-        let (daemon, conversation) = (self.clone(), chat.conversation.clone());
+        let (daemon, chat) = (self.clone(), chat.clone());
 
+        // A caller who stops waiting cannot part the append from its telling.
         blocking(move || match log.append_message(new) {
             Ok(message) => {
-                daemon.told(&conversation, Some(&from));
+                daemon.appended(&chat, chat.message_event(&message));
+                daemon.told(&chat.conversation, Some(&from));
                 PostOutcome::Posted(message)
             }
             Err(error) => PostOutcome::Failed(error),
         })
         .await
+    }
+
+    fn mark_read(
+        &self,
+        log: &mut ChatWriter,
+        chat: &Chat,
+        reader: &Member,
+        n: NonZeroU64,
+    ) -> Result<bool, StorageError> {
+        let read_at = Timestamp::now();
+        let advanced = log.append_read(reader, n, read_at.clone())?;
+
+        if advanced {
+            self.appended(
+                chat,
+                Event::ChatRead {
+                    conversation_id: chat.conversation.id().clone(),
+                    reader: reader.clone(),
+                    message_id: MessageId::new(chat.conversation.id().clone(), n),
+                    read_at,
+                },
+            );
+        }
+
+        Ok(advanced)
+    }
+
+    fn appended(&self, chat: &Chat, line: Event) {
+        if chat.conversation.members().contains(&Member::local_user()) {
+            let events = &self.world().events;
+
+            events.emit(line);
+            events.emit(Event::ChatChanged {
+                chat: chat.summary(),
+            });
+        }
     }
 
     /// A character in `chat` other than `from` who takes nothing now: she
@@ -700,6 +737,11 @@ impl Speakers {
             hers,
         })
     }
+}
+
+/// What came in Telegram is Telegram's to announce.
+fn notifies(message: &StoredMessage) -> bool {
+    !message.from.is_local_user() && message.app == MESSAGES
 }
 
 /// What a chat the home does not hold is said to be.

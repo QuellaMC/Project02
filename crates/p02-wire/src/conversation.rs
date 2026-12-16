@@ -3,7 +3,8 @@
 //! message of hers the person read.
 
 use p02_core::{
-    ClientStamp, ConversationId, MessageId, SpeakerName, Timestamp, VisibleMessageRole, VisibleText,
+    ClientStamp, ConversationId, Member, MessageId, SpeakerName, Timestamp, VisibleMessageRole,
+    VisibleText,
 };
 use p02_shared::{Identifier, vocabulary};
 use schemars::JsonSchema;
@@ -112,7 +113,7 @@ pub enum HistoryOutcome {
     Ok {
         conversation_id: ConversationId,
         character_id: Identifier,
-        messages: Vec<HistoryMessage>,
+        messages: Vec<ChatMessage>,
         #[serde(skip_serializing_if = "Option::is_none")]
         earlier: Option<String>,
     },
@@ -130,14 +131,10 @@ pub enum HistoryRefusal {
     InvalidPage,
 }
 
-/// A message as the scrollback shows it: when it was sent, when the other
-/// member read it, the app it is in, by its id, its other form when she
-/// speaks another language than the person, and for the person's line the
-/// stamps its client put on it.
-#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
-pub struct HistoryMessage {
+pub struct ChatMessage {
     pub message_id: MessageId,
     pub role: VisibleMessageRole,
     pub speaker_id: Identifier,
@@ -163,6 +160,18 @@ pub struct HistoryMessage {
     pub source: Option<ClientStamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_message_id: Option<ClientStamp>,
+}
+
+/// `unread` counts the messages from its other members past the person's read mark.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct ChatSummary {
+    pub conversation_id: ConversationId,
+    pub members: Vec<Member>,
+    pub unread: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub newest: Option<ChatMessage>,
 }
 
 /// The message of hers in a conversation that the person read: the newest

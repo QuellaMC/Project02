@@ -218,9 +218,7 @@ it('storage.crash-open-turn-readable: a log a crash left in the middle of a turn
   const anyone = first.say('Anyone?', 'anyone');
 
   await held.arrived();
-  await first.events.next(
-    frameOf('turn_progress', {progress: {kind: 'user_message'}}),
-  );
+  await first.events.next(frameOf('chat_read'));
   await kill(first.daemon, anyone);
   expect(log().at(-1)).toMatchObject({
     kind: 'visible_message_committed',

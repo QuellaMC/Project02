@@ -1030,9 +1030,6 @@ impl Ending {
             source: turn.source,
             client_message_id: turn.client_message_id,
             status: self.status,
-            // A message's turn never takes its message back: it is in its
-            // chat.
-            committed: true,
             reason: self.reason,
             message: self.message,
         }
@@ -1265,7 +1262,7 @@ impl Mind for Current<'_> {
         self.built.calendar
     }
 
-    async fn read(&self, message: &MessageId) -> Result<Timestamp, String> {
+    async fn read(&self, message: &MessageId) -> Result<(), String> {
         self.her.daemon()?.read_by_her(&self.her.id, message).await
     }
 
@@ -1332,11 +1329,6 @@ struct Ran {
     acted: bool,
 }
 
-/// Takes `turn` through her turn log `log`, as `built` answers it through
-/// `adapter`: the turn of a message she has not read, when `cause` is one,
-/// or else a moment of her own, which tells her what rang. The stream is
-/// told the turn as it goes: a moment as it begins, then each message and
-/// tool call, and the turn as it runs whenever that changes.
 async fn take_turn(
     her: &Her,
     log: &mut TurnLog,
@@ -1381,18 +1373,17 @@ async fn take_turn(
         source: message.source.clone(),
         client_message_id: message.client_message_id.clone(),
     }));
+    // Said as it begins, so every surface knows whose turn what follows is.
+    her.world.events.emit(Event::TurnRunning(
+        running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone(),
+    ));
 
     let delivery = if let Some(message) = message {
         log.take(message.clone(), &mut mind, &listener).await
     } else {
-        // No message's commit says it runs, so it is said as it begins:
-        // every surface knows whose turn what follows belongs to.
-        her.world.events.emit(Event::TurnRunning(
-            running
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
-        ));
         log.moment(cause.rang(), &mut mind, &listener).await
     };
 

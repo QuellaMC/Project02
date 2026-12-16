@@ -10,8 +10,8 @@
  * the chat. Nothing here touches the DOM or reads a clock: the viewer's
  * clock comes in, so the rules are tested in Node.
  */
-import type {VisibleMessageRole} from '@project02/wire/contract';
-import type {LineState, Message, PendingLine} from './store.ts';
+import type {ChatMessage, VisibleMessageRole} from '@project02/wire/contract';
+import type {LineState, PendingLine} from './store.ts';
 
 /** The viewer's clock: the moment now, and the language and zone their system writes a time in. */
 export type Clock = {
@@ -29,7 +29,7 @@ export type Pending = readonly [string, PendingLine];
  * stands there; then the person's lines not yet committed.
  */
 export type Shown = {
-  readonly messages: readonly Message[];
+  readonly messages: readonly ChatMessage[];
   readonly between: boolean;
   readonly pending: readonly Pending[];
 };
@@ -95,7 +95,7 @@ export type Form = {readonly text: string; readonly lang?: string};
 export type Drawn = Form & {readonly translation?: Form};
 
 /** What the rules read of a message: who sent it, when, and in which app. */
-type Sent = Pick<Message, 'role' | 'sentAt' | 'app'>;
+type Sent = Pick<ChatMessage, 'role' | 'sentAt' | 'app'>;
 
 type App = {readonly name: string; readonly colour: string};
 
@@ -154,7 +154,7 @@ export function labelOf(app: string): string | undefined {
  * she has one of her own, is marked with it: her words, and the person's
  * line as she read it.
  */
-export function drawnOf(message: Message, language?: string): Drawn {
+export function drawnOf(message: ChatMessage, language?: string): Drawn {
   if (message.role === 'user') {
     return message.written === undefined
       ? {text: message.text}
@@ -203,7 +203,7 @@ export function laidOut(
   clock: Clock,
   holder: Holder = chat,
 ): {
-  readonly messages: readonly Laid<Message>[];
+  readonly messages: readonly Laid<ChatMessage>[];
   readonly pending: readonly Laid<Pending>[];
 } {
   const write = writer(clock);
@@ -287,6 +287,12 @@ export function whenOf(
   const {day, words, time} = write(at);
 
   return day === write(now).day ? time : words;
+}
+
+export function momentsOf(clock: Clock): (at: string) => string {
+  const write = writer(clock);
+
+  return at => whenOf(write, clock.now, Date.parse(at));
 }
 
 /** An app by its id; one the page does not know goes by its id, in the page's blue. */

@@ -267,7 +267,14 @@ it("storage.continuation: once its history outgrows the window the conversation 
   await say('Still there?', 'still');
   await events.next(frameOf('turn_completed', {clientMessageId: 'still'}));
   expect(new Set(events.frames.map(frame => frame.event))).toEqual(
-    new Set(['ready', 'turn_progress', 'turn_running', 'turn_completed']),
+    new Set([
+      'ready',
+      'chat_message',
+      'chat_read',
+      'chat_changed',
+      'turn_running',
+      'turn_completed',
+    ]),
   );
 });
 

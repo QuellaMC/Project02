@@ -1,5 +1,7 @@
 use p02_shared::Identifier;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::event::Timestamp;
 use crate::id::ConversationId;
@@ -8,7 +10,9 @@ use crate::message::{LOCAL_USER, VisibleMessageRole};
 /// A member of a chat, the person or a character, by kind and id: a name is
 /// no part of a chat, since each message carries its sender's. Members
 /// order by kind, characters first, then by id.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema, TS,
+)]
 pub struct Member {
     pub kind: VisibleMessageRole,
     pub id: Identifier,

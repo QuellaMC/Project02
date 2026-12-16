@@ -446,6 +446,7 @@ impl Daemon {
         Health {
             protocol_version: ProtocolVersion,
             home_root: self.inner.world.home.root().display().to_string(),
+            user_display_name: roster.person.clone(),
             config: ConfigHealth {
                 diagnostics: roster.home_diagnostics.clone(),
             },

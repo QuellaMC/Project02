@@ -30,7 +30,7 @@ import {
 } from '../conformance/harness/responses.ts';
 import {startTelegramServer} from '../conformance/harness/telegram-server.ts';
 import {wireOf} from '../conformance/harness/wire.ts';
-import {test} from './fixture.ts';
+import {herSettings, test} from './fixture.ts';
 
 /**
  * Mira on the model server as NVIDIA, which also stands in for the OpenAI
@@ -325,10 +325,13 @@ test('page.settings-saves-as-typed: a box saves on Return with a check and no Sa
 }) => {
   const {home, daemon} = await miraHome({});
   const fresh = 'nvapi-fresh-key';
+  const chats = page.getByRole('complementary', {name: 'Chats'});
+  const settings = chats.getByRole('button', {name: 'Settings', exact: true});
+  const foot = chats.locator('.chats-foot-name');
 
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
-  await entry(page, 'You').click();
+  await expect(foot).toHaveText('You');
+  await settings.click();
 
   const name = page.getByRole('textbox', {name: 'Name'});
 
@@ -341,6 +344,9 @@ test('page.settings-saves-as-typed: a box saves on Return with a check and no Sa
   expect(homeConfig(home)).toMatchObject({project02: {userDisplayName: 'Sam'}});
   await expect(page.getByRole('button', {name: /Save/u})).toHaveCount(0);
 
+  await page.getByRole('button', {name: 'Back to Chat'}).click();
+  await expect(foot).toHaveText('Sam');
+  await settings.click();
   await name.fill('');
   await name.press('Enter');
   await expect(
@@ -507,11 +513,10 @@ test("page.settings-her-service: a character given a service of her own on her A
       },
     },
   );
-  const roster = page.getByRole('complementary', {name: 'Characters'});
   const service = page.getByRole('combobox', {name: 'Service'});
 
   await page.goto(daemon.url);
-  await roster.getByRole('button', {name: 'Settings for Nova'}).click();
+  await herSettings(page, 'Nova');
   await entry(page, 'Advanced').click();
   await page.getByRole('switch', {name: 'Show Advanced Settings'}).click();
   await entry(page, 'Nova').click();
@@ -539,12 +544,12 @@ test("page.settings-her-service: a character given a service of her own on her A
     reply("Through everyone's."),
   );
   await page.getByRole('button', {name: 'Back to Chat'}).click();
-  await link(roster, 'Nova').click();
+  await link(page, 'Nova').click();
   await say(page, 'Hi, Nova.', 'Nova');
   await expect(page.locator('.bubble-theirs .bubble-text')).toHaveText([
     'Through my own.',
   ]);
-  await link(roster, 'Mira').click();
+  await link(page, 'Mira').click();
   await say(page, 'Hi, Mira.');
   await expect(page.locator('.bubble-theirs .bubble-text')).toHaveText([
     "Through everyone's.",
@@ -558,7 +563,7 @@ test("page.settings-her-service: a character given a service of her own on her A
     body: {model: 'gpt-6.1-terra'},
   });
 
-  await roster.getByRole('button', {name: 'Settings for Nova'}).click();
+  await herSettings(page, 'Nova');
   await link(page.getByRole('main'), 'AI Model').click();
   await service.selectOption('');
   await expect
@@ -585,7 +590,7 @@ test("page.settings-claude-api: beside NVIDIA, the Claude API added by pasting i
     },
   );
   const {anthropicApiKey} = model.anthropic.settings;
-  const roster = page.getByRole('complementary', {name: 'Characters'});
+  const chats = page.getByRole('complementary', {name: 'Chats'});
   const connected = group(page, 'Connected');
   const thinksWith = group(page, 'Characters Think With');
   const bubbles = page.locator('.bubble-theirs .bubble-text');
@@ -635,10 +640,10 @@ test("page.settings-claude-api: beside NVIDIA, the Claude API added by pasting i
     reply("Through everyone's."),
   );
   await page.getByRole('button', {name: 'Back to Chat'}).click();
-  await link(roster, 'Nova').click();
+  await link(chats, 'Nova').click();
   await say(page, 'Hi, Nova.', 'Nova');
   await expect(bubbles).toHaveText(['Through my own.']);
-  await link(roster, 'Mira').click();
+  await link(chats, 'Mira').click();
   await say(page, 'Hi, Mira.');
   await expect(bubbles).toHaveText(["Through everyone's."]);
 
@@ -785,7 +790,7 @@ test('page.settings-feature-switch: Reply Style switched on from her page, with 
   const feature = page.getByRole('button', {name: 'Reply Style'});
 
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await expect(feature).toContainText('Off');
   await feature.click();
   await page.getByRole('switch', {name: 'Reply Style'}).click();
@@ -822,7 +827,7 @@ test('page.settings-heartbeat: her page has a Heartbeat group whose A Moment to 
   const menu = page.getByRole('combobox', {name: 'A Moment to Herself'});
 
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await expect(group).toBeVisible();
   await expect(menu.locator('option')).toHaveText([
     'Off',
@@ -846,7 +851,7 @@ test('page.settings-heartbeat: her page has a Heartbeat group whose A Moment to 
     .toMatchObject({project02: {heartbeat: '10m'}});
 
   await page.reload();
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await expect(menu.locator('option:checked')).toHaveText('10 min');
 
   await page.getByRole('switch', {name: 'Mira is on'}).click();
@@ -872,7 +877,7 @@ test("page.settings-needs: her page's last row in Mind & Body says her needs are
     tiredness: level(70_000),
   });
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await expect(row.locator('.value')).toHaveText('On');
   await row.click();
   await expect(
@@ -912,7 +917,7 @@ test("page.settings-needs: her page's last row in Mind & Body says her needs are
   await hunger.selectOption({label: 'Quickly'});
   await (await saved).finished();
   await page.reload();
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await row.click();
   await expect(hunger.locator('option:checked')).toHaveText('Quickly');
 
@@ -949,7 +954,7 @@ test('page.settings-no-needs: a character whose package brings no world has no N
   );
 
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings for Nova'}).click();
+  await herSettings(page, 'Nova');
   await (await novas).finished();
   // Mira's needs, read once Nova's were answered, land after hers.
   await entry(page, 'Mira').click();
@@ -998,7 +1003,7 @@ test("page.settings-lives-in: her page's World says where she lives, in a menu o
   );
 
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await expect(livesIn.locator('option')).toHaveText([
     'Sevenlock',
     'The Port',
@@ -1045,6 +1050,7 @@ test('page.settings-memory: Kept At shows only the boxes of the place chosen; sw
   ]);
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
   await expect(entry(page, 'Memory')).toContainText('Set Up');
+  await entry(page, 'Mira').click();
   await row.getByRole('button', {name: 'Set Up'}).click();
   await expect(
     page.getByRole('heading', {name: 'Long-Term Memory'}),
@@ -1186,7 +1192,7 @@ test('page.settings-her-language: a character whose package names no language sa
   const yours = page.getByRole('combobox', {name: 'Your Language'});
 
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await expect(speaks.locator('option:checked')).toHaveText('Any Language');
   await expect(notes).toHaveCount(0);
   await entry(page, 'You').click();
@@ -1242,7 +1248,7 @@ test('page.settings-translation-notes: her page says the language her package br
   const hersHeld = () => characterConfig(home, 'kana');
 
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings for Kana'}).click();
+  await herSettings(page, 'Kana');
   await expect(
     page.getByRole('combobox', {name: 'Speaks'}).locator('option:checked'),
   ).toHaveText('日本語');
@@ -1473,7 +1479,7 @@ test('page.add-character: a character file, her folder zipped with her world bes
     },
   });
   const add = entry(page, 'Add Character');
-  const roster = page.getByRole('complementary', {name: 'Characters'});
+  const chats = page.getByRole('complementary', {name: 'Chats'});
   const livesIn = group(page, 'She Lives In');
 
   await page.goto(daemon.url);
@@ -1519,13 +1525,13 @@ test('page.add-character: a character file, her folder zipped with her world bes
 
   model.answer(reply('Hello. I noticed you.'));
   await page.getByRole('button', {name: 'Back to Chat'}).click();
-  await roster.getByRole('button', {name: /^Nova/u}).click();
+  await chats.getByRole('button', {name: /^Nova/u}).click();
   await say(page, 'Hi, Nova.', 'Nova');
   await expect(page.locator('.bubble-theirs .bubble-text')).toHaveText([
     'Hello. I noticed you.',
   ]);
 
-  await page.getByRole('button', {name: 'Settings for Nova'}).click();
+  await herSettings(page, 'Nova');
   await page.getByRole('button', {name: 'Remove Nova…'}).click();
   await expect(page.getByRole('alertdialog')).toContainText(
     'Her chats and memories stay on this computer',
@@ -1550,7 +1556,7 @@ test('page.add-character: a character file, her folder zipped with her world bes
 
   // A fresh tab knows only what the daemon keeps.
   await page.reload();
-  await roster.getByRole('button', {name: /^Nova/u}).click();
+  await chats.getByRole('button', {name: /^Nova/u}).click();
   await expect(page.locator('.bubble-own .bubble-text')).toHaveText([
     'Hi, Nova.',
   ]);
@@ -1617,7 +1623,7 @@ test('page.add-character-refused: a file too large to be a character file, and o
   const {home, daemon} = await miraHome({});
 
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await chooseFile(
     page,
     entry(page, 'Add Character'),
@@ -1642,7 +1648,7 @@ test('page.add-character-refused: a file too large to be a character file, and o
   expect(addedTo(home)).toEqual([]);
 });
 
-test("page.portrait: a character whose package holds a portrait has it for her face in the list of characters, at her chat's head, on her page and in the bars of her phone and her world, while one whose package holds none keeps her initial; a character file's preview shows the portrait it holds, and so does her page once she is added", async ({
+test("page.portrait: a character whose package holds a portrait has it for her face in the list of chats, at her chat's head, on her page, reached through Chat Info, and in the bars of her phone and her world, while one whose package holds none keeps her initial; a character file's preview shows the portrait it holds, and so does her page once she is added; Chat Info takes the focus to its Close, and Escape closes it, giving the focus back to her name", async ({
   page,
 }) => {
   const {daemon} = await miraHome(
@@ -1658,15 +1664,19 @@ test("page.portrait: a character whose package holds a portrait has it for her f
     readonly data: string;
   };
   const portrait = `data:${picture.mediaType};base64,${picture.data}`;
-  const roster = page.getByRole('complementary', {name: 'Characters'});
-  const mira = roster.getByRole('button', {name: /^Mira/u});
+  const chats = page.getByRole('complementary', {name: 'Chats'});
+  const mira = chats.getByRole('button', {name: /^Mira/u});
   const header = page.locator('.page-header .face');
   const bar = page.locator('.ui-bar .face');
+  const name = page
+    .locator('.thread-header')
+    .getByRole('button', {name: 'Mira', exact: true});
+  const info = page.getByRole('complementary', {name: 'Chat Info'});
 
   await page.goto(daemon.url);
   await expect(mira.locator('.face')).toHaveAttribute('src', portrait);
   await expect(
-    roster.getByRole('button', {name: /^Nova/u}).locator('.face'),
+    chats.getByRole('button', {name: /^Nova/u}).locator('.face'),
   ).toHaveText('N');
   await mira.click();
   await expect(page.locator('.thread-header .face')).toHaveAttribute(
@@ -1674,7 +1684,13 @@ test("page.portrait: a character whose package holds a portrait has it for her f
     portrait,
   );
 
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await name.click();
+  await expect(info.getByRole('button', {name: 'Close'})).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(info).toHaveCount(0);
+  await expect(name).toBeFocused();
+  await name.click();
+  await info.getByRole('button', {name: 'Settings'}).click();
   await expect(header).toHaveAttribute('src', portrait);
 
   await chooseFile(
@@ -1718,19 +1734,24 @@ test('page.settings-two-tabs: what one tab changes shows in another without a cl
   const nova = page.getByRole('listitem').filter({hasText: 'Nova'});
 
   await page.goto(daemon.url);
-  // Mira, the one character on, opens herself, and one switched off has no
-  // Start.
   await expect(page.getByRole('textbox', {name: 'Message Mira'})).toBeVisible();
   await expect(nova).toContainText('off');
+  await nova.getByRole('button', {name: /^Nova/u}).click();
   await expect(
-    nova.getByRole('button', {name: 'Start', exact: true}),
+    page.locator('.thread-header').getByRole('button', {
+      name: 'Nova',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', {name: 'Start', exact: true}),
   ).toHaveCount(0);
-  await nova.getByRole('button', {name: 'Settings for Nova'}).click();
+  await herSettings(page, 'Nova');
 
   const second = await context.newPage();
 
   await second.goto(daemon.url);
-  await second.getByRole('button', {name: 'Settings for Nova'}).click();
+  await herSettings(second, 'Nova');
   await expect(
     second.getByText("She won't start or reply while she's off."),
   ).toBeVisible();

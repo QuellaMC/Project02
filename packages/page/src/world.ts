@@ -36,7 +36,7 @@ import {noPortraits, type Portraits} from './portraits.ts';
 import type {Connection} from './store.ts';
 import {
   formIn,
-  whenOf,
+  momentsOf,
   writer,
   type Clock,
   type Drawn,
@@ -890,13 +890,6 @@ function handKey(hand: WorldHand | undefined): string {
     : hand.kind === 'character'
       ? `character ${hand.id}`
       : hand.kind;
-}
-
-/** How a moment of her world is said where no day stands above it, at the viewer's `clock`: as the chat says when a message was read. */
-export function momentsOf(clock: Clock): (at: string) => string {
-  const write = writer(clock);
-
-  return at => whenOf(write, clock.now, Date.parse(at));
 }
 
 /** What the daemon answered of what `sheet` sent: done, it closes; else it says why. */

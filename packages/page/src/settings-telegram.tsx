@@ -5,14 +5,13 @@
  * stands.
  */
 import type {JsonValue, PairingRequest} from '@project02/wire/contract';
+import {Face, PersonFace} from './faces.tsx';
 import {
   Cell,
-  Face,
   Group,
   Label,
   LinkCell,
   PageHeader,
-  PersonFace,
   Problems,
   SubHeader,
   Switch,

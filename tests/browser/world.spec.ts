@@ -16,7 +16,7 @@ import {
   type ModelServer,
 } from '../conformance/harness/model-server.ts';
 import {converse, wireOf} from '../conformance/harness/wire.ts';
-import {test} from './fixture.ts';
+import {herSettings, test} from './fixture.ts';
 
 test.use({locale: 'en-US', timezoneId: 'UTC'});
 
@@ -126,10 +126,9 @@ async function above(upper: Locator, lower: Locator): Promise<boolean> {
   );
 }
 
-/** Her chat, opened from the roster. */
 async function chatWith(page: Page, name: string): Promise<void> {
   await page
-    .getByRole('complementary', {name: 'Characters'})
+    .getByRole('complementary', {name: 'Chats'})
     .getByRole('button', {name: new RegExp(`^${name}\\b`, 'u')})
     .click();
   await expect(
@@ -656,7 +655,7 @@ test('page.world-shared: with two living in one world, her page says whom she li
   await say('Where are you off to?', 'where');
 
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await expect(
     page
       .locator('.group')

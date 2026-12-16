@@ -15,16 +15,10 @@ import {useEffect, useSyncExternalStore} from 'react';
 
 import type {WorldPlace, WorldThing} from '@project02/wire/contract';
 import {AddressRefused} from './app.tsx';
+import {Face, Pictures} from './faces.tsx';
 import {tintOf, type IconName} from './look.ts';
 import {picturesIn} from './portraits.ts';
-import {
-  Chevron,
-  Face,
-  Icon,
-  Pictures,
-  RoundBack,
-  SolidTile,
-} from './settings-controls.tsx';
+import {Chevron, Icon, RoundBack, SolidTile} from './settings-controls.tsx';
 import type {Clock} from './thread-layout.ts';
 import {WindowBar} from './window-bar.tsx';
 import {

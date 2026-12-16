@@ -999,7 +999,7 @@ export function sidebarOf(
   const connected = connections(view);
 
   return {
-    you: nameInEffect(settings),
+    you: health?.userDisplayName ?? 'You',
     characters: characters.map(character => ({
       id: character.id,
       page: {kind: 'character', characterId: character.id},
@@ -1057,15 +1057,6 @@ export function sidebarOf(
       ),
     },
   };
-}
-
-/** The person's name as the home's view has it in effect, or You. */
-export function nameInEffect(settings: Settings): string {
-  const name = viewOf(settings, home)?.project02.find(
-    field => field.name === 'userDisplayName',
-  )?.effective.value;
-
-  return typeof name === 'string' ? name : 'You';
 }
 
 function modelEntry(view: OkView | undefined): {

@@ -409,8 +409,9 @@ function health(
   accounts: GatewayHealth['accounts'] = [],
 ): GatewayHealth {
   return {
-    protocolVersion: 20,
+    protocolVersion: 21,
     homeRoot: '/home/person/.project02',
+    userDisplayName: 'Sam',
     config: {diagnostics: []},
     packages: {diagnostics: []},
     characters: [mira, nova],
@@ -581,7 +582,7 @@ describe('settings model', () => {
     });
   });
 
-  it('says the sidebar: the name in effect, each character off or not, AI Model by the service connected and Set Up with a dot while the home gives no model, Telegram on or off, a plugin that says it is an account set up once by its first choice, Set Up while a character wants it, off otherwise, an account her apps use on once its key is set and not at all before, and a dot on what has a problem', () => {
+  it('says the sidebar: the person by the name health says, each character off or not, AI Model by the service connected and Set Up with a dot while the home gives no model, Telegram on or off, a plugin that says it is an account set up once by its first choice, Set Up while a character wants it, off otherwise, an account her apps use on once its key is set and not at all before, and a dot on what has a problem', () => {
     const sidebar = (
       views: Readonly<Record<string, ConfigView>>,
       found: Parameters<typeof sidebarOf>[2] = nothingFound,
@@ -592,7 +593,7 @@ describe('settings model', () => {
       'character:mira': herView(),
     });
 
-    expect(ready.you).toBe('You');
+    expect(ready.you).toBe('Sam');
     expect(ready.characters.map(entry => [entry.label, entry.value])).toEqual([
       ['Mira', ''],
       ['Nova', 'Off'],

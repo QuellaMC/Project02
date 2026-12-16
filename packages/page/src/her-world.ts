@@ -20,8 +20,8 @@ import type {
 import {parentOf} from './settings-model.ts';
 import {settingsOpened, windowPage} from './settings.ts';
 import {noticed, type SettingsPage, type WebState} from './store.ts';
-import type {Clock, Form} from './thread-layout.ts';
-import {drawnWords, momentsOf} from './world.ts';
+import {momentsOf, type Clock, type Form} from './thread-layout.ts';
+import {drawnWords} from './world.ts';
 
 /** Where she would live, as the preview of her file draws it. */
 export type WorldOffered = {

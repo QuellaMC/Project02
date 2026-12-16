@@ -346,12 +346,11 @@ it('connectors.telegram-line-left: a line she leaves for later ends completed, w
     source: 'telegram:mira_bot',
     clientMessageId: '987654.4242.1',
     status: 'completed',
-    committed: true,
   });
   expect(
     events.frames
       .slice(0, events.frames.indexOf(ended))
-      .filter(frameOf('turn_progress', {progress: {kind: 'visible_reply'}})),
+      .filter(frameOf('chat_message', {message: {role: 'character'}})),
   ).toEqual([]);
   // A line after it, answered: once its answer is in the chat, whatever
   // the first turn sent would be in it too.

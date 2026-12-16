@@ -7,11 +7,11 @@
 import type {ReactNode} from 'react';
 
 import type {CharacterSummary, ChatgptSignIn} from '@project02/wire/contract';
+import {Face} from './faces.tsx';
 import type {Session} from './session.ts';
 import {
   BackButton,
   Check,
-  Face,
   Icon,
   KeyBox,
   Problems,

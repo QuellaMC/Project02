@@ -187,12 +187,7 @@ impl Streams {
             .into_response()
     }
 
-    /// The `ready` frame of a stream that opens now, with the hub held
-    /// from the step that numbered it, so the stream goes on from that
-    /// frame: the daemon's health and the confirmations and pairings
-    /// waiting, read with the hub let go and read again while anything
-    /// they show changed under the read, so they hold exactly what the
-    /// frames before it told, and the turns running as of that frame.
+    /// Read again while a frame changed what it read, so it matches the frames before it.
     async fn ready(&self) -> Option<(Bytes, MutexGuard<'_, Hub>)> {
         let shared = &self.0;
 
@@ -206,6 +201,7 @@ impl Streams {
             let health = shared.daemon.health().await;
             let confirmations = shared.daemon.pending_confirmations();
             let pairings = shared.daemon.pending_pairings();
+            let chats = shared.daemon.chat_summaries();
             let mut hub = shared.hub();
 
             if hub.closed {
@@ -221,6 +217,7 @@ impl Streams {
                     confirmations,
                     pairings,
                     turns: hub.turns.values().cloned().collect(),
+                    chats,
                 };
                 let id = format!("{}-{}", shared.run, hub.tail.latest);
 

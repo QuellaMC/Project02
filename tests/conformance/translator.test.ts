@@ -104,13 +104,8 @@ function dataOf(frame: Frame): Record<string, unknown> {
 /** The messages the stream committed so far, the person's and hers, as their frames said them. */
 function committed(frames: readonly Frame[]): unknown[] {
   return frames
-    .filter(frameOf('turn_progress', {characterId: 'kana'}))
-    .map(frame => dataOf(frame)['progress'] as Record<string, unknown>)
-    .filter(
-      progress =>
-        progress['kind'] === 'user_message' ||
-        progress['kind'] === 'visible_reply',
-    );
+    .filter(frameOf('chat_message'))
+    .map(frame => dataOf(frame)['message']);
 }
 
 it("translator.both-ways: the person's line reaches her in her language and her message is committed with theirs beside it; her model is given her language alone, the line under its heading and on her phone as she read it, the stream and the scrollback carry both forms, and the translator is asked for each with what came before", async () => {
@@ -164,9 +159,9 @@ it("translator.both-ways: the person's line reaches her in her language and her 
     ),
   );
   expect(committed(events.frames)).toMatchObject([
-    {kind: 'user_message', text: 'お茶はいかが？', written},
+    {role: 'user', text: 'お茶はいかが？', written},
     {
-      kind: 'visible_reply',
+      role: 'character',
       text: 'いただきます。',
       translation: 'I would love some.',
     },
@@ -209,8 +204,8 @@ it('translator.already: an answer that is the message as it was written leaves e
     content: expect.stringMatching(headed('お茶はいかが？')) as string,
   });
   expect(said).toMatchObject([
-    {kind: 'user_message', text: 'お茶はいかが？'},
-    {kind: 'visible_reply', text: 'いただきます。'},
+    {role: 'user', text: 'お茶はいかが？'},
+    {role: 'character', text: 'いただきます。'},
   ]);
   expect(messages).toMatchObject([
     {role: 'user', text: 'お茶はいかが？'},

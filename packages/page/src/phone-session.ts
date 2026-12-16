@@ -14,7 +14,7 @@ import {
   askRaised,
   askSettled,
   conversationOpened,
-  conversationProgressed,
+  conversationMessaged,
   conversationRead,
   conversationUnopened,
   conversationUnread,
@@ -203,9 +203,8 @@ export function createPhoneSession(
         void read();
       }
 
-      // A message committed to her conversation joins what her phone shows.
-      if (event.kind === 'turn_progress') {
-        apply(current => conversationProgressed(current, event));
+      if (event.kind === 'chat_message') {
+        apply(current => conversationMessaged(current, event));
       }
 
       // Her ask to install an app stands over that app in the store while

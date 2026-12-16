@@ -1076,6 +1076,89 @@
       ],
       "description": "One installed character, as health reports her."
     },
+    "ChatMessage": {
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "$ref": "#/$defs/MessageId"
+        },
+        "role": {
+          "$ref": "#/$defs/VisibleMessageRole"
+        },
+        "speakerId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "speakerName": {
+          "$ref": "#/$defs/SpeakerName"
+        },
+        "text": {
+          "$ref": "#/$defs/VisibleText",
+          "description": "The message as she read it or wrote it."
+        },
+        "written": {
+          "description": "The person's line as they wrote it, when she read it in her own\nlanguage.",
+          "$ref": "#/$defs/VisibleText"
+        },
+        "translation": {
+          "description": "Her message in the person's language, when she speaks another.",
+          "$ref": "#/$defs/VisibleText"
+        },
+        "sentAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "readAt": {
+          "description": "When the other member read it: she the person's line, as her turn\ntook it, and the person hers.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "app": {
+          "type": "string",
+          "description": "The id of the app the person's line came in, or hers went in, as\n`messages` or `telegram`."
+        },
+        "source": {
+          "$ref": "#/$defs/ClientStamp"
+        },
+        "clientMessageId": {
+          "$ref": "#/$defs/ClientStamp"
+        }
+      },
+      "required": [
+        "messageId",
+        "role",
+        "speakerId",
+        "speakerName",
+        "text",
+        "sentAt",
+        "app"
+      ]
+    },
+    "ChatSummary": {
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "$ref": "#/$defs/ConversationId"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Member"
+          }
+        },
+        "unread": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "newest": {
+          "$ref": "#/$defs/ChatMessage"
+        }
+      },
+      "required": [
+        "conversationId",
+        "members",
+        "unread"
+      ],
+      "description": "`unread` counts the messages from its other members past the person's read mark."
+    },
     "ChatgptOutcome": {
       "oneOf": [
         {
@@ -1777,6 +1860,77 @@
         {
           "type": "object",
           "properties": {
+            "conversationId": {
+              "$ref": "#/$defs/ConversationId"
+            },
+            "message": {
+              "$ref": "#/$defs/ChatMessage"
+            },
+            "notify": {
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "chat_message"
+            }
+          },
+          "required": [
+            "kind",
+            "conversationId",
+            "message",
+            "notify"
+          ],
+          "description": "Only for a chat the person is in; `notify` asks their desktop to announce it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "conversationId": {
+              "$ref": "#/$defs/ConversationId"
+            },
+            "reader": {
+              "$ref": "#/$defs/Member"
+            },
+            "messageId": {
+              "$ref": "#/$defs/MessageId"
+            },
+            "readAt": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "kind": {
+              "type": "string",
+              "const": "chat_read"
+            }
+          },
+          "required": [
+            "kind",
+            "conversationId",
+            "reader",
+            "messageId",
+            "readAt"
+          ],
+          "description": "The reader read every message up to `messageId`."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "$ref": "#/$defs/ChatSummary"
+            },
+            "kind": {
+              "type": "string",
+              "const": "chat_changed"
+            }
+          },
+          "required": [
+            "kind",
+            "chat"
+          ],
+          "description": "Follows each `chat_message` and `chat_read`."
+        },
+        {
+          "type": "object",
+          "properties": {
             "characterId": {
               "$ref": "#/$defs/Identifier"
             },
@@ -1796,8 +1950,7 @@
             "characterId",
             "conversationId",
             "progress"
-          ],
-          "description": "A turn's progress: each message once it is durable, and the tool\ncalls of its rounds."
+          ]
         },
         {
           "$ref": "#/$defs/RunningTurn",
@@ -1811,7 +1964,7 @@
           "required": [
             "kind"
           ],
-          "description": "A turn as it runs now, said whenever that changes, until the\ncompletion that ends it: from the commit of the line that began it,\nor from its beginning for a turn of her own."
+          "description": "Said as a turn begins and whenever it changes, until its completion."
         },
         {
           "type": "object",
@@ -1832,10 +1985,6 @@
             "status": {
               "$ref": "#/$defs/TurnStatus"
             },
-            "committed": {
-              "type": "boolean",
-              "description": "Whether the line that began it is in the log; true for a turn of\nher own, which has none: nothing of the person's waits on it."
-            },
             "reason": {
               "type": "string"
             },
@@ -1851,10 +2000,9 @@
             "kind",
             "characterId",
             "conversationId",
-            "status",
-            "committed"
+            "status"
           ],
-          "description": "How a turn ended, with the stamps of the line that began it, both or\nneither, so that a surface knows whose turn ended and whether its\nline is in the log."
+          "description": "Carries the stamps of the line that began it, so a surface knows whose turn ended."
         },
         {
           "$ref": "#/$defs/PendingConfirmation",
@@ -2080,10 +2228,14 @@
       "type": "object",
       "properties": {
         "protocolVersion": {
-          "const": 20
+          "const": 21
         },
         "homeRoot": {
           "type": "string"
+        },
+        "userDisplayName": {
+          "$ref": "#/$defs/SpeakerName",
+          "description": "You until they choose one."
         },
         "config": {
           "$ref": "#/$defs/ConfigHealth",
@@ -2120,6 +2272,7 @@
       "required": [
         "protocolVersion",
         "homeRoot",
+        "userDisplayName",
         "config",
         "packages",
         "characters",
@@ -2158,7 +2311,7 @@
       "type": "object",
       "properties": {
         "protocolVersion": {
-          "const": 20
+          "const": 21
         },
         "health": {
           "$ref": "#/$defs/GatewayHealth"
@@ -2180,6 +2333,13 @@
           "items": {
             "$ref": "#/$defs/RunningTurn"
           }
+        },
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatSummary"
+          },
+          "description": "In the order they were made."
         }
       },
       "required": [
@@ -2187,7 +2347,8 @@
         "health",
         "confirmations",
         "pairings",
-        "turns"
+        "turns",
+        "chats"
       ],
       "description": "The first frame of a stream that cannot be caught up: the state every\nlater frame moves on from."
     },
@@ -2199,62 +2360,6 @@
         "line_not_translated"
       ],
       "description": "Why a line was refused before it was posted."
-    },
-    "HistoryMessage": {
-      "type": "object",
-      "properties": {
-        "messageId": {
-          "$ref": "#/$defs/MessageId"
-        },
-        "role": {
-          "$ref": "#/$defs/VisibleMessageRole"
-        },
-        "speakerId": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "speakerName": {
-          "$ref": "#/$defs/SpeakerName"
-        },
-        "text": {
-          "$ref": "#/$defs/VisibleText",
-          "description": "The message as she read it or wrote it."
-        },
-        "written": {
-          "description": "The person's line as they wrote it, when she read it in her own\nlanguage.",
-          "$ref": "#/$defs/VisibleText"
-        },
-        "translation": {
-          "description": "Her message in the person's language, when she speaks another.",
-          "$ref": "#/$defs/VisibleText"
-        },
-        "sentAt": {
-          "$ref": "#/$defs/Timestamp"
-        },
-        "readAt": {
-          "description": "When the other member read it: she the person's line, as her turn\ntook it, and the person hers.",
-          "$ref": "#/$defs/Timestamp"
-        },
-        "app": {
-          "type": "string",
-          "description": "The id of the app the person's line came in, or hers went in, as\n`messages` or `telegram`."
-        },
-        "source": {
-          "$ref": "#/$defs/ClientStamp"
-        },
-        "clientMessageId": {
-          "$ref": "#/$defs/ClientStamp"
-        }
-      },
-      "required": [
-        "messageId",
-        "role",
-        "speakerId",
-        "speakerName",
-        "text",
-        "sentAt",
-        "app"
-      ],
-      "description": "A message as the scrollback shows it: when it was sent, when the other\nmember read it, the app it is in, by its id, its other form when she\nspeaks another language than the person, and for the person's line the\nstamps its client put on it."
     },
     "HistoryOutcome": {
       "oneOf": [
@@ -2270,7 +2375,7 @@
             "messages": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/HistoryMessage"
+                "$ref": "#/$defs/ChatMessage"
               }
             },
             "earlier": {
@@ -2622,6 +2727,22 @@
         "message"
       ],
       "description": "A background failure the conversation never sees: the plugins' work\nafter a turn's commit, a segment rotation that failed, which the next\nturn plans again, what closing a segment left undone, or what opening\nher thread skipped because it could not be read."
+    },
+    "Member": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/VisibleMessageRole"
+        },
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "description": "A member of a chat, the person or a character, by kind and id: a name is\nno part of a chat, since each message carries its sender's. Members\norder by kind, characters first, then by id."
     },
     "MessageId": {
       "type": "string",
@@ -5721,102 +5842,6 @@
         {
           "type": "object",
           "properties": {
-            "messageId": {
-              "$ref": "#/$defs/MessageId"
-            },
-            "speakerId": {
-              "$ref": "#/$defs/Identifier"
-            },
-            "speakerName": {
-              "$ref": "#/$defs/SpeakerName"
-            },
-            "text": {
-              "$ref": "#/$defs/VisibleText",
-              "description": "The line as she read it: in her language when she speaks another\nthan the person."
-            },
-            "written": {
-              "description": "The line as the person wrote it, when she read it in her own\nlanguage.",
-              "$ref": "#/$defs/VisibleText"
-            },
-            "sentAt": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "readAt": {
-              "$ref": "#/$defs/Timestamp",
-              "description": "When she read it: the moment her turn took it."
-            },
-            "app": {
-              "type": "string",
-              "description": "The id of the app the line came in, as `messages` or `telegram`."
-            },
-            "source": {
-              "$ref": "#/$defs/ClientStamp"
-            },
-            "clientMessageId": {
-              "$ref": "#/$defs/ClientStamp"
-            },
-            "kind": {
-              "type": "string",
-              "const": "user_message"
-            }
-          },
-          "required": [
-            "kind",
-            "messageId",
-            "speakerId",
-            "speakerName",
-            "text",
-            "sentAt",
-            "readAt",
-            "app",
-            "source",
-            "clientMessageId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "messageId": {
-              "$ref": "#/$defs/MessageId"
-            },
-            "speakerId": {
-              "$ref": "#/$defs/Identifier"
-            },
-            "speakerName": {
-              "$ref": "#/$defs/SpeakerName"
-            },
-            "text": {
-              "$ref": "#/$defs/VisibleText"
-            },
-            "translation": {
-              "description": "The same words in the person's language, when she speaks\nanother.",
-              "$ref": "#/$defs/VisibleText"
-            },
-            "sentAt": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "app": {
-              "type": "string",
-              "description": "The id of the app it went in, as `messages` or `telegram`."
-            },
-            "kind": {
-              "type": "string",
-              "const": "visible_reply"
-            }
-          },
-          "required": [
-            "kind",
-            "messageId",
-            "speakerId",
-            "speakerName",
-            "text",
-            "sentAt",
-            "app"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "round": {
               "type": "integer",
               "format": "uint32",
@@ -5870,15 +5895,13 @@
             "toolName"
           ]
         }
-      ],
-      "description": "What a turn says as it goes, in order."
+      ]
     },
     "TurnStatus": {
       "type": "string",
       "enum": [
         "completed",
         "rejected",
-        "refused",
         "failed"
       ],
       "description": "How a turn ended, as the frame announcing it says."

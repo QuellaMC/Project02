@@ -20,7 +20,7 @@ use p02_core::{ClientStamp, VisibleText};
 use p02_plugins::list;
 use p02_shared::{BaseUrl, DanglingLinks, canonical_path};
 use p02_store::Home;
-use p02_wire::{CharacterState, Event, OpenOutcome, TurnProgress};
+use p02_wire::{CharacterState, Event, OpenOutcome};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::{Notify, mpsc};
@@ -438,29 +438,21 @@ impl Ear {
         .await
     }
 
-    /// What the turn of the line `id` on `conversation` committed, as
-    /// heard: the person's line, then each reply.
     pub(crate) fn said(&self, conversation: &str, id: &str) -> Vec<String> {
         self.heard
             .iter()
             .filter_map(|event| match event {
-                Event::TurnProgress {
+                Event::ChatMessage {
                     conversation_id,
-                    progress,
+                    message,
                     ..
-                } if conversation_id.as_str() == conversation => match progress {
-                    TurnProgress::UserMessage {
-                        text,
-                        client_message_id,
-                        ..
-                    } => Some((Some(client_message_id.as_str()), text)),
-                    TurnProgress::VisibleReply { text, .. } => Some((None, text)),
-                    _ => None,
-                },
+                } if conversation_id.as_str() == conversation => Some(message),
                 _ => None,
             })
-            .skip_while(|(line, _)| *line != Some(id))
-            .map(|(_, text)| text.to_string())
+            .skip_while(|message| {
+                message.client_message_id.as_ref().map(ClientStamp::as_str) != Some(id)
+            })
+            .map(|message| message.text.to_string())
             .collect()
     }
 

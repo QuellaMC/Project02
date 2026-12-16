@@ -10,7 +10,7 @@ use jiff::tz::TimeZone;
 use p02_contracts::{LeasedFiles, StoreError};
 use p02_core::{AppNames, Calendar, MessageId, Timestamp, WallClock};
 use p02_phone::{Acted, Acting, App, Chats, Now, Phone, PhoneError};
-use p02_wire::HistoryMessage;
+use p02_wire::ChatMessage;
 use serde_json::{Map, Value, json};
 
 /// Far past every limit a call runs under.
@@ -78,7 +78,7 @@ impl LeasedFiles for Files {
 #[derive(Debug)]
 pub(crate) struct Talk {
     pub(crate) apps: AppNames,
-    pub(crate) messages: Vec<HistoryMessage>,
+    pub(crate) messages: Vec<ChatMessage>,
     pub(crate) read: Option<(MessageId, Timestamp)>,
 }
 
@@ -87,8 +87,8 @@ impl Chats for Talk {
         self.apps.clone()
     }
 
-    fn newest(&self, app: &str, count: usize) -> Vec<HistoryMessage> {
-        let there: Vec<HistoryMessage> = self
+    fn newest(&self, app: &str, count: usize) -> Vec<ChatMessage> {
+        let there: Vec<ChatMessage> = self
             .messages
             .iter()
             .filter(|message| message.app == app)

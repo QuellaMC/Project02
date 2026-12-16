@@ -3,13 +3,14 @@
 
 use std::num::NonZeroU32;
 
-use p02_core::{ClientStamp, ConversationId, MessageId, SpeakerName, Timestamp, VisibleText};
+use p02_core::{ClientStamp, ConversationId, Member, MessageId, Timestamp};
 use p02_shared::Identifier;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::confirmation::{ConfirmationId, PendingConfirmation, Settlement};
+use crate::conversation::{ChatMessage, ChatSummary};
 use crate::health::{CharacterState, Health, MaintenanceFailure};
 use crate::pairing::{PairingDecision, PairingRequest, PairingSubject};
 use crate::protocol::ProtocolVersion;
@@ -24,20 +25,31 @@ use crate::protocol::ProtocolVersion;
 #[ts(rename = "GatewayEvent", optional_fields)]
 #[schemars(rename = "GatewayEvent")]
 pub enum Event {
-    /// A turn's progress: each message once it is durable, and the tool
-    /// calls of its rounds.
+    /// Only for a chat the person is in; `notify` asks their desktop to announce it.
+    ChatMessage {
+        conversation_id: ConversationId,
+        message: ChatMessage,
+        notify: bool,
+    },
+    /// The reader read every message up to `messageId`.
+    ChatRead {
+        conversation_id: ConversationId,
+        reader: Member,
+        message_id: MessageId,
+        read_at: Timestamp,
+    },
+    /// Follows each `chat_message` and `chat_read`.
+    ChatChanged {
+        chat: ChatSummary,
+    },
     TurnProgress {
         character_id: Identifier,
         conversation_id: ConversationId,
         progress: TurnProgress,
     },
-    /// A turn as it runs now, said whenever that changes, until the
-    /// completion that ends it: from the commit of the line that began it,
-    /// or from its beginning for a turn of her own.
+    /// Said as a turn begins and whenever it changes, until its completion.
     TurnRunning(RunningTurn),
-    /// How a turn ended, with the stamps of the line that began it, both or
-    /// neither, so that a surface knows whose turn ended and whether its
-    /// line is in the log.
+    /// Carries the stamps of the line that began it, so a surface knows whose turn ended.
     TurnCompleted {
         character_id: Identifier,
         conversation_id: ConversationId,
@@ -47,9 +59,6 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         client_message_id: Option<ClientStamp>,
         status: TurnStatus,
-        /// Whether the line that began it is in the log; true for a turn of
-        /// her own, which has none: nothing of the person's waits on it.
-        committed: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -112,7 +121,6 @@ pub enum Event {
 pub enum TurnStatus {
     Completed,
     Rejected,
-    Refused,
     Failed,
 }
 
@@ -134,47 +142,13 @@ impl Event {
     }
 }
 
-/// What a turn says as it goes, in order.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(
     tag = "kind",
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
-#[ts(optional_fields)]
 pub enum TurnProgress {
-    UserMessage {
-        message_id: MessageId,
-        speaker_id: Identifier,
-        speaker_name: SpeakerName,
-        /// The line as she read it: in her language when she speaks another
-        /// than the person.
-        text: VisibleText,
-        /// The line as the person wrote it, when she read it in her own
-        /// language.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        written: Option<VisibleText>,
-        sent_at: Timestamp,
-        /// When she read it: the moment her turn took it.
-        read_at: Timestamp,
-        /// The id of the app the line came in, as `messages` or `telegram`.
-        app: String,
-        source: ClientStamp,
-        client_message_id: ClientStamp,
-    },
-    VisibleReply {
-        message_id: MessageId,
-        speaker_id: Identifier,
-        speaker_name: SpeakerName,
-        text: VisibleText,
-        /// The same words in the person's language, when she speaks
-        /// another.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        translation: Option<VisibleText>,
-        sent_at: Timestamp,
-        /// The id of the app it went in, as `messages` or `telegram`.
-        app: String,
-    },
     ToolCallsRequested {
         round: NonZeroU32,
         tool_names: Vec<Identifier>,
@@ -229,4 +203,6 @@ pub struct Ready {
     pub confirmations: Vec<PendingConfirmation>,
     pub pairings: Vec<PairingRequest>,
     pub turns: Vec<RunningTurn>,
+    /// In the order they were made.
+    pub chats: Vec<ChatSummary>,
 }

@@ -5,6 +5,7 @@
  */
 import type {ReactNode} from 'react';
 
+import {Face, PersonFace} from './faces.tsx';
 import {translator, worldKeeper} from './helpers.ts';
 import type {Session} from './session.ts';
 import {AddPage} from './settings-add.tsx';
@@ -15,14 +16,7 @@ import {
   FeaturePage,
   TranslationNotesPage,
 } from './settings-character.tsx';
-import {
-  BackButton,
-  Face,
-  FileButton,
-  Icon,
-  PersonFace,
-  Tile,
-} from './settings-controls.tsx';
+import {BackButton, FileButton, Icon, Tile} from './settings-controls.tsx';
 import type {Ctx} from './settings-fields.tsx';
 import {findings, marks, sidebarOf} from './settings-model.ts';
 import {NeedsPage} from './settings-needs.tsx';

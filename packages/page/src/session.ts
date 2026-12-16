@@ -44,6 +44,8 @@ import {
   composerChanged,
   confirmationGone,
   connectionRefused,
+  endInViewChanged,
+  focusChanged,
   forgetWritten,
   historyPageRead,
   initialState,
@@ -80,7 +82,6 @@ export type Session = SettingsVerbs & {
   readonly send: () => Promise<void>;
   /** Takes back the line sent under this id that did not reach her: its words go back into its message box. */
   readonly takeBack: (clientMessageId: string) => void;
-  /** Hears whether the chat's end, where her newest message stands, is in view. */
   readonly endInView: (inView: boolean) => void;
   readonly loadEarlier: () => Promise<void>;
   /** Answers a confirmation: whether the daemon took the answer, which the stream then settles. */
@@ -153,12 +154,7 @@ export function createSession(address: string): Session {
       }
     }
   };
-  /**
-   * An open can wait on her start; the latest character asked for wins,
-   * and an earlier open that settles later is let go. Asking for the
-   * character already on screen is a refresh: its thread stays until the
-   * page comes.
-   */
+  /** Asking for the character already on screen is a refresh: its thread stays until the page comes. */
   const open = async (characterId: string): Promise<void> => {
     const mine = (opens += 1);
 
@@ -190,25 +186,19 @@ export function createSession(address: string): Session {
       }
     }
   };
-  /**
-   * The one character who is on opens herself, once — she may not be
-   * ready when the page connects, so every event is a chance — and a
-   * roster of several on waits for a click. Once is enough: a thread
-   * outlives a reconnect, and an open the daemon refuses says why rather
-   * than being asked again.
-   */
+  /** Once: a thread outlives a reconnect, and a refused open says why. */
   let openedItself = false;
   const openTheOnlyCharacter = (): void => {
     const only = onlyCharacterOn(getState());
 
-    if (!openedItself && only?.state === 'ready') {
+    if (!openedItself && only !== undefined) {
       openedItself = true;
       void open(only.id);
     }
   };
 
   follow(client, {
-    event: notifying(event => {
+    event: notifying(getState, event => {
       apply(current => applyEvent(current, event));
       openTheOnlyCharacter();
 
@@ -259,8 +249,7 @@ export function createSession(address: string): Session {
       }
 
       writtenFor(snapshot.health.homeRoot);
-      // Not awaited: a line's open can wait on her start, and the
-      // stream goes on meanwhile.
+      // Not awaited: the stream goes on meanwhile.
       void accountForPending(accounting());
       openTheOnlyCharacter();
       await settings.ready();
@@ -279,7 +268,9 @@ export function createSession(address: string): Session {
     },
   });
 
-  const endInView = tellReads(client, getState, subscribe);
+  const endInView = followTheWindow(apply);
+
+  tellReads(client, getState, subscribe);
 
   const sending = (): Sending => ({client, apply});
   const accounting = (): Accounting => ({...sending(), readPage, getState});
@@ -450,6 +441,7 @@ function readsHerSettings({
  * notifies.
  */
 function notifying(
+  getState: () => WebState,
   handle: (event: GatewayEvent) => void,
 ): (event: GatewayEvent) => void {
   const notify = notifierOf(window);
@@ -463,7 +455,7 @@ function notifying(
   return event => {
     handle(event);
 
-    const asked = notificationFor(notified, event, document.hasFocus());
+    const asked = notificationFor(notified, event, getState().focused);
 
     if (asked !== undefined) {
       notified = asked.notified;
@@ -473,33 +465,39 @@ function notifying(
   };
 }
 
+function followTheWindow(
+  apply: (reduce: (state: WebState) => WebState) => void,
+): (inView: boolean) => void {
+  apply(current => focusChanged(current, document.hasFocus()));
+  window.addEventListener('focus', () => {
+    apply(current => focusChanged(current, true));
+  });
+  window.addEventListener('blur', () => {
+    apply(current => focusChanged(current, false));
+  });
+
+  return inView => {
+    apply(current => endInViewChanged(current, inView));
+  };
+}
+
 /**
- * Tells the daemon of each message of hers the person read, by the rule in
- * `reads.ts`, with the window's focus as it is then and whether the chat's
- * end is in view, which the answer of this hears: whenever what the tab
- * shows changes, the window comes to the front, or the chat's end comes
- * into view. One read is on its way at a time, and counts as told once the
- * daemon answered it, taken or refused for good; one it could not keep, or
- * that met no answer, is told again at the next of those moments. What the
- * daemon answers is not said: nothing the person did went wrong.
+ * A read the daemon refused counts as told, since it is refused for good;
+ * what it answers is not said: nothing the person did went wrong.
  */
 function tellReads(
   client: GatewayClient,
   getState: () => WebState,
   subscribe: (listener: () => void) => () => void,
-): (inView: boolean) => void {
+): void {
   let told: ReadonlyMap<string, string> = new Map();
-  let endInView = true;
   let telling = false;
   const tell = (): void => {
     if (telling) {
       return;
     }
 
-    const next = readOf(told, getState(), {
-      focused: document.hasFocus(),
-      endInView,
-    });
+    const next = readOf(told, getState());
 
     if (next === undefined) {
       return;
@@ -524,12 +522,6 @@ function tellReads(
   };
 
   subscribe(tell);
-  window.addEventListener('focus', tell);
-
-  return inView => {
-    endInView = inView;
-    tell();
-  };
 }
 
 /** What the chat says when the browser would not open a window of hers. */
@@ -717,9 +709,7 @@ type Sending = {
 /**
  * One attempt at a line, and what the daemon answered: `true` when
  * nothing answered at all, which is the only thing the tab can act on
- * further. A line posted in her chat is delivered, and waits for the
- * stream to say how her turn on it ended; a refusal is the daemon's word
- * on the line.
+ * further.
  */
 async function deliverOnce(
   sending: Sending,
@@ -751,11 +741,7 @@ async function deliverOnce(
       (error.status === 400 || error.status === 413)
     ) {
       sending.apply(current =>
-        lineEnded(current, line.characterId, clientMessageId, {
-          status: 'refused',
-          committed: false,
-          message: problem(error),
-        }),
+        lineEnded(current, line.characterId, clientMessageId, problem(error)),
       );
 
       return false;

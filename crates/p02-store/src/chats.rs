@@ -169,6 +169,14 @@ impl ChatState {
             .map(|read| read.n)
     }
 
+    pub fn unread_by<'s>(&'s self, reader: &'s Member) -> impl Iterator<Item = &'s StoredMessage> {
+        let mark = self.read_mark(reader);
+
+        self.messages.iter().filter(move |message| {
+            message.from != *reader && mark.is_none_or(|mark| message.n > mark)
+        })
+    }
+
     /// When `member` read message `n`: the moment of their first read that
     /// reached it, none while none has.
     #[must_use]

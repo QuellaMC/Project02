@@ -106,7 +106,7 @@ export function edgesOf(state: Asking): number {
   return Math.min(2, Math.max(0, waitingAsks(state).length - 1));
 }
 
-/** The characters with an ask of hers waiting: her row in the roster says she asks. */
+/** The characters with an ask of hers waiting: her row in the list of chats says she asks. */
 export function askersOf(state: Asking): ReadonlySet<string> {
   return new Set(state.confirmations.map(pending => pending.characterId));
 }

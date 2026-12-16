@@ -19,7 +19,7 @@ use p02_plugins::PHONE_PLUGIN;
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
 use p02_store::{CharacterData, ChatState};
 use p02_wire::{
-    AppAccount, AppSignIn, AppSource, AppView, HistoryMessage, PersonAccount, PhoneApp, PhoneDid,
+    AppAccount, AppSignIn, AppSource, AppView, ChatMessage, PersonAccount, PhoneApp, PhoneDid,
     PhoneFront, PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, Screen, ScreenOutcome,
     ScreenRefusal,
 };
@@ -209,7 +209,7 @@ impl Chats for HerChats {
         self.daemon.apps_of(&self.id)
     }
 
-    fn newest(&self, app: &str, count: usize) -> Vec<HistoryMessage> {
+    fn newest(&self, app: &str, count: usize) -> Vec<ChatMessage> {
         self.read_chat(|chat, state| {
             history::newest(chat, state, |message| message.app == app, count)
         })

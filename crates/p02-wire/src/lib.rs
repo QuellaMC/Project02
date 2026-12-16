@@ -39,7 +39,7 @@ pub use confirmation::{
     PendingConfirmation, Settlement, TurnStamp,
 };
 pub use conversation::{
-    GatewayMessage, HistoryMessage, HistoryOutcome, HistoryRefusal, OpenConversationBody,
+    ChatMessage, ChatSummary, GatewayMessage, HistoryOutcome, HistoryRefusal, OpenConversationBody,
     OpenOutcome, OpenRefusal, ReadBody, ReadOutcome, ReadRefusal, StorageFailure, SubmitOutcome,
     TurnRefusal,
 };

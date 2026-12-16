@@ -6,11 +6,11 @@
 //! conversation; and a card with Approve and Deny for each confirmation a
 //! turn of this bot's line raises. Nothing is read from history.
 
-use p02_core::{ClientStamp, ConversationId};
+use p02_core::{ClientStamp, ConversationId, VisibleMessageRole};
 use p02_shared::Identifier;
 use p02_wire::{
-    CharacterState, Event, GatewayMessage, OpenOutcome, PendingConfirmation, RunningTurn,
-    StorageFailure, SubmitOutcome, Text, TurnProgress, TurnStatus,
+    CharacterState, ChatMessage, Event, GatewayMessage, OpenOutcome, PendingConfirmation,
+    RunningTurn, StorageFailure, SubmitOutcome, Text, TurnStatus,
 };
 
 use crate::bot::{Chat, DAEMON_DOWN, Done, Rules};
@@ -150,21 +150,14 @@ impl Character {
         );
     }
 
-    /// A message of hers, once committed, posted whole when she sent it in
-    /// Telegram: her words, and when it has a translation, an empty line
-    /// and the translation under them.
-    fn progressed(chat: &Chat, progress: &TurnProgress) {
-        if let TurnProgress::VisibleReply {
-            app,
-            text,
-            translation,
-            ..
-        } = progress
-            && app == CONNECTOR
+    fn posted(&self, chat: &Chat, message: &ChatMessage) {
+        if message.role == VisibleMessageRole::Character
+            && message.speaker_id == self.id
+            && message.app == CONNECTOR
         {
-            chat.outbox.post(match translation {
-                Some(translation) => format!("{text}\n\n{translation}"),
-                None => text.to_string(),
+            chat.outbox.post(match &message.translation {
+                Some(translation) => format!("{}\n\n{translation}", message.text),
+                None => message.text.to_string(),
             });
         }
     }
@@ -243,17 +236,12 @@ impl Rules for Character {
             Event::TurnRunning(turn) if turn.character_id == self.id => {
                 self.running(chat, Some(turn.clone()));
             }
-            Event::TurnProgress {
-                character_id,
-                progress,
-                ..
-            } if *character_id == self.id => Self::progressed(chat, progress),
+            Event::ChatMessage { message, .. } => self.posted(chat, message),
             Event::TurnCompleted {
                 character_id,
                 source,
                 client_message_id,
                 status,
-                committed,
                 message,
                 ..
             } if *character_id == self.id => {
@@ -261,10 +249,8 @@ impl Rules for Character {
                     && matches!(status, TurnStatus::Rejected | TurnStatus::Failed)
                     && let Some(account) = client_message_id.as_ref().and_then(chat_of_line)
                 {
-                    chat.outbox.say_to_paired(
-                        account,
-                        unanswered(chat, *status, *committed, message.as_deref()),
-                    );
+                    chat.outbox
+                        .say_to_paired(account, unanswered(chat, *status, message.as_deref()));
                 }
 
                 if self.turn.as_ref().is_some_and(|turn| event.ends(turn)) {
@@ -305,21 +291,13 @@ impl Rules for Character {
     }
 }
 
-/// What the chat of a line of this bot's is told when its turn was
-/// rejected or failed: why, in the daemon's words, and whether to send the
-/// line again.
-fn unanswered(chat: &Chat, status: TurnStatus, committed: bool, message: Option<&str>) -> String {
+fn unanswered(chat: &Chat, status: TurnStatus, message: Option<&str>) -> String {
     let why = message.unwrap_or(match status {
         TurnStatus::Rejected => "rejected",
         _ => "failed",
     });
-    let again = if committed {
-        ""
-    } else {
-        "\nYour message was not taken; send it again."
-    };
 
-    format!("{} could not answer: {why}{again}", Character::name(chat))
+    format!("{} could not answer: {why}", Character::name(chat))
 }
 
 /// What a chat is told when she cannot take its line, and why.

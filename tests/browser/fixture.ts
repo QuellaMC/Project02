@@ -4,7 +4,7 @@
  * asked to run at its end, as Vitest does: the last asked first, each
  * whatever the one before it did, the first failure failing the test.
  */
-import {test as playwright} from '@playwright/test';
+import {test as playwright, type Page} from '@playwright/test';
 
 import {useRunner, type Teardown} from '../conformance/harness/runner.ts';
 
@@ -37,3 +37,14 @@ export const test = playwright.extend<{harness: undefined}>({
     {auto: true},
   ],
 });
+
+export async function herSettings(page: Page, name: string): Promise<void> {
+  await page
+    .getByRole('complementary', {name: 'Chats'})
+    .getByRole('button', {name: 'Settings', exact: true})
+    .click();
+  await page
+    .getByRole('navigation', {name: 'Settings'})
+    .getByRole('button', {name: new RegExp(`^${name}`, 'u')})
+    .click();
+}

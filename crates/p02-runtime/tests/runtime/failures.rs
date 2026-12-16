@@ -12,10 +12,6 @@ use tokio::sync::Notify;
 
 use crate::support::{Chat, Round, Toy, id, make_read_only, reply, restore};
 
-/// A reply whose record fails after the reply before it was shown is never
-/// announced, though its chat took it first, the turn's rejection names the
-/// shown reply, and what a plugin wrote to its store before the failure
-/// stays.
 #[tokio::test]
 async fn a_turn_log_reopened_after_a_failed_write_reads_back_and_goes_on() {
     let keeper = Toy::new("keeper")
@@ -29,38 +25,33 @@ async fn a_turn_log_reopened_after_a_failed_write_reads_back_and_goes_on() {
         });
     let mut chat = Chat::new(&[Arc::new(keeper)]);
     let log = chat.log(1);
-    let writable = Mutex::new(None);
+    let writable = Arc::new(Mutex::new(None));
 
     chat.model.script([
         Round::says(reply(&["Let me look.", "Found it."])),
         Round::says(reply(&["Again."])),
     ]);
+    // So the second reply's record fails, and with it the turn.
+    chat.board.taking({
+        let (log, writable) = (log.clone(), Arc::clone(&writable));
 
-    // The log refuses writes from the first reply's announcement until the
-    // round ends, so the second reply's write fails and the turn's own
-    // rejection lands.
-    let failed = chat
-        .say_hearing("hello there", "hello", |progress| match progress {
-            Progress::VisibleReply { .. } => {
+        move |text| {
+            if text.as_str() == "Found it." {
                 *writable.lock().unwrap() = Some(make_read_only(&log));
             }
-            Progress::RoundEnded => {
+        }
+    });
+
+    let failed = chat
+        .say_hearing("hello there", "hello", |progress| {
+            if *progress == Progress::RoundEnded {
                 restore(&log, writable.lock().unwrap().take().unwrap());
             }
-            _ => {}
         })
         .await;
 
     assert!(matches!(failed, Delivery::Failed(_)), "{failed:?}");
-    assert_eq!(
-        chat.heard.take(),
-        [
-            "user_message hello there",
-            "round_began",
-            "visible_reply Let me look.",
-            "round_ended",
-        ]
-    );
+    assert_eq!(chat.heard.take(), ["round_began", "round_ended"]);
     assert_eq!(chat.reopen().await, None);
 
     let Delivery::Completed(turn) = chat.say("hello again", "again").await else {
@@ -132,7 +123,7 @@ async fn a_turn_log_whose_turn_was_dropped_opens_again_and_goes_on() {
     tokio::select! {
         () = asking.notified() => {}
         delivery = chat.say_hearing("Still there?", "first", |progress| {
-            if let Progress::UserMessage { .. } = progress {
+            if *progress == Progress::RoundBegan {
                 asking.notify_one();
             }
         }) => panic!("the model never answers: {delivery:?}"),

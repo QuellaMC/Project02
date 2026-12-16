@@ -163,7 +163,6 @@ it("heartbeat.moment: after a person's turn and a heartbeat of quiet a turn of h
   expect(performance.now() - spoke).toBeGreaterThanOrEqual(heartbeat / 2);
   expect(dataOf(await events.next(own('turn_completed')))).toMatchObject({
     status: 'completed',
-    committed: true,
   });
 
   const first = performance.now();
@@ -213,8 +212,8 @@ it('heartbeat.quiet: a moment answered with plain text or with nothing commits n
   await say('Morning.', 'morning');
 
   for (const ended of [
-    {status: 'completed', committed: true},
-    {status: 'completed', committed: true},
+    {status: 'completed'},
+    {status: 'completed'},
     {
       status: 'rejected',
       reason: 'provider_error',
@@ -287,7 +286,7 @@ it('heartbeat.quiet: a moment answered with plain text or with nothing commits n
   });
 });
 
-it("heartbeat.writes-first: a moment that calls send_message commits her message, told as the reply of a turn with no line's stamps, in the scrollback with no line before it, and replayed in the next prompt after the moment's note", async () => {
+it("heartbeat.writes-first: a moment that calls send_message commits her message, told as chat_message within a turn with no line's stamps, in the scrollback with no line before it, and replayed in the next prompt after the moment's note", async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(heartbeatHome(model), shortened);
   const wire = wireOf(daemon);
@@ -303,16 +302,11 @@ it("heartbeat.writes-first: a moment that calls send_message commits her message
   const moment = await nextMoment(events);
 
   expect(
-    moment.filter(frameOf('turn_progress')).map(frame => dataOf(frame)),
+    moment.filter(frameOf('chat_message')).map(frame => dataOf(frame)),
   ).toMatchObject([
     {
-      characterId: 'mira',
       conversationId,
-      progress: {
-        kind: 'visible_reply',
-        speakerName: 'Mira',
-        text: 'Found your keys yet?',
-      },
+      message: {speakerName: 'Mira', text: 'Found your keys yet?'},
     },
   ]);
   expect(dataOf(moment.at(-1))).toMatchObject({status: 'completed'});

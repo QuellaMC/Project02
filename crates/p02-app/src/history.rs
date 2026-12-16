@@ -9,7 +9,7 @@ use std::num::NonZeroU64;
 use p02_core::{Conversation, MessageId};
 use p02_shared::Identifier;
 use p02_store::{ChatState, StoredMessage};
-use p02_wire::{HistoryMessage, HistoryOutcome, HistoryRefusal};
+use p02_wire::{ChatMessage, HistoryOutcome, HistoryRefusal};
 
 const DEFAULT_LIMIT: usize = 100;
 const MAX_LIMIT: usize = 500;
@@ -58,10 +58,10 @@ pub(crate) fn page(
 pub(crate) fn newest(
     chat: &Conversation,
     state: &ChatState,
-    wanted: impl Fn(&HistoryMessage) -> bool,
+    wanted: impl Fn(&ChatMessage) -> bool,
     count: usize,
-) -> Vec<HistoryMessage> {
-    let mut newest: Vec<HistoryMessage> = state
+) -> Vec<ChatMessage> {
+    let mut newest: Vec<ChatMessage> = state
         .messages()
         .iter()
         .rev()
@@ -94,13 +94,17 @@ fn read(asked: &HistoryPage, held: usize) -> Option<(usize, usize)> {
 
 /// `message` of `chat` as a client reads it, with when the other member
 /// read it, as its log `state` says.
-fn shown(chat: &Conversation, state: &ChatState, message: &StoredMessage) -> HistoryMessage {
+pub(crate) fn shown(
+    chat: &Conversation,
+    state: &ChatState,
+    message: &StoredMessage,
+) -> ChatMessage {
     let other = chat
         .members()
         .iter()
         .find(|member| **member != message.from);
 
-    HistoryMessage {
+    ChatMessage {
         message_id: MessageId::new(chat.id().clone(), message.n),
         role: message.from.kind,
         speaker_id: message.from.id.clone(),

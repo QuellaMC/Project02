@@ -5,7 +5,7 @@
 use p02_core::{AppNames, MessageId, SpeakerName, Timestamp, VisibleMessageRole, VisibleText};
 use p02_phone::Phone;
 use p02_shared::Identifier;
-use p02_wire::HistoryMessage;
+use p02_wire::ChatMessage;
 use serde_json::{Value, json};
 
 use crate::support::{Files, Talk, now};
@@ -24,10 +24,10 @@ fn sent(minutes: i64) -> Timestamp {
 
 /// Message `number` of the conversation, `text`, sent `minutes` after
 /// 23:30 in Telegram: the person's when `number` is even, hers when odd.
-fn said(number: u64, text: &str, minutes: i64) -> HistoryMessage {
+fn said(number: u64, text: &str, minutes: i64) -> ChatMessage {
     let hers = number % 2 == 1;
 
-    HistoryMessage {
+    ChatMessage {
         message_id: MessageId::parse(&format!("conv_a:message-{}", number + 1)).unwrap(),
         role: if hers {
             VisibleMessageRole::Character
@@ -128,7 +128,7 @@ fn an_app_messages_come_in_shows_her_its_newest_twenty_with_the_day_and_time_whe
 /// read, that it was delivered.
 #[test]
 fn messages_says_her_newest_was_read_on_the_day_the_person_read_it_or_a_later_one() {
-    let in_messages = |number: u64, text: &str| HistoryMessage {
+    let in_messages = |number: u64, text: &str| ChatMessage {
         app: "messages".to_owned(),
         ..said(number, text, 0)
     };

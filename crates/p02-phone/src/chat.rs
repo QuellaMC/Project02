@@ -13,7 +13,7 @@ use std::fmt;
 use jiff::civil::DateTime;
 use p02_box::Now;
 use p02_core::{AppNames, MESSAGES, MessageId, Timestamp, VisibleMessageRole};
-use p02_wire::{BubbleFrom, HistoryMessage, Screen, ScreenItem};
+use p02_wire::{BubbleFrom, ChatMessage, Screen, ScreenItem};
 use serde_json::json;
 
 use crate::app::App;
@@ -41,11 +41,7 @@ const DELIVERED: &str = "Delivered";
 /// and when: `Read` and when, once that is this message or a later one, the
 /// time alone on the day it was read and the day otherwise, where the
 /// person is in her calendar, as her screen writes them.
-fn under(
-    (message, at): &(MessageId, Timestamp),
-    hers: &HistoryMessage,
-    now: &Now,
-) -> Option<String> {
+fn under((message, at): &(MessageId, Timestamp), hers: &ChatMessage, now: &Now) -> Option<String> {
     if *message < hers.message_id {
         return None;
     }
@@ -72,7 +68,7 @@ pub trait Chats: Send + Sync + fmt::Debug {
 
     /// The newest messages of the conversation that went through `app`,
     /// `count` at most, oldest first, as the scrollback reads them.
-    fn newest(&self, app: &str, count: usize) -> Vec<HistoryMessage>;
+    fn newest(&self, app: &str, count: usize) -> Vec<ChatMessage>;
 
     /// The newest message of hers the person read, and when they read it;
     /// none before they read one.
@@ -138,7 +134,7 @@ pub(crate) fn screen(chats: &dyn Chats, app: &App, now: &Now) -> Screen {
         .iter()
         .rposition(|message| message.role == VisibleMessageRole::Character);
     let mut items = Vec::new();
-    let mut before: Option<&HistoryMessage> = None;
+    let mut before: Option<&ChatMessage> = None;
 
     for (place, message) in said.iter().enumerate() {
         let at = wall(&message.sent_at, now);

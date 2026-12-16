@@ -9,7 +9,7 @@ use p02_characters::Persona;
 use p02_contracts::{ConversationTurn, Rang, RoleModelAdapter};
 use p02_core::{
     AppNames, Calendar, CharacterProfile, ClientStamp, EventId, EventIdentity, MessageId,
-    SessionId, SpeakerName, Timestamp, VisibleMessage, VisibleText,
+    SessionId, SpeakerName, VisibleMessage, VisibleText,
 };
 use p02_plugins::PluginHost;
 use p02_shared::error_chain;
@@ -101,12 +101,10 @@ pub trait Mind: Send + Sync {
     /// when she lives in none.
     fn calendar(&self) -> Calendar;
 
-    /// Marks `message` read by her in its chat: when she read it.
-    ///
     /// # Errors
     ///
     /// Why it could not be marked, in a sentence.
-    async fn read(&self, message: &MessageId) -> Result<Timestamp, String>;
+    async fn read(&self, message: &MessageId) -> Result<(), String>;
 
     /// Posts `text`, a message of hers, in the app of id `app`: into the
     /// chat of the message her turn took, or in a moment of hers into her
@@ -209,17 +207,13 @@ impl TurnLog {
         mind: &mut dyn Mind,
         listener: &(dyn Fn(Progress) + Send + Sync),
     ) -> Delivery {
-        let read_at = match mind.read(&taken.message.id).await {
-            Ok(read_at) => read_at,
-            Err(reason) => return Delivery::Failed(RunTurnError::Chat(reason)),
-        };
+        if let Err(reason) = mind.read(&taken.message.id).await {
+            return Delivery::Failed(RunTurnError::Chat(reason));
+        }
 
         turn::run(
             &mut self.disk,
-            Occasion::Message {
-                taken: Box::new(taken),
-                read_at,
-            },
+            Occasion::Message(Box::new(taken)),
             &self.character,
             mind,
             listener,

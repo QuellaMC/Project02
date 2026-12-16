@@ -620,12 +620,8 @@ it("phone.ring-wakes-her: a timer she starts rings when it ends: a turn of her o
   );
   expect(
     moment.filter(
-      frameOf('turn_progress', {
-        progress: {
-          kind: 'visible_reply',
-          speakerId: 'mira',
-          text: 'Your second is up.',
-        },
+      frameOf('chat_message', {
+        message: {speakerId: 'mira', text: 'Your second is up.'},
       }),
     ),
   ).toHaveLength(1);

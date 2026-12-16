@@ -14,8 +14,8 @@ use p02_contracts::{
     Evidence, ModelToolCall, Rang, ToolCallId, ToolCallResult, TurnIdentity, TurnText,
 };
 use p02_core::{
-    Calendar, ClientStamp, EventIdentity, MessageId, SessionId, Timestamp, Told, VisibleMessage,
-    VisibleMessageRole, VisibleText, WallClock, app_of, where_they_are,
+    Calendar, EventIdentity, MessageId, SessionId, Timestamp, Told, VisibleMessage,
+    VisibleMessageRole, WallClock, app_of, where_they_are,
 };
 use p02_plugins::{
     BeforeCallOutcome, PhaseStatus, PluginHost, PreparedContext, ProposedToolCall, ToolCallReport,
@@ -36,29 +36,8 @@ use tokio::task::JoinError;
 use crate::continuation;
 use crate::turn_log::{Character, Delivery, Disk, Mind, Posted, Taken, on_disk};
 
-/// What a turn announces, in order. A message is announced once its record
-/// is on disk, so the stream never says more than the log. Each round is
-/// announced as it begins and as it ends, what it said between the two and
-/// the calls it made after.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Progress {
-    /// The person's message, committed as she read it, with what they
-    /// wrote when she read it in her own language, the stamps its client
-    /// put on it and when she read it in its chat.
-    UserMessage {
-        message: VisibleMessage,
-        written: Option<VisibleText>,
-        source: ClientStamp,
-        client_message_id: ClientStamp,
-        read_at: Timestamp,
-    },
-    /// A reply, posted and committed, with the same words in the person's
-    /// language when they read another, and the id of the app it went in.
-    VisibleReply {
-        message: VisibleMessage,
-        translation: Option<VisibleText>,
-        app: String,
-    },
     /// A round began: her model is asked for it.
     RoundBegan,
     /// The round ended: its answer judged and what it said committed,
@@ -119,15 +98,9 @@ const RUNTIME_FAILURE: &str = "The runtime failed before the turn could complete
 
 type Listener<'a> = dyn Fn(Progress) + Send + Sync + 'a;
 
-/// What a turn begins from: a message she read in its chat, and when; or a
-/// moment of her own, which nobody began, with what rang on her phone when
-/// its ringing began it.
 #[derive(Debug)]
 pub(crate) enum Occasion {
-    Message {
-        taken: Box<Taken>,
-        read_at: Timestamp,
-    },
+    Message(Box<Taken>),
     Moment(Vec<Rang>),
 }
 
@@ -135,7 +108,7 @@ impl Occasion {
     /// What its event records came in.
     fn received(&self) -> EventReceived {
         match self {
-            Self::Message { taken, .. } => EventReceived::Message(taken.message.id.clone()),
+            Self::Message(taken) => EventReceived::Message(taken.message.id.clone()),
             Self::Moment(rang) => EventReceived::Moment(rang.clone()),
         }
     }
@@ -163,25 +136,15 @@ pub(crate) async fn run(
     };
     let turns = &begun.history.turns;
     let (opening, committed) = match occasion {
-        Occasion::Message { taken, read_at } => {
+        Occasion::Message(taken) => {
             if let Err(error) = commit_read(disk, &identity, &taken).await {
                 return failed(disk, &identity, Vec::new(), Vec::new(), error).await;
             }
 
             let Taken {
-                message,
-                written,
-                source,
-                client_message_id,
+                message, source, ..
             } = *taken;
 
-            listener(Progress::UserMessage {
-                message: message.clone(),
-                written,
-                source: source.clone(),
-                client_message_id,
-                read_at,
-            });
             (
                 Opening::Line {
                     message: message.clone(),
@@ -711,7 +674,7 @@ impl TurnSink for Round<'_, '_> {
         let identity = turn.identity.clone();
         let commit = MessageCommitted::character(
             message.clone(),
-            translation.clone(),
+            translation,
             reply.round,
             reply.app.to_owned(),
             ledger.prepared.clone(),
@@ -722,12 +685,6 @@ impl TurnSink for Round<'_, '_> {
         })
         .await?;
         ledger.committed.push(message.clone());
-        drop(ledger);
-        (turn.listener)(Progress::VisibleReply {
-            message: message.clone(),
-            translation,
-            app: reply.app.to_owned(),
-        });
         Ok(message)
     }
 

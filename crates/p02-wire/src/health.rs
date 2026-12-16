@@ -20,6 +20,8 @@ use crate::protocol::ProtocolVersion;
 pub struct Health {
     pub protocol_version: ProtocolVersion,
     pub home_root: String,
+    /// You until they choose one.
+    pub user_display_name: SpeakerName,
     /// What the home's settings document says of itself.
     pub config: ConfigHealth,
     /// The packages discovery could not publish, which the roster lacks.

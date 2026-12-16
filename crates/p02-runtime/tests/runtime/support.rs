@@ -29,7 +29,7 @@ use p02_plugins::{
 use p02_runtime::{Character, Delivery, Mind, Posted, Progress, Taken, TurnLog};
 use p02_shared::{BaseUrl, DanglingLinks, Identifier, canonical_path};
 use p02_store::{CharacterData, Home, LogRecord, RecordKind};
-use p02_wire::{ActivationStatus, AppConnection, HistoryMessage};
+use p02_wire::{ActivationStatus, AppConnection};
 use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
@@ -176,18 +176,28 @@ static SAM: LazyLock<SpeakerName> = LazyLock::new(|| SpeakerName::new("Sam").unw
 /// The apps Sam writes in, by the names the daemon gives them.
 static APPS: LazyLock<AppNames> = LazyLock::new(|| AppNames::new([("telegram", "Telegram")]));
 
-/// Her chat with Sam as the turn log's tests keep it: how many messages it
-/// took, which numbers the next.
-#[derive(Debug, Default)]
-pub(crate) struct Board(Mutex<u64>);
+#[derive(Default)]
+pub(crate) struct Board {
+    count: Mutex<u64>,
+    taking: Mutex<Option<Taking>>,
+}
+
+type Taking = Box<dyn Fn(&VisibleText) + Send>;
 
 impl Board {
-    /// The chat's next message, `text`, from `from` under `name`, posted
-    /// now.
+    pub(crate) fn taking(&self, then: impl Fn(&VisibleText) + Send + 'static) {
+        *self.taking.lock().unwrap() = Some(Box::new(then));
+    }
+
     pub(crate) fn post(&self, from: Member, name: &str, text: &VisibleText) -> VisibleMessage {
-        let mut count = self.0.lock().unwrap();
+        let mut count = self.count.lock().unwrap();
 
         *count += 1;
+
+        if let Some(then) = &*self.taking.lock().unwrap() {
+            then(text);
+        }
+
         VisibleMessage {
             id: MessageId::new(
                 ConversationId::new("conv_1").unwrap(),
@@ -242,8 +252,8 @@ impl Mind for Fixed<'_> {
         Calendar::THEIRS
     }
 
-    async fn read(&self, _message: &MessageId) -> Result<Timestamp, String> {
-        Ok(Timestamp::now())
+    async fn read(&self, _message: &MessageId) -> Result<(), String> {
+        Ok(())
     }
 
     async fn post(&self, text: &VisibleText, _app: &str) -> Result<Posted, String> {
@@ -442,25 +452,10 @@ impl Heard {
     }
 }
 
-/// What a turn said, each piece its kind and then what it names, a message
-/// with its other form after it when it has one.
 pub(crate) fn told(progress: &[Progress]) -> Vec<String> {
-    let said = |kind: &str, message: &VisibleText, other: Option<&VisibleText>| match other {
-        Some(other) => format!("{kind} {message} ({other})"),
-        None => format!("{kind} {message}"),
-    };
-
     progress
         .iter()
         .map(|progress| match progress {
-            Progress::UserMessage {
-                message, written, ..
-            } => said("user_message", &message.text, written.as_ref()),
-            Progress::VisibleReply {
-                message,
-                translation,
-                ..
-            } => said("visible_reply", &message.text, translation.as_ref()),
             Progress::RoundBegan => "round_began".to_owned(),
             Progress::RoundEnded => "round_ended".to_owned(),
             Progress::ToolCallsRequested { round, tool_names } => {
@@ -655,7 +650,7 @@ impl Chats for Quiet {
         AppNames::new([])
     }
 
-    fn newest(&self, _app: &str, _count: usize) -> Vec<HistoryMessage> {
+    fn newest(&self, _app: &str, _count: usize) -> Vec<p02_wire::ChatMessage> {
         unreachable!("the turn log's tests run no phone")
     }
 

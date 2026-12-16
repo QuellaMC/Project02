@@ -4,35 +4,34 @@ import type {GatewayEvent} from '@project02/wire/contract';
 import {notificationFor} from './notifications.ts';
 
 const conversationId = 'conv-1';
-/** When every message of these tests was sent, and the person's read: the rule reads neither. */
+/** When every message of these tests was sent: the rule does not read it. */
 const sentAt = '2026-11-24T10:00:00.000Z';
 
-/** A message of Mira's committed in `app`, as the stream says it, with the same words in the person's language when it carries them. */
 function hers(
   messageId: string,
   text: string,
-  app = 'messages',
   translation?: string,
+  notify = true,
 ): GatewayEvent {
   return {
-    kind: 'turn_progress',
-    characterId: 'mira',
+    kind: 'chat_message',
     conversationId,
-    progress: {
-      kind: 'visible_reply',
+    message: {
       messageId,
+      role: 'character',
       speakerId: 'mira',
       speakerName: 'Mira',
       text,
       ...(translation === undefined ? {} : {translation}),
       sentAt,
-      app,
+      app: notify ? 'messages' : 'telegram',
     },
+    notify,
   };
 }
 
 describe('when the desktop app shows a notification', () => {
-  it("shows one for a message of hers committed in Messages while the window does not have the focus, with her name and her words whole, in the person's language when it carries them so, and only once", () => {
+  it("shows one for a message the daemon asks to announce while the window does not have the focus, with her name and her words whole, in the person's language when it carries them so, and only once", () => {
     const words = Array.from(
       {length: 12},
       (_, at) => `Line ${String(at + 1)} of what I wanted to tell you.`,
@@ -48,36 +47,16 @@ describe('when the desktop app shows a notification', () => {
     expect(
       notificationFor(
         notified,
-        hers('m3', 'まだ起きてる？', 'messages', 'Still up?'),
+        hers('m3', 'まだ起きてる？', 'Still up?'),
         false,
       )?.notification,
     ).toEqual({title: 'Mira', body: 'Still up?'});
   });
 
-  it("shows none for her message while the window has the focus, nor for one she sent in Telegram, the person's own line, her writing, or how her turn ended", () => {
+  it('shows none for her message while the window has the focus, nor for one the daemon does not ask to announce, her writing, or how her turn ended', () => {
     const quiet: readonly (readonly [GatewayEvent, boolean])[] = [
       [hers('m1', 'Hello.'), true],
-      [hers('m2', 'Hello on Telegram.', 'telegram'), false],
-      [
-        {
-          kind: 'turn_progress',
-          characterId: 'mira',
-          conversationId,
-          progress: {
-            kind: 'user_message',
-            messageId: 'm3',
-            speakerId: 'local-user',
-            speakerName: 'Sam',
-            text: 'Hi.',
-            sentAt,
-            readAt: sentAt,
-            app: 'messages',
-            source: 'web',
-            clientMessageId: 'line-1',
-          },
-        },
-        false,
-      ],
+      [hers('m2', 'Hello on Telegram.', undefined, false), false],
       [
         {
           kind: 'turn_running',
@@ -97,7 +76,6 @@ describe('when the desktop app shows a notification', () => {
           source: 'web',
           clientMessageId: 'line-1',
           status: 'completed',
-          committed: true,
         },
         false,
       ],

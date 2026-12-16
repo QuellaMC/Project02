@@ -118,7 +118,6 @@ it('model.provider-errors: an error the provider sends mid-stream fails the roun
   expect(await say('Go on.', 'carried')).toMatchObject({
     status: 'rejected',
     reason: 'provider_error',
-    committed: true,
   });
 
   const carried = await events.next(

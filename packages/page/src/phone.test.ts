@@ -5,7 +5,7 @@ import type {
   GatewayEvent,
   GatewayHealth,
   GatewayReady,
-  HistoryMessage,
+  ChatMessage,
   PendingConfirmation,
   PhoneApp,
   PhoneDid,
@@ -22,7 +22,7 @@ import {
   askSettled,
   clockParts,
   conversationOpened,
-  conversationProgressed,
+  conversationMessaged,
   conversationRead,
   conversationUnopened,
   conversationUnread,
@@ -79,8 +79,9 @@ const now = Date.parse('2026-11-11T09:00:00.000Z');
 
 function health(...characters: readonly CharacterSummary[]): GatewayHealth {
   return {
-    protocolVersion: 20,
+    protocolVersion: 21,
     homeRoot: '/home/person/.project02',
+    userDisplayName: 'Sam',
     config: {diagnostics: []},
     packages: {diagnostics: []},
     characters,
@@ -96,11 +97,12 @@ function ready(
   ...confirmations: readonly PendingConfirmation[]
 ): GatewayReady {
   return {
-    protocolVersion: 20,
+    protocolVersion: 21,
     health: said,
     confirmations,
     pairings: [],
     turns: [],
+    chats: [],
   };
 }
 
@@ -246,7 +248,7 @@ function said(
   role: 'user' | 'character',
   app: string,
   speakerName: string,
-): HistoryMessage {
+): ChatMessage {
   return {
     messageId,
     role,
@@ -640,7 +642,7 @@ describe("her phone's window", () => {
     expect(clockParts('00:12.34')).toEqual({digits: '00:12.34'});
   });
 
-  it('draws an app her phone says messages come in from her conversation: once it is opened, of its newest page and what the stream commits after, only what went through that app, with the person by the name their newest message goes by; why it could not be opened or read in its place; and a frame of another conversation changes nothing', () => {
+  it('draws an app her phone says messages come in from her conversation: once it is opened, of its newest page and what the stream posts after, only what went through that app, with the person by the name their newest message goes by; why it could not be opened or read in its place; and a frame of another conversation changes nothing', () => {
     let state = looked(
       watching({
         status: 'ok',
@@ -679,19 +681,16 @@ describe("her phone's window", () => {
       ],
     });
 
-    const reply: Extract<GatewayEvent, {kind: 'turn_progress'}> = {
-      kind: 'turn_progress',
-      characterId: 'mira',
+    const reply: Extract<GatewayEvent, {kind: 'chat_message'}> = {
+      kind: 'chat_message',
       conversationId: 'conv-1',
-      progress: {
-        kind: 'visible_reply',
-        ...said('m4', 'character', 'telegram', 'Mira'),
-      },
+      message: said('m4', 'character', 'telegram', 'Mira'),
+      notify: false,
     };
 
-    state = conversationProgressed(state, reply);
+    state = conversationMessaged(state, reply);
     expect(
-      conversationProgressed(state, {...reply, conversationId: 'conv-2'}),
+      conversationMessaged(state, {...reply, conversationId: 'conv-2'}),
     ).toBe(state);
     expect(screenOf(state)).toMatchObject({
       kind: 'thread',

@@ -25,7 +25,7 @@ use p02_plugins::{
     PluginSettings, ProposedToolCall, ReadConfigError, ToolCallReport, Turn, Unanswered, list,
 };
 use p02_shared::{BaseUrl, Identifier};
-use p02_wire::{ActivationStatus, AppConnection, HistoryMessage};
+use p02_wire::{ActivationStatus, AppConnection, ChatMessage};
 use serde_json::{Map, Value, json};
 use tokio::sync::{Notify, oneshot};
 
@@ -268,7 +268,7 @@ impl Chats for Quiet {
         AppNames::new([])
     }
 
-    fn newest(&self, _app: &str, _count: usize) -> Vec<HistoryMessage> {
+    fn newest(&self, _app: &str, _count: usize) -> Vec<ChatMessage> {
         Vec::new()
     }
 
