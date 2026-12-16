@@ -700,8 +700,8 @@ pub(crate) mod tests {
         };
         let note = "<time_of_your_own>\n\
                     Nobody has written to you. It is Friday, November 6, 2026, 23:40";
-        let hers = "Nobody is waiting for an answer, and this time is yours. If there is something \
-                    you want Sam to read, send a message. Anything else stays your own thought.\n\
+        let hers = "If there is something you want Sam to read, send a message. Anything else stays \
+                    your own thought.\n\
                     </time_of_your_own>";
         let said = opened(line("Hello."));
         let headed = format!("{HEADING}\nHello.");
@@ -926,15 +926,15 @@ pub(crate) mod tests {
         );
         assert!(told[1].contains(
             "When they have written to you and you look something up or do something first, \
-             they see none of that, only the messages you send."
+             none of that is in your chat with them: only the messages you send are."
         ));
         assert!(told[1].contains(
             "that is taken as your message. You can also leave it for now: they see that you \
-             have read it, and nothing more.\n\n"
+             have read it.\n\n"
         ));
-        assert!(
-            told[1].contains("When nobody has written, the time is yours and nothing is owed.")
-        );
+        assert!(told[1].contains(
+            "When nobody has written, send a message if you want them to read something."
+        ));
     }
 
     #[test]

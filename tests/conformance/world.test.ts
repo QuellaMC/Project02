@@ -511,7 +511,7 @@ it("world.plugins-wake: with her heartbeat off, a ring for everyone of a plugin 
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const heartbeatsMoment =
-    /<time_of_your_own>\nNobody has written to you\. It is [^\n]+\nNobody is waiting for an answer, and this time is yours\. If there is something you want them to read, send a message\. Anything else stays your own thought\.\n<\/time_of_your_own>/u;
+    /<time_of_your_own>\nNobody has written to you\. It is [^\n]+\nIf there is something you want them to read, send a message\. Anything else stays your own thought\.\n<\/time_of_your_own>/u;
 
   model.answer(reply('The bell.'), reply('The chime.'));
   // Her world's plugins begin at its first read, this look.

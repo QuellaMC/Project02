@@ -253,10 +253,7 @@ mod tests {
         assert_eq!(turn_tokens(&emoji), turn_tokens(&letters));
     }
 
-    /// A moment of hers replays its note where a line would be, telling
-    /// when it was where the person is, and nothing of what the moment was
-    /// hers for or how long since the person wrote, which no record keeps;
-    /// then what she said in it.
+    /// Nothing of how long since the person wrote: no record keeps it.
     #[test]
     fn a_moment_replays_its_note_telling_when_it_was_then_what_she_said() {
         let moment: ConversationTurn = serde_json::from_value(json!({
@@ -283,7 +280,7 @@ mod tests {
                     "role": "user",
                     "content": "<time_of_your_own>\n\
                                 On Friday, November 6, 2026, at 23:40, nobody had written to \
-                                you, and the time was yours.\n\
+                                you.\n\
                                 </time_of_your_own>",
                 },
                 {"role": "assistant", "content": "Found your keys yet?"},
