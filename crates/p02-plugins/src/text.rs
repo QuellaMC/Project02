@@ -8,7 +8,7 @@ pub(crate) const ELLIPSIS: &str = "...";
 /// Basic Multilingual Plane takes in UTF-8. Every cap below is sized for
 /// it, so a text of four-byte characters keeps fewer of them and an
 /// output built from cut texts stays inside the JSON limits.
-const BYTES_PER_CHARACTER: usize = 3;
+pub(crate) const BYTES_PER_CHARACTER: usize = 3;
 
 /// `text` whole when it fits `max_chars` characters, otherwise cut at a
 /// character and ended with an ellipsis, the whole within `max_chars`

@@ -204,10 +204,11 @@ async fn a_search_finds_what_the_model_cannot_see_and_counts_what_it_can() {
 }
 
 #[tokio::test]
-async fn a_read_scrolls_a_session_by_anchor_and_says_what_it_could_not_find() {
+async fn a_read_scrolls_a_session_by_anchor_shows_a_message_read_alone_whole_and_says_what_it_could_not_find()
+ {
     let storage = Storage::new();
     let history = &storage.history;
-    let story = "A very long story. ".repeat(3_700);
+    let story = "A very long story. ".repeat(200);
 
     for turn in 0..10 {
         let line = if turn == 6 {
@@ -233,6 +234,13 @@ async fn a_read_scrolls_a_session_by_anchor_and_says_what_it_could_not_find() {
     )
     .await;
     let latest = ask(&host, "sessions.read", json!({"sessionId": "chat.1"}), &now).await;
+    let alone = ask(
+        &host,
+        "sessions.read",
+        json!({"sessionId": "chat.1", "window": 1}),
+        &now,
+    )
+    .await;
     let unknown = ask(&host, "sessions.read", json!({"sessionId": "nope"}), &now).await;
     let unanchored = ask(
         &host,
@@ -267,14 +275,14 @@ async fn a_read_scrolls_a_session_by_anchor_and_says_what_it_could_not_find() {
         (&output(&latest)["hasBefore"], &output(&latest)["hasAfter"]),
         (&json!(true), &json!(false))
     );
-    assert_eq!(
+    assert!(
         output(&latest)["messages"][7]["text"]
             .as_str()
             .unwrap()
-            .chars()
-            .count(),
-        400
+            .ends_with("...")
     );
+    assert_eq!(numbers(&output(&alone)["messages"]), [22]);
+    assert_eq!(output(&alone)["messages"][0]["text"], json!(story.trim()));
     assert_eq!(
         refused(&unknown),
         ("session_not_found", "You have no conversation \"nope\".")
@@ -466,10 +474,16 @@ async fn a_catch_up_stopped_with_its_hook_goes_on_where_it_stopped() {
 }
 
 #[tokio::test]
-async fn a_search_at_full_fan_out_over_four_byte_text_stays_inside_the_json_limits() {
+async fn a_full_search_and_a_read_alone_of_four_or_at_its_widest_over_long_four_byte_text_stay_inside_the_json_limits()
+ {
     let storage = Storage::new();
     let wide = "\u{1f600}".repeat(300);
     let speaker = "\u{1f600}".repeat(100);
+    let say = |session: &str, text: &str| {
+        storage
+            .history
+            .say_as(session, VisibleMessageRole::User, &speaker, text)
+    };
 
     for session in 1..=5 {
         let session = format!("chat.{session}");
@@ -481,18 +495,39 @@ async fn a_search_at_full_fan_out_over_four_byte_text_stays_inside_the_json_limi
                 wide.clone()
             };
 
-            storage
-                .history
-                .say_as(&session, VisibleMessageRole::User, &speaker, &text);
+            say(&session, &text);
         }
     }
 
+    let long: Vec<String> = (0..31).map(|_| say("chat.6", &wide.repeat(15))).collect();
+    let now = turn_in("chat.9", "evt_9", &[]);
     let host = history_host(&storage, 5_000);
     let report = ask(
         &host,
         "sessions.search",
         json!({"query": "needle", "sessionLimit": 5}),
-        &turn_in("chat.9", "evt_9", &[]),
+        &now,
+    )
+    .await;
+    let widest = ask(
+        &host,
+        "sessions.read",
+        json!({"sessionId": "chat.6", "anchorMessageId": long[15], "window": 15}),
+        &now,
+    )
+    .await;
+    let four = ask(
+        &host,
+        "sessions.read",
+        json!({"sessionId": "chat.6", "window": 4}),
+        &now,
+    )
+    .await;
+    let alone = ask(
+        &host,
+        "sessions.read",
+        json!({"sessionId": "chat.6", "window": 1}),
+        &now,
     )
     .await;
     let views = output(&report)["sessions"].as_array().unwrap();
@@ -502,5 +537,13 @@ async fn a_search_at_full_fan_out_over_four_byte_text_stays_inside_the_json_limi
         views
             .iter()
             .all(|view| view["aroundMatch"].as_array().unwrap().len() == 7)
+    );
+    assert_eq!(output(&widest)["messages"].as_array().unwrap().len(), 31);
+    assert_eq!(output(&four)["messages"].as_array().unwrap().len(), 4);
+    assert!(
+        output(&alone)["messages"][0]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("...")
     );
 }

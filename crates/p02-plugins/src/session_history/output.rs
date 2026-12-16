@@ -2,13 +2,13 @@
 //! full answer stays inside the JSON limits, and the hit of each session
 //! flagged, with a snippet centered on where the query matched.
 
+use p02_shared::JsonLimits;
 use serde_json::{Map, Value};
 
 use super::index::{Hits, IndexedMessage, SessionView, Window, fold, fold_character};
-use crate::text::{ELLIPSIS, excerpt};
+use crate::text::{BYTES_PER_CHARACTER, ELLIPSIS, excerpt};
 
 const SEARCH_TEXT_CHARS: usize = 200;
-const READ_TEXT_CHARS: usize = 400;
 const SPEAKER_NAME_CHARS: usize = 80;
 const SNIPPET_CHARS: usize = 160;
 
@@ -29,18 +29,26 @@ pub(super) fn search(hits: &Hits, query: &str) -> Value {
 }
 
 pub(super) fn read(session_id: &str, window: &Window) -> Value {
-    let messages = window
-        .messages
-        .iter()
-        .map(|message| Value::Object(message_fields(message, READ_TEXT_CHARS)))
-        .collect();
+    let answer = |text_chars| {
+        let messages = window
+            .messages
+            .iter()
+            .map(|message| Value::Object(message_fields(message, text_chars)))
+            .collect();
 
-    Value::Object(Map::from_iter([
-        ("sessionId".to_owned(), Value::from(session_id)),
-        ("messages".to_owned(), Value::Array(messages)),
-        ("hasBefore".to_owned(), Value::from(window.has_before)),
-        ("hasAfter".to_owned(), Value::from(window.has_after)),
-    ]))
+        Value::Object(Map::from_iter([
+            ("sessionId".to_owned(), Value::from(session_id)),
+            ("messages".to_owned(), Value::Array(messages)),
+            ("hasBefore".to_owned(), Value::from(window.has_before)),
+            ("hasAfter".to_owned(), Value::from(window.has_after)),
+        ]))
+    };
+    let limits = JsonLimits::default();
+    let around = answer(0).to_string().len();
+    // The host counts the call's record with the output.
+    let share = limits.total_string_bytes.saturating_sub(around) / (window.messages.len() + 1);
+
+    answer(share.min(limits.string_bytes) / BYTES_PER_CHARACTER)
 }
 
 fn session(view: &SessionView, query: &str) -> Value {
