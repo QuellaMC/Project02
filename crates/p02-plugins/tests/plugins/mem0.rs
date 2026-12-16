@@ -770,10 +770,8 @@ async fn an_add_abandoned_at_the_deadline_warns_that_it_may_have_landed() {
 }
 
 #[test]
-fn the_check_says_what_the_settings_lack_and_never_echoes_a_malformed_address() {
+fn the_check_says_what_the_settings_lack() {
     let manifest = manifest(5_000);
-    let rule = "an absolute http:// or https:// address with no embedded credentials, query, or \
-                fragment";
 
     for (settings, sentence) in [
         (
@@ -783,14 +781,6 @@ fn the_check_says_what_the_settings_lack_and_never_echoes_a_malformed_address() 
         (
             json!({"backend": "platform"}),
             "Long-Term Memory needs an API key.".to_owned(),
-        ),
-        (
-            json!({"backend": "server", "baseUrl": "https://operator:hunter2@mem0.example"}),
-            format!("Long-Term Memory's server address must be {rule}."),
-        ),
-        (
-            json!({"backend": "oss", "ossLlmBaseUrl": "localhost:11434/v1"}),
-            format!("Long-Term Memory's server for Remembering must be {rule}."),
         ),
         (
             json!({"backend": "oss", "ossLlmBaseUrl": "http://localhost:11434/v1", "ossEmbedderBaseUrl": "https://api.openai.com/v1/"}),

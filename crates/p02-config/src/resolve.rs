@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use crate::activation;
 use crate::conceal::conceal_document;
 use crate::declaration::{
-    Declared, Layer, Sections, Target, authorable, invalid_value, outside_scope,
+    Declared, Layer, Sections, Target, authorable, invalid_value, outside_scope, takes,
 };
 use crate::document::{Document, Read, Stanza, ignored_key, unknown};
 use crate::host::{HostSettings, chosen_world, host_fields};
@@ -664,7 +664,7 @@ fn section<'s>(declared: Declared<'s>, target: &Target, layers: &Layers) -> Sect
                 effective: resolve(
                     &field_layers,
                     value_in,
-                    |value| field.accepts(value),
+                    |value| takes(field, value),
                     field.default_value(),
                 ),
             }

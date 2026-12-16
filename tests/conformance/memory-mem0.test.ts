@@ -176,11 +176,19 @@ it("memory.mem0-wire: the server backend recalls and captures under its X-API-Ke
   model.answer(reply('Hello.'));
   await sayWithCredentials('Hello?', 'credentials');
 
-  // Judged not set up: she answers without it, and neither what she says
-  // of it nor what she records holds the credentials it carries.
-  expect(JSON.stringify(await credentialedWire.health())).not.toContain(
-    'hunter2',
-  );
+  const health = await credentialedWire.health();
+
+  expect(health).toMatchObject({
+    characters: [
+      {
+        id: 'mira',
+        diagnostic:
+          'Config field "baseUrl" of "mem0" must be an absolute http:// or https:// address with no embedded credentials, query, or fragment.',
+      },
+      {id: 'wren'},
+    ],
+  });
+  expect(JSON.stringify(health)).not.toContain('hunter2');
   expect(
     JSON.stringify(sessionLog(credentialed, 'mira', 'mira.1')),
   ).not.toContain('hunter2');

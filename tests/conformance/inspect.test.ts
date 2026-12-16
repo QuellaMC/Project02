@@ -55,6 +55,11 @@ it('inspect.secrets-redacted: the settings report shows every key and token the 
         nvidiaApiKey: 'nvapi-home-secret',
         nvidiaBaseUrl: 'https://me:address-home-secret@nim.example.test/v1',
       },
+      plugins: {
+        mem0: {
+          config: {baseUrl: 'https://me:plugin-home-secret@mem0.example.test'},
+        },
+      },
       connectors: {
         telegram: {config: {managementBotToken: '123456:home-secret'}},
       },
@@ -72,7 +77,7 @@ it('inspect.secrets-redacted: the settings report shows every key and token the 
   expect(await run.exit(), run.stderr()).toBe(0);
   expect(run.stdout()).toContain('[redacted]');
   expect(run.stdout()).not.toMatch(
-    /sk-home-secret|sk-ant-home-secret|nvapi-home-secret|address-home-secret|123456:home-secret|654321:mira-secret/u,
+    /sk-home-secret|sk-ant-home-secret|nvapi-home-secret|address-home-secret|plugin-home-secret|123456:home-secret|654321:mira-secret/u,
   );
 });
 

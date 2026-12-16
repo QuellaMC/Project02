@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use p02_contracts::{ConfigField, ConfigScope, ConfigSection};
 use p02_core::{LanguageTag, Member, SpeakerName};
-use p02_shared::{BASE_URL_RULE, BaseUrl, Identifier};
+use p02_shared::{BaseUrl, Identifier};
 use p02_wire::{
     AppConnection, AppModel, FieldView, ModelService, PlanAccount, RoleModelProvider, ValueSource,
 };
@@ -336,7 +336,7 @@ const NVIDIA_BASE_URL: HostSetting<BaseUrl> = HostSetting {
         })
     },
     read: |value| value.as_str().and_then(|text| BaseUrl::parse(text).ok()),
-    must_be: Some(BASE_URL_RULE),
+    must_be: None,
 };
 
 const TRANSLATOR_PROVIDER: HostSetting<RoleModelProvider> = HostSetting {

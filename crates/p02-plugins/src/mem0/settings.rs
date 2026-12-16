@@ -4,7 +4,7 @@
 
 use p02_contracts::{ResolvedConfig, text};
 use p02_memory::{Endpoint, OPENAI_BASE_URL, Settings};
-use p02_shared::{BASE_URL_RULE, BaseUrl};
+use p02_shared::BaseUrl;
 
 use super::backend::Backend;
 use super::embedded::Embedded;
@@ -34,29 +34,22 @@ pub(super) fn configured(config: &ResolvedConfig) -> Result<Setup, String> {
     Ok(Setup { user, backend })
 }
 
-/// The address `field` holds, which the settings page calls `named`.
-fn base_url(config: &ResolvedConfig, field: &str, named: &str) -> Result<Option<BaseUrl>, String> {
+fn base_url(config: &ResolvedConfig, field: &str) -> Option<BaseUrl> {
     text(config.value(field))
-        .map(|text| {
-            BaseUrl::parse(text)
-                .map_err(|_| format!("Long-Term Memory's {named} must be {BASE_URL_RULE}."))
-        })
-        .transpose()
+        .map(|text| BaseUrl::parse(text).expect("the settings take only a base URL for an address"))
 }
 
 fn platform(config: &ResolvedConfig) -> Result<Backend, String> {
     let key = text(config.value("apiKey")).ok_or("Long-Term Memory needs an API key.")?;
-    let base = match base_url(config, "baseUrl", "server address")? {
-        Some(base) => base,
-        None => BaseUrl::parse(PLATFORM_BASE_URL).expect("the platform's address is a base URL"),
-    };
+    let base = base_url(config, "baseUrl").unwrap_or_else(|| {
+        BaseUrl::parse(PLATFORM_BASE_URL).expect("the platform's address is a base URL")
+    });
 
     rest(Dialect::Platform, base, Some(key))
 }
 
 fn server(config: &ResolvedConfig) -> Result<Backend, String> {
-    let base = base_url(config, "baseUrl", "server address")?
-        .ok_or("Long-Term Memory needs a server address.")?;
+    let base = base_url(config, "baseUrl").ok_or("Long-Term Memory needs a server address.")?;
 
     rest(Dialect::Server, base, text(config.value("apiKey")))
 }
@@ -75,10 +68,9 @@ fn rest(dialect: Dialect, base: BaseUrl, key: Option<&str>) -> Result<Backend, S
 /// is the one endpoint that requires a key.
 fn embedded(config: &ResolvedConfig) -> Result<Backend, String> {
     let cloud = BaseUrl::parse(OPENAI_BASE_URL).expect("the OpenAI address is a base URL");
-    let model_base = base_url(config, "ossLlmBaseUrl", "server for Remembering")?;
-    let embedder_base = base_url(config, "ossEmbedderBaseUrl", "server for Searching")?;
-    let model_base = model_base.unwrap_or_else(|| cloud.clone());
-    let embedder_base = embedder_base.unwrap_or_else(|| model_base.clone());
+    let model_base = base_url(config, "ossLlmBaseUrl").unwrap_or_else(|| cloud.clone());
+    let embedder_base =
+        base_url(config, "ossEmbedderBaseUrl").unwrap_or_else(|| model_base.clone());
     let model_key = text(config.value("ossLlmApiKey"));
     let embedder_key = text(config.value("ossEmbedderApiKey"))
         .or(model_key.filter(|_| embedder_base == model_base));

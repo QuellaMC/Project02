@@ -590,13 +590,20 @@ it("config.secret-redaction: no secret appears in the home's view or a character
   }
 });
 
-it('config.nvidia-base-url-rule: an NVIDIA base URL carrying credentials or a query is refused when saved, and neither the refusal nor the home repeats it', async () => {
+it("config.address-rule: an address carrying credentials or a query, NVIDIA's or a plugin's, is refused when saved, and neither the refusal nor the home repeats it", async () => {
   const home = createHome();
   const wire = wireOf(await startDaemon(home));
   const marker = 'never-repeated';
   const nvidiaBaseUrl = (value: string) => ({
     kind: 'set',
     path: 'project02.nvidiaBaseUrl',
+    value,
+  });
+  const memoryServer = (value: string) => ({
+    kind: 'section_field_set',
+    namespace: 'plugins',
+    id: 'mem0',
+    field: 'baseUrl',
     value,
   });
 
@@ -610,17 +617,15 @@ it('config.nvidia-base-url-rule: an NVIDIA base URL carrying credentials or a qu
     `https://user:${marker}@nim.example.test/v1`,
     `https://nim.example.test/v1?key=${marker}`,
   ]) {
-    const refused = await changeConfig(
-      wire,
-      {scope: 'global'},
-      nvidiaBaseUrl(value),
-    );
+    for (const operation of [nvidiaBaseUrl(value), memoryServer(value)]) {
+      const refused = await changeConfig(wire, {scope: 'global'}, operation);
 
-    expect(refused, value).toMatchObject({
-      status: 'refused',
-      reason: 'invalid',
-    });
-    expect(JSON.stringify(refused), value).not.toContain(marker);
+      expect(refused, value).toMatchObject({
+        status: 'refused',
+        reason: 'invalid',
+      });
+      expect(JSON.stringify(refused), value).not.toContain(marker);
+    }
   }
 
   expect(homeDocument(home)).not.toContain(marker);

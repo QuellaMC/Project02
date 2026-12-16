@@ -151,10 +151,7 @@ impl ConfigField {
         &self.redaction_labels
     }
 
-    /// Whether `value` is one this field holds: of its value type, one of
-    /// its allowed values when it lists them, and, for a secret, a string
-    /// that is not blank, since removing a credential is unsetting it. A
-    /// manifest's default and every authored value meet this one judge.
+    /// A blank secret is refused: removing a credential is unsetting it.
     #[must_use]
     pub fn accepts(&self, value: &Value) -> bool {
         if self.secret && text(Some(value)).is_none() {
