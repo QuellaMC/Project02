@@ -69,8 +69,8 @@ pub(crate) struct Generation(i64);
 
 /// Why the store did not do what it was asked.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum StoreError {
-    #[error(transparent)]
+pub enum StoreError {
+    #[error("the memory store failed")]
     Sqlite(#[from] rusqlite::Error),
     #[error(
         "the embedder answered vectors of {found} dimensions where this store's have {expected}"

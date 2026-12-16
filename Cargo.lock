@@ -2946,12 +2946,10 @@ dependencies = [
  "p02-store",
  "p02-wire",
  "p02-world",
- "schemars 1.2.2",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
- "ts-rs",
 ]
 
 [[package]]

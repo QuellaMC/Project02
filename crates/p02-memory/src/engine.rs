@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::Connection;
 
-use crate::extraction::{self, Extraction, SYSTEM_PROMPT};
+use crate::extraction::{self, Extraction, SYSTEM_PROMPT, UnreadableExtractionError};
 use crate::record::{Hit, Memory, Scope, Turn};
 use crate::store::{self, Commit, Generation, StoreError};
 use crate::wire::{BuildClientError, Client, Endpoint, EndpointError};
@@ -55,16 +55,10 @@ pub enum EngineError {
     Model(EndpointError),
     #[error("the embedder {0}")]
     Embedder(EndpointError),
-    #[error("the extraction model's answer held no memory list")]
-    UnreadableExtraction,
-    #[error(
-        "the embedder answered vectors of {found} dimensions where this store's have {expected}"
-    )]
-    WidthChanged { expected: usize, found: usize },
-    #[error("the memory store failed")]
-    Storage(#[source] rusqlite::Error),
-    #[error("a newer embedder took over the memory store")]
-    Superseded,
+    #[error(transparent)]
+    Unreadable(#[from] UnreadableExtractionError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
     #[error("the memory store's job stopped before it finished")]
     Interrupted,
 }
@@ -130,11 +124,6 @@ impl Engine {
     /// messages and the nearest memories shown with it, and commits the new
     /// memories with their vectors and the turn's messages together.
     /// Returns the memories stored, none when the model found nothing new.
-    ///
-    /// # Errors
-    ///
-    /// [`EngineError`] when an endpoint or the store fails, or the model's
-    /// answer is unreadable; nothing of the turn is stored then.
     pub async fn capture(&self, scope: &Scope, turn: Turn) -> Result<Vec<Memory>, EngineError> {
         let new_messages = turn
             .messages
@@ -174,8 +163,7 @@ impl Engine {
             .complete_json(&self.shared.settings.model, SYSTEM_PROMPT, &user_message)
             .await
             .map_err(EngineError::Model)?;
-        let texts = extraction::extracted_memories(&answer)
-            .map_err(|_| EngineError::UnreadableExtraction)?;
+        let texts = extraction::extracted_memories(&answer)?;
         let mut memories = Vec::new();
 
         for text in texts {
@@ -286,12 +274,6 @@ impl Engine {
         .await
         .map_err(|_| EngineError::Interrupted)?;
 
-        done.map_err(|error| match error {
-            StoreError::Sqlite(error) => EngineError::Storage(error),
-            StoreError::WidthChanged { expected, found } => {
-                EngineError::WidthChanged { expected, found }
-            }
-            StoreError::Superseded => EngineError::Superseded,
-        })
+        Ok(done?)
     }
 }

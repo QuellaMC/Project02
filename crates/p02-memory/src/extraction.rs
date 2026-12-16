@@ -53,7 +53,7 @@ struct Existing<'a> {
 /// Why an answer yields no memories: it holds no `memory` list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("the extraction model's answer held no memory list")]
-pub(crate) struct UnreadableExtractionError;
+pub struct UnreadableExtractionError;
 
 impl Extraction<'_> {
     /// mem0's user message: its sections in its order, the summary and the

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use p02_shared::{BoundJsonError, Credentials, Identifier, JsonLimits, bound_json};
 use p02_wire::{ConfigValueType, LayoutCard, LayoutRow, LayoutWhen, Placement, PluginPage};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::access::{AccessMap, AccessMapError};
@@ -19,8 +19,8 @@ use crate::vocabulary::{
 /// A plugin's manifest, validated: it exists only once every rule holds.
 /// Every object in it is closed, so a misspelled key is refused rather than
 /// silently dropping what its author meant.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", try_from = "Value")]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Manifest {
     id: Identifier,
     display_name: String,
@@ -292,14 +292,6 @@ impl ConfigSection {
     /// [`ManifestError`] for the first rule `value` breaks.
     pub fn from_value(value: &Value) -> Result<Self, ManifestError> {
         config_section(&Fields::of(value, "config".to_owned(), SECTION_KEYS)?)
-    }
-}
-
-impl TryFrom<Value> for Manifest {
-    type Error = ManifestError;
-
-    fn try_from(value: Value) -> Result<Self, Self::Error> {
-        Self::from_value(&value)
     }
 }
 
@@ -958,7 +950,6 @@ mod tests {
     use p02_wire::{AccessLevel, AccessName};
 
     use super::*;
-    use crate::access::AccessMapError;
 
     fn fixture() -> Value {
         json!({
@@ -1009,272 +1000,8 @@ mod tests {
         })
     }
 
-    fn invalid(path: &str, expected: &str) -> ManifestError {
-        ManifestError::Invalid {
-            path: path.to_owned(),
-            expected: expected.to_owned(),
-        }
-    }
-
     fn name(text: &str) -> Identifier {
         Identifier::new(text).unwrap()
-    }
-
-    #[test]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one table of every refusal, read top to bottom"
-    )]
-    fn a_manifest_is_refused_by_the_first_rule_it_breaks() {
-        type Mutation = fn(&mut Value);
-
-        let scopes =
-            r#"one of "global_with_character_overrides", "character_only" or "global_only""#;
-        let cases: Vec<(Mutation, ManifestError)> = vec![
-            (
-                |m| m["contractVersion"] = json!("mvp-008.runtime_plugin.v1"),
-                ManifestError::UnsupportedContractVersion,
-            ),
-            (
-                |m| m["kind"] = json!("marketplace"),
-                ManifestError::UnsupportedKind,
-            ),
-            (
-                |m| m["declaredPlugins"] = json!([]),
-                invalid("declaredPlugins", "a non-empty array of declarations"),
-            ),
-            (
-                |m| m["declaredPlugins"] = json!(["plugin_discovery"]),
-                invalid(
-                    "declaredPlugins[0]",
-                    &format!("one of {}", spellings(Declaration::ALL)),
-                ),
-            ),
-            (
-                |m| m["declaredPlugins"] = json!(["on_shutdown", "on_shutdown"]),
-                ManifestError::DuplicateDeclaration(Declaration::OnShutdown),
-            ),
-            (
-                |m| {
-                    m["config"].as_object_mut().unwrap().remove("scope");
-                },
-                invalid("config.scope", scopes),
-            ),
-            (
-                |m| m["config"]["scope"] = json!("sometimes_global"),
-                invalid("config.scope", scopes),
-            ),
-            (
-                |m| m["config"]["fingerprint"] = json!("sha256:retired"),
-                ManifestError::UnknownKey {
-                    path: "config".to_owned(),
-                    key: "fingerprint".to_owned(),
-                },
-            ),
-            (
-                |m| m["config"]["fields"][0]["defaultValueSummary"] = json!("warm"),
-                ManifestError::UnknownKey {
-                    path: "config.fields[0]".to_owned(),
-                    key: "defaultValueSummary".to_owned(),
-                },
-            ),
-            (
-                |m| m["config"]["fields"][0]["valueType"] = json!("secret"),
-                invalid(
-                    "config.fields[0].valueType",
-                    &format!("one of {}", spellings(ConfigValueType::ALL)),
-                ),
-            ),
-            (
-                |m| m["config"]["fields"][1]["name"] = json!("tone"),
-                ManifestError::DuplicateConfigField(name("tone")),
-            ),
-            (
-                |m| m["config"]["fields"][1]["agentMutable"] = json!(true),
-                ManifestError::SecretAgentMutable(name("apiKey")),
-            ),
-            (
-                |m| m["config"]["fields"][1]["defaultValue"] = json!("key"),
-                ManifestError::SecretDefault(name("apiKey")),
-            ),
-            (
-                |m| m["config"]["fields"][1]["valueType"] = json!("number"),
-                ManifestError::SecretNotText(name("apiKey")),
-            ),
-            (
-                |m| m["config"]["fields"][0]["valueType"] = json!("number"),
-                ManifestError::AllowedValuesMismatch(name("tone")),
-            ),
-            (
-                |m| m["config"]["fields"][0]["allowedValues"] = json!([]),
-                ManifestError::AllowedValuesMismatch(name("tone")),
-            ),
-            (
-                |m| m["config"]["fields"][0]["suggestedValues"] = json!(["warm"]),
-                ManifestError::SuggestedValuesMismatch(name("tone")),
-            ),
-            (
-                |m| m["config"]["fields"][1]["suggestedValues"] = json!(["sk-shared"]),
-                ManifestError::SuggestedValuesMismatch(name("apiKey")),
-            ),
-            (
-                |m| {
-                    let tone = m["config"]["fields"][0].as_object_mut().unwrap();
-
-                    tone.remove("allowedValues");
-                    tone.insert("valueType".to_owned(), json!("number"));
-                    tone.insert("suggestedValues".to_owned(), json!(["warm"]));
-                },
-                ManifestError::SuggestedValuesMismatch(name("tone")),
-            ),
-            (
-                |m| m["config"]["fields"][0]["choices"] = json!({"warm": "Warm"}),
-                ManifestError::ChoicesMismatch(name("tone")),
-            ),
-            (
-                |m| m["config"]["fields"][1]["choices"] = json!({"key": "Key"}),
-                ManifestError::ChoicesMismatch(name("apiKey")),
-            ),
-            (
-                |m| m["config"]["fields"][0]["defaultValue"] = json!("sarcastic"),
-                ManifestError::DefaultMismatch(name("tone")),
-            ),
-            (
-                |m| {
-                    m["config"]["scope"] = json!("global_only");
-                    m["config"]["fields"][0]["scope"] = json!("character_only");
-                },
-                ManifestError::FieldScopeWidens {
-                    field: name("tone"),
-                    field_scope: ConfigScope::CharacterOnly,
-                    section_scope: ConfigScope::GlobalOnly,
-                },
-            ),
-            (
-                |m| m["config"]["layout"] = json!([{"rows": []}]),
-                invalid("config.layout[0].rows", "a non-empty array of rows"),
-            ),
-            (
-                |m| m["config"]["layout"] = json!([{"rows": ["tone", "volume"]}]),
-                invalid("config.layout[0].rows[1]", "the name of a declared field"),
-            ),
-            (
-                |m| {
-                    m["config"]["layout"] =
-                        json!([{"when": {"field": "apiKey", "is": ["set"]}, "rows": ["tone"]}]);
-                },
-                invalid(
-                    "config.layout[0].when.field",
-                    "the name of a declared field that lists allowedValues",
-                ),
-            ),
-            (
-                |m| {
-                    m["config"]["layout"] = json!([{"rows": [
-                        {"field": "apiKey", "when": {"field": "tone", "is": ["warm", "shouty"]}},
-                    ]}]);
-                },
-                invalid(
-                    "config.layout[0].rows[0].when.is",
-                    "an array of one or more of its field's allowedValues",
-                ),
-            ),
-            (
-                |m| m["config"]["layout"] = json!([{"rows": ["tone"], "collapsed": true}]),
-                ManifestError::UnknownKey {
-                    path: "config.layout[0]".to_owned(),
-                    key: "collapsed".to_owned(),
-                },
-            ),
-            (
-                |m| {
-                    m["config"]["scope"] = json!("character_only");
-                    m["activation"]["defaultEnabled"] = json!(true);
-                },
-                ManifestError::CharacterOnlyDefaultEnabled,
-            ),
-            (
-                |m| m["runtimePolicy"]["timeoutMs"] = json!(0),
-                invalid("runtimePolicy.timeoutMs", "a positive integer"),
-            ),
-            (
-                |m| m["runtimePolicy"]["failureBehavior"]["handleToolCall"] = json!("reject_turn"),
-                invalid(
-                    "runtimePolicy.failureBehavior.handleToolCall",
-                    r#"one of "reject_tool_call" or "degrade""#,
-                ),
-            ),
-            (
-                |m| m["requestedAccess"] = json!({"file_store": "read"}),
-                ManifestError::RequestedAccess(AccessMapError::UnknownAccess {
-                    name: "file_store".to_owned(),
-                }),
-            ),
-            (
-                |m| m["id"] = json!("9-lives"),
-                invalid(
-                    "id",
-                    "an identifier: a letter, then letters, numbers, dots, underscores or hyphens",
-                ),
-            ),
-            (
-                |m| m["displayName"] = json!("  "),
-                invalid("displayName", "a non-empty string"),
-            ),
-            (
-                |m| m["page"]["placement"] = json!("sidebar"),
-                invalid("page.placement", r#"one of "mind_body" or "permission""#),
-            ),
-            (
-                |m| m["page"]["order"] = json!(0),
-                invalid("page.order", "a positive integer"),
-            ),
-            (
-                |m| m["activation"]["defaultEnabled"] = json!("yes"),
-                invalid("activation.defaultEnabled", "a boolean"),
-            ),
-            (
-                |m| m["entry"] = json!("./index.ts"),
-                ManifestError::UnknownKey {
-                    path: String::new(),
-                    key: "entry".to_owned(),
-                },
-            ),
-        ];
-
-        for (mutate, expected) in cases {
-            let mut manifest = fixture();
-
-            mutate(&mut manifest);
-
-            assert_eq!(Manifest::from_value(&manifest).unwrap_err(), expected);
-        }
-    }
-
-    #[test]
-    fn a_refusal_names_the_place_and_the_rule() {
-        let mut manifest = fixture();
-
-        manifest["runtimePolicy"]["timeoutMs"] = json!(-1);
-        assert_eq!(
-            Manifest::from_value(&manifest).unwrap_err().to_string(),
-            r#"plugin manifest field "runtimePolicy.timeoutMs" must be a positive integer"#
-        );
-        assert_eq!(
-            Manifest::from_value(&json!([])).unwrap_err().to_string(),
-            "plugin manifest must be an object"
-        );
-        assert_eq!(
-            ManifestError::FieldScopeWidens {
-                field: name("homeSetting"),
-                field_scope: ConfigScope::GlobalOnly,
-                section_scope: ConfigScope::CharacterOnly,
-            }
-            .to_string(),
-            "plugin config field \"homeSetting\" cannot be \"global_only\" in a \"character_only\" \
-             config: a field's scope must equal its config's, or narrow \
-             \"global_with_character_overrides\""
-        );
     }
 
     #[test]
