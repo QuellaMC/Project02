@@ -91,11 +91,6 @@ function contentsOf(path: string): string | string[] {
     : readFileSync(path, 'utf8');
 }
 
-/**
- * The session ids a character's catalog names, by segment: the catalog
- * orders its rows by when each was made, which the wall clock decides, and
- * a clock that steps back reorders them.
- */
 function catalogOf(home: string, characterId: string): string[] {
   return readFileSync(
     join(home, 'character-data', characterId, 'turn-log', 'sessions.jsonl'),
@@ -103,8 +98,7 @@ function catalogOf(home: string, characterId: string): string[] {
   )
     .trimEnd()
     .split('\n')
-    .map(row => (JSON.parse(row) as {readonly sessionId: string}).sessionId)
-    .sort((left, right) => left.localeCompare(right, 'en', {numeric: true}));
+    .map(row => (JSON.parse(row) as {readonly sessionId: string}).sessionId);
 }
 
 it("storage.layout: a character's history lives under character-data/<id>: her turn log, turn-log/, holding the sessions catalog and a directory per session <id>.N holding its raw events, and the locks; a chat lives at chats/<id>/, its record chat.json beside its log, log.jsonl", async () => {

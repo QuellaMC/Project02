@@ -87,6 +87,40 @@ fn segments_are_made_in_order_and_only_the_newest_goes_on_or_is_discarded() {
 }
 
 #[test]
+fn a_catalog_whose_stamps_run_backwards_is_listed_and_written_again_in_the_order_of_its_numbers() {
+    let world = World::new();
+    let turn_log = world.data.root().join("turn-log");
+    let numbered: Vec<String> = (1..=11).map(|n| world.segment(n).to_string()).collect();
+    let mut rows = String::new();
+
+    for n in (1..=10).rev() {
+        let id = world.segment(n);
+
+        std::fs::create_dir_all(turn_log.join(id.to_string())).unwrap();
+        writeln!(
+            rows,
+            r#"{{"sessionId":"{id}","createdAt":"2026-10-20T00:00:{:02}.000Z"}}"#,
+            10 - n
+        )
+        .unwrap();
+    }
+
+    std::fs::write(turn_log.join("sessions.jsonl"), rows).unwrap();
+
+    assert_eq!(
+        ids(&world.data.sessions().unwrap().sessions),
+        numbered[..10]
+    );
+
+    world
+        .data
+        .continue_session(&world.segment(10))
+        .unwrap()
+        .release();
+    assert_eq!(catalog_ids(&world), numbered);
+}
+
+#[test]
 fn what_an_interrupted_operation_leaves_is_tolerated() {
     let world = World::new();
     let sessions = world.data.root().join("turn-log");

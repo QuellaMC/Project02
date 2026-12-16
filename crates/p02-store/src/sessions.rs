@@ -5,7 +5,6 @@
 //! that is no session row, or lists a session again, is skipped, and the
 //! next rewrite leaves it out.
 
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::io;
 use std::num::NonZeroU64;
@@ -64,8 +63,7 @@ struct Rows {
 }
 
 impl CharacterData {
-    /// Every session the catalog lists, oldest first: by when each was
-    /// made, then by id, both in code-point order.
+    /// Every session the catalog lists, oldest first.
     ///
     /// # Errors
     ///
@@ -75,11 +73,9 @@ impl CharacterData {
     /// not list.
     pub fn sessions(&self) -> Result<SessionCatalog, StorageError> {
         let rows = self.read_catalog()?;
-        let mut sessions: Vec<SessionEntry> = rows.listed.into_values().collect();
 
-        sessions.sort_by(by_age);
         Ok(SessionCatalog {
-            sessions,
+            sessions: rows.listed.into_values().collect(),
             skipped_lines: rows.skipped,
         })
     }
@@ -351,13 +347,9 @@ impl CharacterData {
         catalog: &Catalog,
         replace: &dyn Fn(&Path, &[u8]) -> io::Result<()>,
     ) -> Result<(), StorageError> {
-        let mut rows: Vec<&SessionEntry> = catalog.values().collect();
-
-        rows.sort_by(|left, right| by_age(left, right));
-
         let mut content = Vec::new();
 
-        for row in rows {
+        for row in catalog.values() {
             serde_json::to_writer(&mut content, row)
                 .expect("a row of plain fields always serializes");
             content.push(b'\n');
@@ -374,13 +366,6 @@ fn newest(catalog: &Catalog) -> Option<&SessionEntry> {
     catalog
         .values()
         .max_by_key(|entry| entry.session_id.segment())
-}
-
-/// Oldest first: by when each session was made, then by its id, both in
-/// code-point order, whatever the locale.
-fn by_age(left: &SessionEntry, right: &SessionEntry) -> Ordering {
-    (left.created_at.as_str(), left.session_id.to_string())
-        .cmp(&(right.created_at.as_str(), right.session_id.to_string()))
 }
 
 /// The rows of the catalog at `path`: the first row of each session, and
