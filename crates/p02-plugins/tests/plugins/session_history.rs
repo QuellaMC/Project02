@@ -1,15 +1,16 @@
 //! The session-history package through the host: its index, its search
 //! and its read, over a character's session history.
 
-use p02_contracts::{CommittedTurn, ContextItemKind, ToolCallResult};
+use p02_contracts::{CommittedTurn, ContextItemKind};
 use p02_core::{Timestamp, VisibleMessageRole};
-use p02_plugins::{BeforeCallOutcome, PluginHost, ToolCallReport, Turn, session_history};
+use p02_plugins::{PluginHost, PreparedContext, session_history};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 use crate::storage::Storage;
 use crate::support::{
-    Enable, Gate, Scripted, Spec, builder, bundled_manifest, call, run_round, turn, turn_in,
+    Enable, Gate, Scripted, Spec, ask, builder, bundled_manifest, call, output, prepared, refused,
+    run_round, turn, turn_in,
 };
 
 const INDEX: &str = "session-index";
@@ -26,26 +27,6 @@ fn history_host(storage: &Arc<Storage>, timeout_ms: u64) -> PluginHost {
         )
         .activate()
         .unwrap()
-}
-
-async fn ask(host: &PluginHost, tool: &str, input: Value, turn: &Turn) -> ToolCallReport {
-    run_round(host, vec![call("c1", tool, input)], turn)
-        .await
-        .remove(0)
-}
-
-fn output(report: &ToolCallReport) -> &Value {
-    match &report.result {
-        ToolCallResult::Accepted { output } => output,
-        ToolCallResult::Rejected { reason, message } => panic!("{reason}: {message}"),
-    }
-}
-
-fn refused(report: &ToolCallReport) -> (&str, &str) {
-    match &report.result {
-        ToolCallResult::Rejected { reason, message } => (reason, message),
-        ToolCallResult::Accepted { output } => panic!("answered {output}"),
-    }
 }
 
 /// The sessions a search found, sorted.
@@ -309,24 +290,27 @@ async fn a_read_scrolls_a_session_by_anchor_shows_a_message_read_alone_whole_and
 #[tokio::test]
 async fn with_session_history_on_the_trusted_notes_carry_its_recall_guidance() {
     let storage = Storage::new();
-    let guided = history_host(&storage, 5_000)
-        .before_role_model_call(&turn())
-        .await;
-    let unguided = builder(Storage::new())
-        .enable(
-            &Spec::new("other"),
-            Arc::new(Scripted::answering(ContextItemKind::RuntimeNote, 1)),
-        )
-        .activate()
-        .unwrap()
-        .before_role_model_call(&turn())
-        .await;
-    let guidance = |outcome: &BeforeCallOutcome| match outcome {
-        BeforeCallOutcome::Prepared(prepared) => prepared
+    let guided = prepared(
+        history_host(&storage, 5_000)
+            .before_role_model_call(&turn())
+            .await,
+    );
+    let unguided = prepared(
+        builder(Storage::new())
+            .enable(
+                &Spec::new("other"),
+                Arc::new(Scripted::answering(ContextItemKind::RuntimeNote, 1)),
+            )
+            .activate()
+            .unwrap()
+            .before_role_model_call(&turn())
+            .await,
+    );
+    let guidance = |prepared: &PreparedContext| {
+        prepared
             .runtime_notes
             .iter()
-            .any(|note| note.text().contains("sessions.search")),
-        BeforeCallOutcome::Rejected(rejection) => panic!("rejected: {rejection:?}"),
+            .any(|note| note.text().contains("sessions.search"))
     };
 
     assert!(guidance(&guided));

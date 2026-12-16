@@ -24,9 +24,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use p02_contracts::{
-    BeforeRoleModelCallOutput, ContextItem, ContextItemKind, EvidenceKind, EvidenceNote,
-    EvidenceStatus, FactoryInput, FileStore, HookContext, LeasedStore, PluginError, ProvidedTool,
-    RuntimePlugin, ToolCall, ToolCallOutcome,
+    BeforeRoleModelCallOutput, ContextItem, ContextItemKind, EvidenceKind, FactoryInput, FileStore,
+    HookContext, LeasedStore, PluginError, ProvidedTool, RuntimePlugin, ToolCall, ToolCallOutcome,
 };
 use p02_core::{CharacterProfile, Timestamp};
 use p02_shared::{Identifier, error_chain, joined, sentence};
@@ -38,7 +37,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::host::Factory;
-use crate::package::{admitted, leased, rejected, since, tool};
+use crate::package::{admitted, evidence, leased, rejected, since, tool};
 
 const GO: &str = "world.go";
 const MAKE: &str = "world.make";
@@ -727,22 +726,6 @@ fn said(thing: &Thing, her: &Identifier, there: &[CharacterProfile]) -> String {
         (false, _) => name,
         (true, None) => format!("{name}, which was not here before"),
         (true, Some(note)) => format!("{name}, which was not here before, with a note: \"{note}\""),
-    }
-}
-
-/// The record of a hook that stood, and what of her world's files it passed
-/// over, which makes it degraded.
-fn evidence(kind: EvidenceKind, summary: String, passed_over: &[String]) -> EvidenceNote {
-    if passed_over.is_empty() {
-        EvidenceNote::new(kind, EvidenceStatus::Accepted, summary)
-    } else {
-        EvidenceNote::new(
-            kind,
-            EvidenceStatus::Degraded,
-            passed_over
-                .iter()
-                .fold(summary, |said, why| format!("{said} {}", sentence(why))),
-        )
     }
 }
 

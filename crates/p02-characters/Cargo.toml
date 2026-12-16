@@ -16,7 +16,7 @@ zip.workspace = true
 
 [dev-dependencies]
 jiff.workspace = true
-p02-contracts.workspace = true
+p02-contracts = { workspace = true, features = ["fake"] }
 tempfile.workspace = true
 
 [lints]

@@ -3,15 +3,14 @@
 
 use std::sync::Arc;
 
-use p02_contracts::{ContextItemKind, PluginContextItem, TurnText};
+use p02_contracts::{ContextItemKind, MemoryStore, PluginContextItem, TurnText};
 use p02_core::VisibleText;
-use p02_plugins::{BeforeCallOutcome, PreparedContext, Turn};
+use p02_plugins::{PreparedContext, Turn};
 use p02_world::{Passage, WorldDefinition};
 use serde_json::{Map, json};
 
-use crate::home::bundled;
-use crate::storage::{Files, Storage};
-use crate::support::{Alone, builder, turn};
+use crate::storage::Storage;
+use crate::support::{Alone, builder, bundled, prepared, turn};
 
 /// A turn of Mira's whose line of the person's is `line`, none in a moment
 /// of her own.
@@ -20,13 +19,6 @@ fn saying(line: Option<&str>) -> Turn {
         current_user_message: line.map(|line| VisibleText::normalize(line).unwrap()),
         recent_visible_message_ids: Vec::new(),
     })
-}
-
-fn prepared(outcome: BeforeCallOutcome) -> PreparedContext {
-    match outcome {
-        BeforeCallOutcome::Prepared(prepared) => prepared,
-        BeforeCallOutcome::Rejected(rejection) => panic!("the turn was rejected: {rejection:?}"),
-    }
 }
 
 /// What came back to her as her own memories, each by its id with its
@@ -71,7 +63,7 @@ async fn her_worlds_lore_comes_to_mind_for_a_line_of_the_persons_and_none_in_mom
         .world(
             Some(world),
             None,
-            Arc::new(Files::default()),
+            Arc::new(MemoryStore::default()),
             Arc::new(Alone),
         )
         .plugin(manifest.clone(), Map::new(), *factory)

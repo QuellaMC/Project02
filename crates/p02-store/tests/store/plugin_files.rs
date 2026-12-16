@@ -211,7 +211,6 @@ fn a_path_that_could_leave_the_store_or_name_what_it_keeps_is_refused() {
         files.append_jsonl("memory.json", &json!({})).unwrap_err(),
         files.read_json("events.jsonl").unwrap_err(),
         files.read_jsonl("memory.json").unwrap_err(),
-        files.count_jsonl("memory.json").unwrap_err(),
         files.write_text("memory.json", "Likes tea.").unwrap_err(),
         files.write_text("../memory.txt", "Likes tea.").unwrap_err(),
         files.read_text("events.jsonl").unwrap_err(),

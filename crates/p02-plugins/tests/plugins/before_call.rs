@@ -8,27 +8,14 @@ use p02_contracts::{
     BeforeRoleModelCallOutput, ContextItem, ContextItemKind, Evidence, EvidenceKind, EvidenceNote,
     EvidenceStatus, PolicyOutcome, RedactionLabel, RuntimePlugin,
 };
-use p02_plugins::{BeforeCallOutcome, PreparedContext, TurnRejection};
+use p02_plugins::PreparedContext;
 use serde_json::json;
 use tokio::time::Instant;
 
 use crate::support::{
-    Blocking, Failing, Hanging, Panicking, Scripted, Spec, Verbose, host_of, id, note, turn,
+    Blocking, Failing, Hanging, Panicking, Scripted, Spec, Verbose, host_of, id, note, prepared,
+    rejected, turn,
 };
-
-fn prepared(outcome: BeforeCallOutcome) -> PreparedContext {
-    match outcome {
-        BeforeCallOutcome::Prepared(prepared) => prepared,
-        BeforeCallOutcome::Rejected(rejection) => panic!("the turn was rejected: {rejection:?}"),
-    }
-}
-
-fn rejected(outcome: BeforeCallOutcome) -> TurnRejection {
-    match outcome {
-        BeforeCallOutcome::Rejected(rejection) => rejection,
-        BeforeCallOutcome::Prepared(prepared) => panic!("the turn went on: {prepared:?}"),
-    }
-}
 
 fn labels(record: &Evidence) -> Vec<&str> {
     record

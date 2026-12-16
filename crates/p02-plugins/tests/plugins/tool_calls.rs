@@ -10,31 +10,13 @@ use p02_contracts::{
     PolicyOutcome, ProvidedTool, RuntimePlugin, StoreError, ToolCall, ToolCallOutcome,
     ToolCallResult, ToolInputContract,
 };
-use p02_plugins::{PluginHost, ProposedToolCall, ToolCallReport, Turn};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use crate::support::{
-    Scripted, SlowTools, Spec, Verbose, call, host_of, id, note, run_round, tool, turn,
+    Scripted, SlowTools, Spec, Verbose, ask, call, host_of, id, note, output, reason, refused,
+    run_round, tool, turn,
 };
-
-async fn one(host: &PluginHost, call: ProposedToolCall, turn: &Turn) -> ToolCallReport {
-    run_round(host, vec![call], turn).await.remove(0)
-}
-
-fn reason(report: &ToolCallReport) -> Option<&str> {
-    match &report.result {
-        ToolCallResult::Accepted { .. } => None,
-        ToolCallResult::Rejected { reason, .. } => Some(reason),
-    }
-}
-
-fn message(report: &ToolCallReport) -> &str {
-    match &report.result {
-        ToolCallResult::Accepted { .. } => panic!("the call was accepted: {report:?}"),
-        ToolCallResult::Rejected { message, .. } => message,
-    }
-}
 
 #[tokio::test(start_paused = true)]
 async fn a_round_runs_shared_calls_together_and_exclusive_ones_alone_in_order() {
@@ -64,10 +46,7 @@ async fn a_round_runs_shared_calls_together_and_exclusive_ones_alone_in_order() 
     assert_eq!(
         reports
             .iter()
-            .map(|report| match &report.result {
-                ToolCallResult::Accepted { output } => output["call"].clone(),
-                ToolCallResult::Rejected { reason, .. } => panic!("refused: {reason}"),
-            })
+            .map(|report| output(report)["call"].clone())
             .collect::<Vec<_>>(),
         [
             json!("r1"),
@@ -107,8 +86,8 @@ async fn a_call_the_host_cannot_route_or_whose_input_breaks_its_contract_is_refu
     let strict = finding();
     let lenient = finding();
     let host = host_of(vec![(Spec::tools("notes"), Arc::clone(&strict) as _)]);
-    let unknown = one(&host, call("c1", "ghost.read", json!({})), &turn()).await;
-    let invalid = one(&host, call("c2", "notes.find", json!({})), &turn()).await;
+    let unknown = ask(&host, "ghost.read", json!({}), &turn()).await;
+    let invalid = ask(&host, "notes.find", json!({}), &turn()).await;
     let lenient_host = host_of(vec![(
         Spec {
             tool: "degrade",
@@ -116,22 +95,17 @@ async fn a_call_the_host_cannot_route_or_whose_input_breaks_its_contract_is_refu
         },
         Arc::clone(&lenient) as _,
     )]);
-    let degraded = one(
-        &lenient_host,
-        call("c3", "notes.find", json!({"q": 1})),
-        &turn(),
-    )
-    .await;
+    let degraded = ask(&lenient_host, "notes.find", json!({"q": 1}), &turn()).await;
 
     assert_eq!(reason(&unknown), Some("tool_not_declared"));
     assert_eq!(
-        message(&unknown),
+        refused(&unknown).1,
         "Tool \"ghost.read\" is not declared for this turn."
     );
     assert_eq!(unknown.evidence, []);
     assert_eq!(reason(&invalid), Some("invalid_input"));
     assert_eq!(
-        message(&invalid),
+        refused(&invalid).1,
         "notes.find input missing required field \"query\"."
     );
     assert_eq!(invalid.evidence[0].status(), EvidenceStatus::Rejected);
@@ -177,27 +151,28 @@ async fn a_plugin_answer_is_recorded_as_what_it_says_or_fails_the_call() {
         EvidenceStatus::Failed,
         "The backend is down.",
     )];
-    let ask = |outcome, policy| async move {
-        one(
+    let answered = |outcome, policy| async move {
+        ask(
             &answering(policy, outcome),
-            call("c1", "notes.find", json!({})),
+            "notes.find",
+            json!({}),
             &turn(),
         )
         .await
     };
 
-    let unexplained = ask(
+    let unexplained = answered(
         rejected("not_found", "No such note.", Vec::new()),
         "degrade",
     )
     .await;
-    let kept = ask(rejected("not_found", "No such note.", explained), "degrade").await;
-    let blank = ask(
+    let kept = answered(rejected("not_found", "No such note.", explained), "degrade").await;
+    let blank = answered(
         rejected(" ", "No such note.", Vec::new()),
         "reject_tool_call",
     )
     .await;
-    let contradicted = ask(
+    let contradicted = answered(
         ToolCallOutcome::Accepted {
             output: json!([]),
             evidence: failing_note,
@@ -205,7 +180,7 @@ async fn a_plugin_answer_is_recorded_as_what_it_says_or_fails_the_call() {
         "reject_tool_call",
     )
     .await;
-    let oversized = ask(
+    let oversized = answered(
         ToolCallOutcome::Accepted {
             output: json!("x".repeat(16 * 1_024 + 1)),
             evidence: Vec::new(),
@@ -236,7 +211,7 @@ async fn a_plugin_answer_is_recorded_as_what_it_says_or_fails_the_call() {
     );
     assert_eq!(reason(&blank), Some("handler_failed"));
     assert_eq!(
-        message(&blank),
+        refused(&blank).1,
         "Plugin rejected tool result reason and message must be non-empty."
     );
     assert_eq!(
@@ -246,7 +221,7 @@ async fn a_plugin_answer_is_recorded_as_what_it_says_or_fails_the_call() {
     assert_eq!(contradicted.evidence[0].summary(), "The backend is down.");
     assert_eq!(reason(&oversized), Some("handler_failed"));
     assert_eq!(
-        message(&oversized),
+        refused(&oversized).1,
         "Plugin tool output exceeds the JSON string byte limit"
     );
 }
@@ -259,8 +234,8 @@ async fn a_verbose_failure_is_cut_to_what_a_record_keeps_and_still_replays() {
             tools: vec![tool("chatty.run")],
         }) as _,
     )]);
-    let report = one(&host, call("c1", "chatty.run", json!({})), &turn()).await;
-    let text = message(&report).to_owned();
+    let report = ask(&host, "chatty.run", json!({}), &turn()).await;
+    let text = refused(&report).1.to_owned();
 
     assert_eq!(reason(&report), Some("handler_failed"));
     assert_eq!(text.chars().count(), 4_096);
@@ -288,7 +263,7 @@ async fn credential_named_output_values_are_redacted_at_the_boundary() {
             ..Scripted::default()
         }),
     )]);
-    let report = one(&host, call("c1", "vault.read", json!({})), &turn()).await;
+    let report = ask(&host, "vault.read", json!({}), &turn()).await;
     let seen = serde_json::to_string(&(&report.result, &report.evidence)).unwrap();
 
     assert_eq!(
@@ -360,12 +335,7 @@ async fn a_store_kept_past_its_call_writes_nothing_more() {
         },
         Arc::clone(&taker) as _,
     )]);
-    let report = one(
-        &host,
-        call("c1", "notes.save", json!({"text": "likes tea"})),
-        &turn(),
-    )
-    .await;
+    let report = ask(&host, "notes.save", json!({"text": "likes tea"}), &turn()).await;
     let kept = taker.kept.lock().unwrap().clone().unwrap();
 
     assert_eq!(reason(&report), None, "{report:?}");

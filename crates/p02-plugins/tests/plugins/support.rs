@@ -10,9 +10,9 @@ use futures_util::StreamExt as _;
 use p02_contracts::{
     BeforeRoleModelCallOutput, CharacterStorage, CommittedTurn, ContextItem, ContextItemKind,
     EvidenceKind, EvidenceNote, EvidenceStatus, FactoryInput, HookContext, HookReport, HookStatus,
-    Manifest, PluginError, ProvidedTool, RuntimePlugin, StoreAccess, StoreError,
-    TextCompletionRequest, ToolCall, ToolCallId, ToolCallOutcome, ToolConcurrency,
-    ToolInputContract, TurnIdentity, TurnText,
+    Manifest, PluginError, PluginFactory, ProvidedTool, RuntimePlugin, SetupCheck, StoreAccess,
+    StoreError, TextCompletionRequest, ToolCall, ToolCallId, ToolCallOutcome, ToolCallResult,
+    ToolConcurrency, ToolInputContract, TurnIdentity, TurnText,
 };
 use p02_core::{
     AppNames, CharacterProfile, EventId, EventIdentity, MessageId, SessionId, SpeakerName,
@@ -20,9 +20,10 @@ use p02_core::{
 };
 use p02_phone::{Account, Chats};
 use p02_plugins::{
-    AppCatalog, AppInternet, ConfigControl, ConfirmationDecision, ConfirmationRequest, Confirmer,
-    Connections, FieldChange, FieldChangeOutcome, LivingThere, PluginHost, PluginHostBuilder,
-    PluginSettings, ProposedToolCall, ReadConfigError, ToolCallReport, Turn, Unanswered, list,
+    AppCatalog, AppInternet, BeforeCallOutcome, ConfigControl, ConfirmationDecision,
+    ConfirmationRequest, Confirmer, Connections, FieldChange, FieldChangeOutcome, LivingThere,
+    PluginHost, PluginHostBuilder, PluginSettings, PreparedContext, ProposedToolCall,
+    ReadConfigError, ToolCallReport, Turn, TurnRejection, Unanswered, list,
 };
 use p02_shared::{BaseUrl, Identifier};
 use p02_wire::{ActivationStatus, AppConnection, ChatMessage};
@@ -91,6 +92,52 @@ pub(crate) fn call(call_id: &str, tool: &str, input: Value) -> ProposedToolCall 
         call_id: ToolCallId::new(call_id).unwrap(),
         tool_name: id(tool),
         input,
+    }
+}
+
+pub(crate) async fn ask(
+    host: &PluginHost,
+    tool: &str,
+    input: Value,
+    turn: &Turn,
+) -> ToolCallReport {
+    run_round(host, vec![call("c1", tool, input)], turn)
+        .await
+        .remove(0)
+}
+
+pub(crate) fn output(report: &ToolCallReport) -> &Value {
+    match &report.result {
+        ToolCallResult::Accepted { output } => output,
+        ToolCallResult::Rejected { reason, message } => panic!("{reason}: {message}"),
+    }
+}
+
+pub(crate) fn refused(report: &ToolCallReport) -> (&str, &str) {
+    match &report.result {
+        ToolCallResult::Rejected { reason, message } => (reason, message),
+        ToolCallResult::Accepted { output } => panic!("answered {output}"),
+    }
+}
+
+pub(crate) fn reason(report: &ToolCallReport) -> Option<&str> {
+    match &report.result {
+        ToolCallResult::Accepted { .. } => None,
+        ToolCallResult::Rejected { reason, .. } => Some(reason),
+    }
+}
+
+pub(crate) fn prepared(outcome: BeforeCallOutcome) -> PreparedContext {
+    match outcome {
+        BeforeCallOutcome::Prepared(prepared) => prepared,
+        BeforeCallOutcome::Rejected(rejection) => panic!("the turn was rejected: {rejection:?}"),
+    }
+}
+
+pub(crate) fn rejected(outcome: BeforeCallOutcome) -> TurnRejection {
+    match outcome {
+        BeforeCallOutcome::Rejected(rejection) => rejection,
+        BeforeCallOutcome::Prepared(prepared) => panic!("the turn went on: {prepared:?}"),
     }
 }
 
@@ -806,14 +853,18 @@ impl Gate {
     }
 }
 
-/// The manifest the daemon's list holds for plugin `id`, edited as a test
-/// needs it.
-pub(crate) fn bundled_manifest(id: &str, edit: impl FnOnce(&mut Map<String, Value>)) -> Manifest {
-    let (manifest, ..) = list::plugins()
+pub(crate) fn bundled(id: &str) -> &'static (Manifest, SetupCheck, PluginFactory) {
+    list::plugins()
         .unwrap()
         .iter()
         .find(|(manifest, ..)| manifest.id().as_str() == id)
-        .unwrap();
+        .unwrap()
+}
+
+/// The manifest the daemon's list holds for plugin `id`, edited as a test
+/// needs it.
+pub(crate) fn bundled_manifest(id: &str, edit: impl FnOnce(&mut Map<String, Value>)) -> Manifest {
+    let (manifest, ..) = bundled(id);
     let Value::Object(mut fields) = serde_json::to_value(manifest).unwrap() else {
         panic!("a manifest is an object");
     };

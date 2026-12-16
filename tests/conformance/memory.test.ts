@@ -27,16 +27,6 @@ async function stop(daemon: Daemon): Promise<void> {
   await daemon.exit();
 }
 
-/** The runtime notes: the last system frame before the conversation. */
-function runtimeNotesOf(request: ModelRequest | undefined): string {
-  const messages = messagesOf(request);
-
-  return (
-    messages[messages.findIndex(message => message.role !== 'system') - 1]
-      ?.content ?? ''
-  );
-}
-
 /** What each tool call of the round before told the model, in call order. */
 function toolResultsIn(request: ModelRequest | undefined): ToolResult[] {
   return toolResults(request) as ToolResult[];
@@ -136,30 +126,6 @@ it('memory.character-memory-snapshot: a memory she writes is in her system promp
         message.content?.includes('Likes tea.') === true,
     ),
   ).toBe(true);
-});
-
-it('memory.character-state-store: a state she patches is still hers after a restart, in the runtime notes the model reads', async () => {
-  const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
-  const first = await startDaemon(home);
-  const say = await converse(wireOf(first), 'mira');
-
-  model.answer(
-    calling(['character_state_patch', {mood: 'curious'}]),
-    reply('Curious now.'),
-  );
-  await say('Be curious.', 'curious');
-  await stop(first);
-
-  const again = await converse(wireOf(await startDaemon(home)), 'mira');
-
-  model.answer(reply('Still curious.'));
-  await again('How are you?', 'after');
-  expect(runtimeNotesOf(model.requests.at(-1))).toMatch(
-    /You last noted how you felt, [a-z0-9 ]+: "curious"\./,
-  );
 });
 
 it("memory.session-history-search: sessions.search finds the person's lines in her earlier sessions, by a CJK query too, and sessions.read reads back a session it found", async () => {

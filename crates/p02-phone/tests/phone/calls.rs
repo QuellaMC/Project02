@@ -238,10 +238,6 @@ fn a_store_that_fails_is_the_stores_failure() {
             unreachable!("the phone keeps no log")
         }
 
-        fn count_jsonl(&self, _: &str) -> Result<u64, StoreError> {
-            unreachable!("the phone keeps no log")
-        }
-
         fn read_text(&self, _: &str) -> Result<Option<String>, StoreError> {
             Err(StoreError::Store("the disk is gone".into()))
         }

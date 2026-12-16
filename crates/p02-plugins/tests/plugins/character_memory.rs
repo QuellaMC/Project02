@@ -4,12 +4,12 @@
 
 use std::num::NonZeroU32;
 
-use p02_contracts::{CuratedSection, ToolCallResult};
-use p02_plugins::{BeforeCallOutcome, PluginHost, ToolCallReport, Turn};
+use p02_contracts::CuratedSection;
+use p02_plugins::{PluginHost, ToolCallReport, Turn};
 use serde_json::{Value, json};
 
 use crate::home::{MiraHome, text_of};
-use crate::support::{call, id, run_round, turn, turn_in};
+use crate::support::{ask, id, output, prepared, refused, turn, turn_in};
 
 const PLUGIN: &str = "character-memory";
 
@@ -18,31 +18,13 @@ fn memory_host(home: &MiraHome) -> PluginHost {
 }
 
 async fn update(host: &PluginHost, operations: Value) -> ToolCallReport {
-    run_round(
+    ask(
         host,
-        vec![call(
-            "m1",
-            "memory.update",
-            json!({"operations": operations}),
-        )],
+        "memory.update",
+        json!({"operations": operations}),
         &turn(),
     )
     .await
-    .remove(0)
-}
-
-fn output(report: &ToolCallReport) -> &Value {
-    match &report.result {
-        ToolCallResult::Accepted { output } => output,
-        ToolCallResult::Rejected { reason, message } => panic!("{reason}: {message}"),
-    }
-}
-
-fn refused(report: &ToolCallReport) -> (&str, &str) {
-    match &report.result {
-        ToolCallResult::Rejected { reason, message } => (reason, message),
-        ToolCallResult::Accepted { output } => panic!("accepted {output}"),
-    }
 }
 
 fn add(target: &str, text: &str) -> Value {
@@ -62,14 +44,11 @@ fn usage(notes: (usize, usize), profile: (usize, usize)) -> Value {
 }
 
 async fn sections(host: &PluginHost, turn: &Turn) -> Vec<CuratedSection> {
-    match host.before_role_model_call(turn).await {
-        BeforeCallOutcome::Prepared(prepared) => prepared
-            .curated_sections
-            .iter()
-            .map(|section| section.section().clone())
-            .collect(),
-        BeforeCallOutcome::Rejected(rejection) => panic!("the turn was rejected: {rejection:?}"),
-    }
+    prepared(host.before_role_model_call(turn).await)
+        .curated_sections
+        .iter()
+        .map(|section| section.section().clone())
+        .collect()
 }
 
 #[tokio::test]

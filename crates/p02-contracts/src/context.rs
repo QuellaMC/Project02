@@ -160,76 +160,19 @@ impl HookContext {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::num::NonZeroU32;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Mutex, MutexGuard};
     use std::time::Duration;
 
     use p02_core::{EventId, SpeakerName, Timestamp, TraceId};
     use rusqlite::Connection;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
     use crate::capability::{
-        DatabaseError, DatabaseKind, LeasedFiles, MessageBatch, OpenedDatabase, ReadMessages,
+        DatabaseError, DatabaseKind, MemoryStore, MessageBatch, OpenedDatabase, ReadMessages,
         SessionHistoryError, SessionListing, StoreError,
     };
-
-    #[derive(Debug, Default)]
-    struct Memory {
-        files: Mutex<BTreeMap<String, Value>>,
-        leases: AtomicUsize,
-    }
-
-    #[derive(Debug)]
-    struct MemoryFiles<'a>(MutexGuard<'a, BTreeMap<String, Value>>);
-
-    impl FileStoreBackend for Memory {
-        fn lease(
-            &self,
-            _deadline: std::time::Instant,
-        ) -> Result<Box<dyn LeasedFiles + '_>, StoreError> {
-            self.leases.fetch_add(1, Ordering::SeqCst);
-            Ok(Box::new(MemoryFiles(self.files.lock().unwrap())))
-        }
-    }
-
-    impl LeasedFiles for MemoryFiles<'_> {
-        fn read_json(&self, path: &str) -> Result<Option<Value>, StoreError> {
-            Ok(self.0.get(path).cloned())
-        }
-
-        fn read_jsonl(&self, _path: &str) -> Result<Vec<Value>, StoreError> {
-            Ok(Vec::new())
-        }
-
-        fn count_jsonl(&self, _path: &str) -> Result<u64, StoreError> {
-            Ok(0)
-        }
-
-        fn read_text(&self, _path: &str) -> Result<Option<String>, StoreError> {
-            Ok(None)
-        }
-
-        fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
-            self.0.insert(path.to_owned(), value.clone());
-            Ok(())
-        }
-
-        fn append_jsonl(&mut self, _path: &str, _value: &Value) -> Result<(), StoreError> {
-            Ok(())
-        }
-
-        fn write_text(&mut self, _path: &str, _text: &str) -> Result<(), StoreError> {
-            Ok(())
-        }
-
-        fn remove(&mut self, path: &str) -> Result<(), StoreError> {
-            self.0.remove(path);
-            Ok(())
-        }
-    }
 
     #[derive(Debug, Default)]
     struct Opener {
@@ -300,7 +243,7 @@ mod tests {
     #[test]
     fn a_cancelled_hook_starts_no_more_capability_calls() {
         let cancellation = CancellationToken::new();
-        let memory = Arc::new(Memory::default());
+        let memory = Arc::new(MemoryStore::default());
         let opener = Arc::new(Opener::default());
         let feed = Arc::new(Feed {
             reads: AtomicUsize::new(0),
@@ -332,7 +275,7 @@ mod tests {
             );
         }
         assert!(matches!(
-            store.with_lease(|leased| leased.count_jsonl("log.jsonl")),
+            store.with_lease(|leased| leased.read_jsonl("log.jsonl")),
             Err(StoreError::Cancelled)
         ));
         assert!(matches!(
@@ -348,14 +291,14 @@ mod tests {
             ),
             Err(DatabaseError::Cancelled)
         ));
-        assert_eq!(memory.leases.load(Ordering::SeqCst), 1);
+        assert_eq!(memory.leases(), 1);
         assert_eq!(feed.reads.load(Ordering::SeqCst), 0);
         assert_eq!(opener.opened.load(Ordering::SeqCst), 0);
     }
 
     #[test]
     fn writes_end_with_the_hook_and_a_reader_never_writes() {
-        let memory = Arc::new(Memory::default());
+        let memory = Arc::new(MemoryStore::default());
         let (granted, hold) = context(CancellationToken::new())
             .with_character_file_store(Arc::clone(&memory) as _, StoreAccess::ReadWrite);
         let retained = granted.character_file_store().unwrap().clone();

@@ -492,7 +492,7 @@ it('storage.damaged-segment-tolerance: a committed line that is no record, in an
   );
 });
 
-it("storage.plugin-store-damage: a plugin's damaged state is passed over and said, and her turns go on: a line of character-state's log that is no patch, met as the log is folded once its checkpoint is gone, is passed over and the turn's record says so, an event whose states disagree with its patch counts for its patch, and a checkpoint value with no words is folded anew from the log; while a memory document that is no document leaves the curated memory out of the prompt, memory.update is refused, and the document stays as it was", async () => {
+it("storage.plugin-store-damage: a plugin's damaged state is passed over and said, and her turns go on: a line of character-state's log that is no patch is passed over and the turn's record says so, and an event whose states disagree with its patch counts for its patch; while a memory document that is no document leaves the curated memory out of the prompt, memory.update is refused, and the document stays as it was", async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -500,7 +500,6 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
   const plugins = join(home, 'character-data', 'mira', 'plugin-data');
   const state = join(plugins, 'character-state');
   const events = join(state, 'events.jsonl');
-  const checkpoint = join(state, 'checkpoint.json');
   const memory = join(plugins, 'character-memory', 'memory.json');
   const run = async (line: string, id: string) => {
     const daemon = await startDaemon(home);
@@ -545,58 +544,29 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
   const [first = '', second = ''] = readFileSync(events, 'utf8')
     .trimEnd()
     .split('\n');
-  const kept = readFileSync(checkpoint, 'utf8');
   const disagreeing = JSON.parse(first) as {
     readonly after: Record<string, string>;
   };
-  const wordless = JSON.parse(kept) as {
-    readonly state: Record<string, {readonly value: string}>;
-  };
-  // The checkpoint first, while the log still holds the lines it counts,
-  // so it is read and not merely outgrown.
   const damages = [
-    [
-      'a checkpoint value with no words',
-      `${first}\n${second}\n`,
-      JSON.stringify({
-        ...wordless,
-        state: {
-          ...wordless.state,
-          mood: {...wordless.state['mood'], value: ' '},
-        },
-      }),
-      {status: 'accepted'},
-    ],
     [
       'a line that is no patch',
       `${first}\n{"note": "hand-written"}\n${second}\n`,
-      undefined,
       {
         status: 'degraded',
         summary: expect.stringContaining(
-          'passing over 1 line(s) of events.jsonl',
+          '1 line(s) of events.jsonl that are no patch were passed over',
         ) as string,
       },
     ],
     [
       'states that disagree with the patch',
       `${JSON.stringify({...disagreeing, after: {...disagreeing.after, mood: 'tired'}})}\n${second}\n`,
-      undefined,
       {status: 'accepted'},
     ],
   ] as const;
 
-  for (const [
-    index,
-    [damage, log, damagedCheckpoint, said],
-  ] of damages.entries()) {
+  for (const [index, [damage, log, said]] of damages.entries()) {
     writeFileSync(events, log);
-    rmSync(checkpoint, {force: true});
-
-    if (damagedCheckpoint !== undefined) {
-      writeFileSync(checkpoint, damagedCheckpoint);
-    }
-
     model.answer(reply('Fine.'));
     expect(
       await run('How are you?', `damaged-${String(index)}`),
@@ -614,7 +584,6 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
   }
 
   writeFileSync(events, `${first}\n${second}\n`);
-  writeFileSync(checkpoint, kept);
   writeFileSync(memory, '{"notes": [');
   model.answer(
     calling([
@@ -698,6 +667,7 @@ it("storage.symlink-guards: storage behind a symbolic link is refused, never fol
   const {home: stopped, conversationId} = await threeSegments();
   const data = join('character-data', 'mira');
   const chat = join('chats', conversationId);
+  const state = join(data, 'plugin-data', 'character-state');
   const linked = [
     join('character-data'),
     join('chats'),
@@ -708,8 +678,14 @@ it("storage.symlink-guards: storage behind a symbolic link is refused, never fol
     join(chat, 'log.jsonl'),
     join(data, 'turn-log', 'sessions.jsonl'),
     join(data, 'config.json'),
-    join(data, 'plugin-data', 'character-state'),
+    state,
   ];
+
+  mkdirSync(join(stopped, state));
+  writeFileSync(
+    join(stopped, state, 'events.jsonl'),
+    `${JSON.stringify({at: new Date().toISOString(), input: {mood: 'curious'}})}\n`,
+  );
 
   for (const path of linked) {
     const home = createHome();
