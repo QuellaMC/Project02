@@ -35,11 +35,11 @@ import {
   type SettingsPage,
   type WebState,
 } from './store.ts';
+import {character, health, ready} from './fixtures.ts';
 import type {
   CharacterPreviewOutcome,
   CharacterSummary,
   ConfigView,
-  GatewayHealth,
   JsonValue,
   RuntimeConfigFieldInspectShape,
   RuntimeConfigSectionInspectShape,
@@ -120,25 +120,7 @@ function view(shape: Partial<OkView> = {}, fingerprint = 'f1'): OkView {
   };
 }
 
-const health: GatewayHealth = {
-  protocolVersion: 22,
-  homeRoot: '/home/person/.project02',
-  userDisplayName: 'Sam',
-  config: {diagnostics: []},
-  packages: {diagnostics: []},
-  characters: [
-    {
-      id: 'mira',
-      displayName: 'Mira',
-      enabled: true,
-      builtIn: true,
-      state: 'ready',
-    },
-  ],
-  connectors: [],
-  accounts: [],
-  chatgpt: {state: 'signed_out'},
-};
+const roster = health(character('mira', 'Mira'));
 
 const mira = characterTarget('mira');
 const name: Row = {
@@ -161,14 +143,7 @@ const replySwitch: Row = {
 
 /** A live tab with Mira's thread open and the window in front of it, both views read. */
 function opened(views: ReadonlyMap<string, ConfigView> = both()): WebState {
-  const live = installSnapshot(initialState, {
-    protocolVersion: 22,
-    health,
-    confirmations: [],
-    pairings: [],
-    turns: [],
-    chats: [],
-  });
+  const live = installSnapshot(initialState, ready(roster));
 
   return viewsRead(
     settingsOpened(
@@ -223,14 +198,7 @@ function windowOn(
   characters: readonly CharacterSummary[],
 ): WebState {
   return settingsOpened(
-    installSnapshot(initialState, {
-      protocolVersion: 22,
-      health: {...health, characters},
-      confirmations: [],
-      pairings: [],
-      turns: [],
-      chats: [],
-    }),
+    installSnapshot(initialState, ready(health(...characters))),
     page,
   );
 }
@@ -654,7 +622,7 @@ describe('settings window', () => {
 
   it('leaves every page of a character who is gone, removed here or missing from the roster the daemon says, and the page a preview goes back to; keeps the page of one on her way; and says in her confirmation why a removal did not land', () => {
     const asking = windowOn({kind: 'remove', characterId: 'nova'}, [
-      ...health.characters,
+      ...roster.characters,
       nova,
     ]);
     const builtIn =
@@ -678,9 +646,9 @@ describe('settings window', () => {
 
     const without = (page: SettingsPage) =>
       pageOf(
-        applyEvent(windowOn(page, [...health.characters, nova]), {
+        applyEvent(windowOn(page, [...roster.characters, nova]), {
           kind: 'health_changed',
-          health,
+          health: roster,
         }),
       );
     const preview: SettingsPage = {
@@ -711,33 +679,26 @@ describe('settings window', () => {
     });
 
     // A reconnect that finds her gone leaves her page the same way.
-    expect(
-      pageOf(
-        installSnapshot(asking, {
-          protocolVersion: 22,
-          health,
-          confirmations: [],
-          pairings: [],
-          turns: [],
-          chats: [],
-        }),
-      ),
-    ).toEqual({kind: 'you'});
+    expect(pageOf(installSnapshot(asking, ready(roster)))).toEqual({
+      kind: 'you',
+    });
 
     // With the window closed, the roster is all that changes.
     expect(
-      applyEvent(settingsClosed(asking), {kind: 'health_changed', health})
-        .settings,
+      applyEvent(settingsClosed(asking), {
+        kind: 'health_changed',
+        health: roster,
+      }).settings,
     ).toBeUndefined();
 
     // Added here before the roster lists her, she is on her way: her page stays.
     const coming = windowOn(
       {kind: 'character', characterId: 'nova'},
-      health.characters,
+      roster.characters,
     );
 
     expect(
-      pageOf(applyEvent(coming, {kind: 'health_changed', health})),
+      pageOf(applyEvent(coming, {kind: 'health_changed', health: roster})),
     ).toEqual({kind: 'character', characterId: 'nova'});
   });
 

@@ -35,7 +35,7 @@ use p02_shared::{Identifier, error_sentence};
 use p02_store::{CharacterData, StorageError};
 use p02_wire::{
     CharacterState, Diagnostic, Event, MaintenanceFailure, PhoneRing, PlanAccount,
-    RoleModelProvider, RunningTurn, TurnStamp, TurnStatus,
+    RoleModelProvider, RunningTurn, TurnEnding, TurnStamp,
 };
 use p02_world::WORLD_PLUGIN;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -320,7 +320,7 @@ enum Change {
     NeedsModel(String),
     Failed(String),
     Stopping,
-    Stopped { failures: Option<String> },
+    Stopped,
 }
 
 struct Actor {
@@ -712,7 +712,7 @@ impl Actor {
             Cause::Rang(told) => told,
             Cause::Message(_) | Cause::Heartbeat => Vec::new(),
         };
-        let completed = ending.status == TurnStatus::Completed;
+        let completed = ending == TurnEnding::Completed;
         let phoned = self.rings.after_turn(phone, told, completed).await;
 
         if ringing_moment {
@@ -725,7 +725,13 @@ impl Actor {
         let next = self.her.next_wake(hers).await;
 
         self.world_wake.read(next);
-        self.her.world.events.emit(ending.announced(turn));
+        self.her.world.events.emit(Event::TurnCompleted {
+            character_id: turn.character_id,
+            conversation_id: turn.conversation_id,
+            source: turn.source,
+            client_message_id: turn.client_message_id,
+            ending,
+        });
 
         match failure {
             Some(failure) => {
@@ -754,12 +760,14 @@ impl Actor {
         adapter: Arc<dyn RoleModelAdapter>,
         turn: &RunningTurn,
         cause: &Cause,
-    ) -> Result<Ran, Ending> {
+    ) -> Result<Ran, TurnEnding> {
         let Parts { built, log } = parts;
         let log = self
             .hold(log, &built.character)
             .await
-            .map_err(|error| Ending::failed(error_sentence(&error)))?;
+            .map_err(|error| TurnEnding::Failed {
+                message: error_sentence(&error),
+            })?;
         let taking = pin!(take_turn(
             &self.her,
             log,
@@ -902,7 +910,10 @@ impl Actor {
     /// How `ran` ended its turn, the sentence of the runtime's failure of
     /// it, which fails her, and the messages it committed, none but for a
     /// turn that completed.
-    fn ended(&self, ran: Result<Ran, Ending>) -> (Ending, Option<String>, Vec<VisibleMessage>) {
+    fn ended(
+        &self,
+        ran: Result<Ran, TurnEnding>,
+    ) -> (TurnEnding, Option<String>, Vec<VisibleMessage>) {
         let delivery = match ran {
             Ok(ran) => ran.delivery,
             Err(ending) => return (ending, None, Vec::new()),
@@ -910,7 +921,10 @@ impl Actor {
 
         match delivery {
             Delivery::Rejected(turn) => (
-                Ending::rejected(turn.reason, turn.message),
+                TurnEnding::Rejected {
+                    reason: turn.reason.to_owned(),
+                    message: turn.message,
+                },
                 None,
                 Vec::new(),
             ),
@@ -920,12 +934,18 @@ impl Actor {
             }) => {
                 self.her.noted(&post_commit_failures);
 
-                (Ending::completed(), None, messages)
+                (TurnEnding::Completed, None, messages)
             }
             Delivery::Failed(error) => {
                 let message = error_sentence(&error);
 
-                (Ending::failed(message.clone()), Some(message), Vec::new())
+                (
+                    TurnEnding::Failed {
+                        message: message.clone(),
+                    },
+                    Some(message),
+                    Vec::new(),
+                )
             }
         }
     }
@@ -958,8 +978,8 @@ impl Actor {
 
     /// Her stop: what is still asked of her is answered as stopping, her
     /// turn log is closed, and her host shut down; what failed of that is
-    /// said as she stops. The messages she has not read wait for her next
-    /// start.
+    /// noted as maintenance. The messages she has not read wait for her
+    /// next start.
     async fn stop_now(&mut self) {
         self.her.publish(Change::Stopping);
         self.commands.close();
@@ -973,9 +993,8 @@ impl Actor {
             None => Vec::new(),
         };
 
-        self.her.publish(Change::Stopped {
-            failures: (!failures.is_empty()).then(|| failures.join("; ")),
-        });
+        self.her.noted(&failures);
+        self.her.publish(Change::Stopped);
     }
 
     fn answer_stopping(&self, command: Command) {
@@ -985,53 +1004,6 @@ impl Actor {
             }
             Command::ChatsChanged | Command::PhoneChanged | Command::WorldChanged(_) => {}
             Command::Maintenance(message) => self.her.note_maintenance(message),
-        }
-    }
-}
-
-/// How a turn ended, as its completion announces it: its status, and why
-/// when it did not complete.
-struct Ending {
-    status: TurnStatus,
-    reason: Option<String>,
-    message: Option<String>,
-}
-
-impl Ending {
-    fn completed() -> Self {
-        Self {
-            status: TurnStatus::Completed,
-            reason: None,
-            message: None,
-        }
-    }
-
-    fn rejected(reason: &str, message: String) -> Self {
-        Self {
-            status: TurnStatus::Rejected,
-            reason: Some(reason.to_owned()),
-            message: Some(message),
-        }
-    }
-
-    fn failed(message: String) -> Self {
-        Self {
-            status: TurnStatus::Failed,
-            reason: None,
-            message: Some(message),
-        }
-    }
-
-    /// The completion of `turn`, which ends it.
-    fn announced(self, turn: RunningTurn) -> Event {
-        Event::TurnCompleted {
-            character_id: turn.character_id,
-            conversation_id: turn.conversation_id,
-            source: turn.source,
-            client_message_id: turn.client_message_id,
-            status: self.status,
-            reason: self.reason,
-            message: self.message,
         }
     }
 }
@@ -1078,19 +1050,13 @@ impl Her {
     }
 
     fn publish(&self, change: Change) {
-        let (state, diagnostic, message) = match change {
-            Change::Starting => (CharacterState::Starting, None, None),
-            Change::Ready { warning } => (CharacterState::Ready, warning.clone(), warning),
-            Change::NeedsModel(needed) => (
-                CharacterState::NeedsModel,
-                Some(needed.clone()),
-                Some(needed),
-            ),
-            Change::Failed(failure) => {
-                (CharacterState::Failed, Some(failure.clone()), Some(failure))
-            }
-            Change::Stopping => (CharacterState::Stopping, None, None),
-            Change::Stopped { failures } => (CharacterState::Stopped, None, failures),
+        let (state, diagnostic) = match change {
+            Change::Starting => (CharacterState::Starting, None),
+            Change::Ready { warning } => (CharacterState::Ready, warning),
+            Change::NeedsModel(needed) => (CharacterState::NeedsModel, Some(needed)),
+            Change::Failed(failure) => (CharacterState::Failed, Some(failure)),
+            Change::Stopping => (CharacterState::Stopping, None),
+            Change::Stopped => (CharacterState::Stopped, None),
         };
 
         // The change is made and announced before anyone reading her
@@ -1103,7 +1069,8 @@ impl Her {
             self.world.events.emit(Event::StateChanged {
                 character_id: self.id.clone(),
                 state,
-                message,
+                diagnostic: health.diagnostic.clone(),
+                maintenance: health.maintenance.clone(),
             });
         });
     }
@@ -1339,19 +1306,13 @@ async fn take_turn(
     let chat = turn.conversation_id.clone();
     let running = Mutex::new(turn);
     let listener = |progress: Progress| {
-        if let Progress::ToolCallCompleted {
-            plugin_id,
-            accepted: true,
-            ..
-        } = &progress
-            && plugin_id.as_str() == WORLD_PLUGIN
-        {
+        if progress.accepted_by(WORLD_PLUGIN) {
             acted.store(true, Ordering::Relaxed);
         }
 
         let events = told(
             &mut running.lock().unwrap_or_else(PoisonError::into_inner),
-            progress,
+            &progress,
         );
 
         for event in events {

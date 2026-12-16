@@ -312,20 +312,19 @@ it("connections.ask-to-sign-in: she installs an app that asks a model, its card 
   ]);
   expect(model.requests.at(-2)).toMatchObject({path: '/chatgpt/responses'});
 
-  const said = events.frames.filter(frame => frame.comment === undefined);
-  const signedIn = said.findIndex(
-    frameOf('turn_progress', {
-      progress: {
-        kind: 'tool_call_completed',
-        toolName: 'phone.sign_in',
-        status: 'accepted',
-      },
-    }),
+  const ended = await events.next(
+    frameOf('turn_completed', {clientMessageId: 'sign-in'}),
+  );
+  const signingIn = events.frames.slice(
+    events.frames.indexOf(allowed),
+    events.frames.indexOf(ended),
   );
 
-  expect(said[signedIn + 1]).toSatisfy(
-    frameOf('phone_changed', {characterId: 'mira'}),
-  );
+  expect(
+    signingIn
+      .slice(0, signingIn.findIndex(frameOf('turn_running', {writing: true})))
+      .filter(frameOf('phone_changed', {characterId: 'mira'})),
+  ).toHaveLength(1);
 
   const signedInAsker = await askerOn(wire);
 

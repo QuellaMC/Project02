@@ -1,14 +1,13 @@
 import {describe, expect, it} from 'vitest';
 
 import type {
-  GatewayHealth,
-  GatewayReady,
   WorldCharacter,
   WorldEntry,
   WorldHand,
   WorldPlace,
   WorldThing,
 } from '@project02/wire/contract';
+import {character, health, ready} from './fixtures.ts';
 import type {Clock} from './thread-layout.ts';
 import {
   drafted,
@@ -180,45 +179,12 @@ const shared: HerWorld = {
   ],
 };
 
-/** Health that lists Mira, speaking `language` when one is given. */
-function health(language?: string): GatewayHealth {
-  return {
-    protocolVersion: 22,
-    homeRoot: '/home/person/.project02',
-    userDisplayName: 'Sam',
-    config: {diagnostics: []},
-    packages: {diagnostics: []},
-    characters: [
-      {
-        id: 'mira',
-        displayName: 'Mira',
-        ...(language === undefined ? {} : {language}),
-        enabled: true,
-        builtIn: true,
-        state: 'ready',
-      },
-    ],
-    connectors: [],
-    accounts: [],
-    chatgpt: {state: 'signed_out'},
-  };
-}
-
-/** The stream's first frame, health as `said`. */
-function ready(said: GatewayHealth = health()): GatewayReady {
-  return {
-    protocolVersion: 22,
-    health: said,
-    confirmations: [],
-    pairings: [],
-    turns: [],
-    chats: [],
-  };
-}
+const home = health(character('mira', 'Mira'));
+const japanese = health(character('mira', 'Mira', {language: 'ja'}));
 
 /** Mira's world's window, live, her world read. */
 function read(): WorldState {
-  return worldRead(worldReady(initialWorldState('mira'), ready()), port);
+  return worldRead(worldReady(initialWorldState('mira'), ready(home)), port);
 }
 
 describe("her world's window", () => {
@@ -533,7 +499,7 @@ describe("her world's window", () => {
     expect(forWords(shared, thing('tea', person))).toBeUndefined();
   });
 
-  it('shows her world as each read gives it, says why in its place when a read does not until one does, lets go of the card of a thing no longer there, and reads again when her world changes or a turn of hers begins or ends', () => {
+  it('shows her world as each read gives it, says why in its place when a read does not until one does, lets go of the card of a thing no longer there, and reads again when her world changes or health does', () => {
     const opened = thingOpened(read(), 'honey');
     const failed = worldRead(opened, {
       status: 'failed',
@@ -550,7 +516,7 @@ describe("her world's window", () => {
     const live = read();
 
     expect(live.connection).toEqual({status: 'live'});
-    expect(worldReady(live, ready())).toBe(live);
+    expect(worldReady(live, ready(home))).toBe(live);
     expect(failed.unread).toBe('Her world could not be reached.');
     expect(worldRead(failed, port)).toMatchObject({unread: undefined});
     expect(worldRead(opened, port).sheet).toMatchObject({thingId: 'honey'});
@@ -560,14 +526,6 @@ describe("her world's window", () => {
       message: 'Gone.',
     });
 
-    const turn = (characterId: string) =>
-      ({
-        kind: 'turn_completed',
-        characterId,
-        conversationId: 'conv-1',
-        status: 'completed',
-      }) as const;
-
     expect([
       readsAgain(read(), {kind: 'world_changed', world: 'the-port'}),
       readsAgain(read(), {kind: 'world_changed', world: 'the-yard'}),
@@ -575,21 +533,13 @@ describe("her world's window", () => {
         kind: 'world_changed',
         world: 'the-yard',
       }),
-      readsAgain(read(), turn('mira')),
-      readsAgain(read(), turn('nova')),
-      readsAgain(read(), {
-        kind: 'turn_running',
-        characterId: 'mira',
-        conversationId: 'conv-1',
-        writing: true,
-      }),
-      readsAgain(read(), {kind: 'health_changed', health: health('ja')}),
+      readsAgain(read(), {kind: 'health_changed', health: japanese}),
       readsAgain(read(), {kind: 'phone_changed', characterId: 'mira'}),
-    ]).toEqual([true, false, true, true, false, true, true, false]);
+    ]).toEqual([true, false, true, true, false]);
   });
 
   it("takes the language she speaks from health, from the stream's first frame and as health changes, and draws each name and note as the person reads it, the person's form over her own words where it has one, her words alone where it has none, and her words marked with her language", () => {
-    const speaking = worldReady(initialWorldState('mira'), ready(health('ja')));
+    const speaking = worldReady(initialWorldState('mira'), ready(japanese));
     const room = {text: '部屋', translation: 'The Room'};
     const honey = {text: 'ハチミツの瓶', written: 'A jar of honey'};
     const note = {text: 'トーストにどうぞ。', written: 'For your toast.'};
@@ -612,8 +562,8 @@ describe("her world's window", () => {
     };
 
     expect(speaking.language).toBe('ja');
-    expect(languageSaid(speaking, health('ja'))).toBe(speaking);
-    expect(languageSaid(speaking, health()).language).toBeUndefined();
+    expect(languageSaid(speaking, japanese)).toBe(speaking);
+    expect(languageSaid(speaking, home).language).toBeUndefined();
     expect(drawnWords(room, 'ja')).toEqual({
       text: 'The Room',
       translation: {text: '部屋', lang: 'ja'},

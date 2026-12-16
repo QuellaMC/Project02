@@ -1,10 +1,7 @@
 import {describe, expect, it} from 'vitest';
 
-import type {
-  CharacterSummary,
-  GatewayHealth,
-  PortraitOutcome,
-} from '@project02/wire/contract';
+import type {GatewayHealth, PortraitOutcome} from '@project02/wire/contract';
+import {character, health} from './fixtures.ts';
 import {
   keepPortraits,
   noPortraits,
@@ -13,27 +10,14 @@ import {
 } from './portraits.ts';
 
 /** Health naming each character, with her portrait's text where she has one. */
-function health(
+function pictured(
   ...characters: readonly (readonly [string, string?])[]
 ): GatewayHealth {
-  return {
-    protocolVersion: 22,
-    homeRoot: '/home/person/.project02',
-    userDisplayName: 'Sam',
-    config: {diagnostics: []},
-    packages: {diagnostics: []},
-    characters: characters.map(([id, portrait]): CharacterSummary => ({
-      id,
-      displayName: id,
-      ...(portrait === undefined ? {} : {portrait}),
-      enabled: true,
-      builtIn: false,
-      state: 'ready',
-    })),
-    connectors: [],
-    accounts: [],
-    chatgpt: {state: 'signed_out'},
-  };
+  return health(
+    ...characters.map(([id, portrait]) =>
+      character(id, id, portrait === undefined ? {} : {portrait}),
+    ),
+  );
 }
 
 /**
@@ -89,8 +73,8 @@ describe('her portrait', () => {
   it('is asked for once health says she has one, never again while it says the same text, however often it says it; once read, her picture is what every face of hers finds; a new text asks again, an answer for a text no longer hers is let go, and so is she, once she has none or is gone', async () => {
     const {heard, asked, getState, pictures} = surface();
 
-    heard(health(['mira', '2.2.0'], ['nova']));
-    heard(health(['mira', '2.2.0'], ['nova']));
+    heard(pictured(['mira', '2.2.0'], ['nova']));
+    heard(pictured(['mira', '2.2.0'], ['nova']));
     expect(asked.map(read => read.characterId)).toEqual(['mira']);
     expect(pictures('mira')).toEqual([undefined]);
 
@@ -102,12 +86,12 @@ describe('her portrait', () => {
 
     const read = getState();
 
-    heard(health(['mira', '2.2.0'], ['nova']));
+    heard(pictured(['mira', '2.2.0'], ['nova']));
     expect(getState()).toBe(read);
 
-    heard(health(['mira', '2.3.0'], ['nova', '1.0.0']));
+    heard(pictured(['mira', '2.3.0'], ['nova', '1.0.0']));
     expect(pictures('mira')).toEqual([undefined]);
-    heard(health(['mira', '2.4.0'], ['nova', '1.0.0']));
+    heard(pictured(['mira', '2.4.0'], ['nova', '1.0.0']));
     expect(asked.map(read => read.characterId)).toEqual([
       'mira',
       'mira',
@@ -124,14 +108,14 @@ describe('her portrait', () => {
       'data:image/png;base64,nova',
     ]);
 
-    heard(health(['mira']));
+    heard(pictured(['mira']));
     expect(getState().portraits).toEqual(new Map());
     expect(asked).toHaveLength(4);
   });
 
   it('that cannot be had is none, and is not asked for again while her text stays: the daemon says she has none, or knows her no more, or nothing answers', async () => {
     const {heard, asked, getState, pictures} = surface();
-    const said = health(
+    const said = pictured(
       ['mira', '2.2.0'],
       ['nova', '1.0.0'],
       ['kana', '1.0.0'],

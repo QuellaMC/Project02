@@ -24,8 +24,9 @@ use p02_store::{
     ChatState, ChatView, ChatWriter, Form, Home, NewMessage, StorageError, StoredMessage,
 };
 use p02_wire::{
-    ChatSummary, Event, HistoryOutcome, HistoryRefusal, NotificationsOutcome, NotificationsRefusal,
-    OpenOutcome, OpenRefusal, ReadOutcome, ReadRefusal, SubmitOutcome, TurnRefusal,
+    ChatSummary, Event, GatewayMessage, HistoryOutcome, HistoryRefusal, NotificationsOutcome,
+    NotificationsRefusal, OpenOutcome, OpenRefusal, ReadOutcome, ReadRefusal, SubmitOutcome,
+    TurnRefusal,
 };
 
 use crate::daemon::{Daemon, World, blocking};
@@ -37,17 +38,6 @@ use crate::translator::{HerTranslator, Said, Translation};
 /// How many of a chat's newest messages a translator is handed before the
 /// one it translates.
 const BEFORE_TRANSLATED: usize = 6;
-
-/// A line a client posts into a chat.
-#[derive(Clone, Debug)]
-pub struct Message {
-    pub conversation_id: String,
-    pub text: VisibleText,
-    /// The surface the line came from.
-    pub source: ClientStamp,
-    /// The id the client posted the line under, which a repeat reuses.
-    pub client_message_id: ClientStamp,
-}
 
 /// The home's chats, in the order they were made.
 #[derive(Debug)]
@@ -261,26 +251,26 @@ impl Daemon {
     /// is posted, and answers once it is there, as the message it became,
     /// or why it is not: she takes it in its turn, and the stream tells how
     /// that ended.
-    pub async fn deliver(&self, message: Message) -> SubmitOutcome {
-        let Message {
+    pub async fn deliver(&self, message: GatewayMessage) -> SubmitOutcome {
+        let GatewayMessage {
             conversation_id,
             text,
             source,
             client_message_id,
         } = message;
-        let Some(chat) = ConversationId::new(&conversation_id)
+        let Some(chat) = ConversationId::new(conversation_id.as_str())
             .ok()
             .and_then(|id| self.chats().get(&id))
         else {
             return SubmitOutcome::Refused {
                 reason: TurnRefusal::UnknownConversation,
-                message: no_conversation(&conversation_id),
+                message: no_conversation(conversation_id.as_str()),
             };
         };
         let post = Post {
             from: Member::local_user(),
             app: app_of(Some(&source)).to_owned(),
-            text,
+            text: text.into(),
             stamps: Some(Stamps {
                 source,
                 client_message_id,
@@ -316,7 +306,7 @@ impl Daemon {
     }
 
     pub async fn read_hers(&self, conversation: &str, message: &str) -> ReadOutcome {
-        let Some((chat, character)) = self.person_chat(conversation) else {
+        let Some((chat, _)) = self.person_chat(conversation) else {
             return ReadOutcome::Refused {
                 reason: ReadRefusal::UnknownConversation,
                 message: no_conversation(conversation),
@@ -345,13 +335,7 @@ impl Daemon {
 
         blocking(
             move || match daemon.mark_read(&mut log, &chat, &person, n) {
-                Ok(advanced) => {
-                    if advanced {
-                        daemon.phone_changed(&character);
-                    }
-
-                    ReadOutcome::Ok
-                }
+                Ok(()) => ReadOutcome::Ok,
                 Err(error) => ReadOutcome::Failed(storage_failure(&error)),
             },
         )
@@ -431,7 +415,6 @@ impl Daemon {
 
         blocking(move || daemon.mark_read(&mut log, &chat, &reader, n))
             .await
-            .map(|_| ())
             .map_err(|error| error_chain(&error))
     }
 
@@ -689,11 +672,10 @@ impl Daemon {
         chat: &Chat,
         reader: &Member,
         n: NonZeroU64,
-    ) -> Result<bool, StorageError> {
+    ) -> Result<(), StorageError> {
         let read_at = Timestamp::now();
-        let advanced = log.append_read(reader, n, read_at.clone())?;
 
-        if advanced {
+        if log.append_read(reader, n, read_at.clone())? {
             self.appended(
                 chat,
                 Some(Event::ChatRead {
@@ -705,7 +687,7 @@ impl Daemon {
             );
         }
 
-        Ok(advanced)
+        Ok(())
     }
 
     fn appended(&self, chat: &Chat, line: Option<Event>) {

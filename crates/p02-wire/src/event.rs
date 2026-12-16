@@ -1,8 +1,6 @@
 //! The event stream: what every surface hears, a turn as it runs, and the
 //! snapshot a stream that cannot be caught up begins with.
 
-use std::num::NonZeroU32;
-
 use p02_core::{ClientStamp, ConversationId, Member, MessageId, Timestamp};
 use p02_shared::Identifier;
 use schemars::JsonSchema;
@@ -43,11 +41,6 @@ pub enum Event {
     ChatChanged {
         chat: ChatSummary,
     },
-    TurnProgress {
-        character_id: Identifier,
-        conversation_id: ConversationId,
-        progress: TurnProgress,
-    },
     /// Said as a turn begins and whenever it changes, until its completion.
     TurnRunning(RunningTurn),
     /// Carries the stamps of the line that began it, so a surface knows whose turn ended.
@@ -59,11 +52,8 @@ pub enum Event {
         source: Option<ClientStamp>,
         #[serde(skip_serializing_if = "Option::is_none")]
         client_message_id: Option<ClientStamp>,
-        status: TurnStatus,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        reason: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        message: Option<String>,
+        #[serde(flatten)]
+        ending: TurnEnding,
     },
     ConfirmationRequested(PendingConfirmation),
     ConfirmationSettled {
@@ -82,11 +72,10 @@ pub enum Event {
     StateChanged {
         character_id: Identifier,
         state: CharacterState,
-        /// Present when a failure caused the change, when she needs a
-        /// model, or when she is ready with a warning: what to do about
-        /// it.
         #[serde(skip_serializing_if = "Option::is_none")]
-        message: Option<String>,
+        diagnostic: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        maintenance: Option<MaintenanceFailure>,
     },
     /// The daemon's whole state read again: when the settings changed,
     /// before the pass that acts on them, when a connector came onto the
@@ -103,77 +92,27 @@ pub enum Event {
     },
     /// Her phone is to be read again: a call of hers to it came back
     /// accepted, a ring's moment of hers began or ended, or the person gave
-    /// her an app, removed one, said how one is signed in, or read a
-    /// message of hers.
+    /// her an app, removed one or said how one is signed in.
     PhoneChanged {
         character_id: Identifier,
     },
-    /// A world is to be read again, named by its id: a call of a
-    /// character's to one of its tools came back accepted, or the person
-    /// left a thing in it or removed one.
+    /// A world is to be read again, named by its id.
     WorldChanged {
         world: Identifier,
     },
 }
 
-/// How a turn ended, as the frame announcing it says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum TurnStatus {
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum TurnEnding {
     Completed,
-    Rejected,
-    Failed,
-}
-
-impl Event {
-    /// Whether this ends `turn`: its completion, never another turn's.
-    #[must_use]
-    pub fn ends(&self, turn: &RunningTurn) -> bool {
-        matches!(
-            self,
-            Self::TurnCompleted {
-                conversation_id,
-                source,
-                client_message_id,
-                ..
-            } if *conversation_id == turn.conversation_id
-                && *source == turn.source
-                && *client_message_id == turn.client_message_id
-        )
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(
-    tag = "kind",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
-pub enum TurnProgress {
-    ToolCallsRequested {
-        round: NonZeroU32,
-        tool_names: Vec<Identifier>,
-    },
-    ToolCallCompleted {
-        round: NonZeroU32,
-        status: ToolCallStatus,
-        /// The plugin that provides the tool, or `undeclared.<tool>` for a
-        /// tool the turn did not offer.
-        plugin_id: Identifier,
-        tool_name: Identifier,
-    },
-}
-
-/// How a call of a round came back: as its plugin answered, or refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolCallStatus {
-    Accepted,
-    Rejected,
+    Rejected { reason: String, message: String },
+    Failed { message: String },
 }
 
 /// A turn as it runs: her character, her thread, the stamps of the line
-/// that began it, both or neither, and whether she is writing.
+/// that began it, both or neither, whether she is writing and whether she
+/// is using her phone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
@@ -190,6 +129,9 @@ pub struct RunningTurn {
     /// while her tools run, the plugins prepare or the work after her turn
     /// goes on.
     pub writing: bool,
+    /// From a call of hers to her phone that came back accepted until the
+    /// end of her next round.
+    pub phoning: bool,
 }
 
 /// The first frame of a stream that cannot be caught up: the state every

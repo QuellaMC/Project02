@@ -28,45 +28,25 @@ import {
   threadOpened,
   type WebState,
 } from './store.ts';
+import {character, health, ready} from './fixtures.ts';
 import type {
   CharacterSummary,
   ChatMessage,
   ChatSummary,
   GatewayEvent,
-  GatewayHealth,
-  GatewayReady,
   HistoryOutcome,
   PairingRequest,
   PendingConfirmation,
   RunningTurn,
 } from '@project02/wire/contract';
 
-const mira: CharacterSummary = {
-  id: 'mira',
-  displayName: 'Mira',
-  enabled: true,
-  builtIn: true,
-  state: 'ready',
-};
+const mira = character('mira', 'Mira');
+const home = ready(health(mira));
 const conversationId = 'conv-1';
 /** When every message of these tests was sent: the store keeps it as the daemon says it. */
 const sentAt = '2026-09-11T00:00:00.000Z';
 /** When she read each line of the person's, a moment after it was sent: kept the same way. */
 const readAt = '2026-09-11T00:00:02.000Z';
-
-function health(...characters: readonly CharacterSummary[]): GatewayHealth {
-  return {
-    protocolVersion: 22,
-    homeRoot: '/home/person/.project02',
-    userDisplayName: 'Sam',
-    config: {diagnostics: []},
-    packages: {diagnostics: []},
-    characters,
-    connectors: [],
-    accounts: [],
-    chatgpt: {state: 'signed_out'},
-  };
-}
 
 function chat(unread: number, newest?: ChatMessage): ChatSummary {
   return {
@@ -81,24 +61,9 @@ function chat(unread: number, newest?: ChatMessage): ChatSummary {
   };
 }
 
-function ready(
-  confirmations: readonly PendingConfirmation[] = [],
-  turns: readonly RunningTurn[] = [],
-  chats: readonly ChatSummary[] = [],
-): GatewayReady {
-  return {
-    protocolVersion: 22,
-    health: health(mira),
-    confirmations,
-    pairings: [],
-    turns,
-    chats,
-  };
-}
-
 /** A live tab with Mira's DM open and nothing shown yet. */
 function opened(): WebState {
-  return threadOpened(installSnapshot(initialState, ready()), {
+  return threadOpened(installSnapshot(initialState, home), {
     status: 'opened',
     conversationId,
     characterId: 'mira',
@@ -149,6 +114,7 @@ function running(
   clientMessageId: string,
   writing = false,
   conversation = conversationId,
+  phoning = false,
 ): GatewayEvent {
   return {
     kind: 'turn_running',
@@ -157,13 +123,22 @@ function running(
     source: 'web',
     clientMessageId,
     writing,
+    phoning,
   };
 }
 
+type Ending =
+  | {readonly status: 'completed'}
+  | {
+      readonly status: 'rejected';
+      readonly reason: string;
+      readonly message: string;
+    }
+  | {readonly status: 'failed'; readonly message: string};
+
 function completed(
   clientMessageId: string,
-  status: 'completed' | 'rejected' | 'failed' = 'completed',
-  message?: string,
+  ending: Ending = {status: 'completed'},
 ): GatewayEvent {
   return {
     kind: 'turn_completed',
@@ -171,14 +146,19 @@ function completed(
     conversationId,
     source: 'web',
     clientMessageId,
-    status,
-    ...(message === undefined ? {} : {message}),
+    ...ending,
   };
 }
 
 /** A turn of Mira's own, which no line began, as the daemon says it runs now. */
 function ownRunning(writing = false): GatewayEvent {
-  return {kind: 'turn_running', characterId: 'mira', conversationId, writing};
+  return {
+    kind: 'turn_running',
+    characterId: 'mira',
+    conversationId,
+    writing,
+    phoning: false,
+  };
 }
 
 function hers(messageId: string, text: string): GatewayEvent {
@@ -194,37 +174,12 @@ function hers(messageId: string, text: string): GatewayEvent {
 }
 
 /** A turn of Mira's own as it ends: it carries no line's stamps. */
-function ownCompleted(
-  status: 'completed' | 'rejected' | 'failed',
-  message?: string,
-): GatewayEvent {
+function ownCompleted(ending: Ending): GatewayEvent {
   return {
     kind: 'turn_completed',
     characterId: 'mira',
     conversationId,
-    status,
-    ...(message === undefined ? {} : {message}),
-  };
-}
-
-/** A call of a tool `pluginId` provides, come back in `characterId`'s turn on `conversation`. */
-function called(
-  pluginId: string,
-  toolName: string,
-  characterId = 'mira',
-  conversation = conversationId,
-): GatewayEvent {
-  return {
-    kind: 'turn_progress',
-    characterId,
-    conversationId: conversation,
-    progress: {
-      kind: 'tool_call_completed',
-      round: 1,
-      status: 'accepted',
-      pluginId,
-      toolName,
-    },
+    ...ending,
   };
 }
 
@@ -296,7 +251,7 @@ describe('web store', () => {
     expect(lost.connection).toEqual({status: 'connecting'});
     expect(lost.thread).toBe(live.thread);
     expect(streamLost(lost)).toBe(lost);
-    expect(installSnapshot(lost, ready()).connection).toEqual({status: 'live'});
+    expect(installSnapshot(lost, home).connection).toEqual({status: 'live'});
 
     const resumed = streamResumed(lost);
 
@@ -324,13 +279,18 @@ describe('web store', () => {
       source: 'telegram:bot',
       clientMessageId: 'line-7',
       writing: true,
+      phoning: false,
     };
 
     const newest = line('m-1', 'hello', 'line-1');
 
     state = installSnapshot(
       state,
-      ready([confirmation('c-1')], [elsewhere], [chat(1, newest)]),
+      ready(health(mira), {
+        confirmations: [confirmation('c-1')],
+        turns: [elsewhere],
+        chats: [chat(1, newest)],
+      }),
     );
 
     expect(state.connection).toEqual({status: 'live'});
@@ -534,7 +494,7 @@ describe('web store', () => {
     ]);
   });
 
-  it("holds each turn as the daemon last said it, writing or not, and ends it at its own line's end, never at another's", () => {
+  it('holds each turn as the daemon last said it, writing or not, and ends it at its completion', () => {
     let state = applyEvent(opened(), userMessage('m-1', 'hello', 'line-1'));
 
     state = applyEvent(state, running('line-1', true));
@@ -545,6 +505,7 @@ describe('web store', () => {
       source: 'web',
       clientMessageId: 'line-1',
       writing: true,
+      phoning: false,
     });
 
     // Her message joins the thread, and the turn the daemon says next has
@@ -558,17 +519,7 @@ describe('web store', () => {
       'I remember you',
     ]);
 
-    // A turn ends at its own completion; another submission's ending on
-    // the same conversation leaves it running, writing as it was.
-    state = applyEvent(state, running('line-1', true));
-
-    const other = applyEvent(
-      state,
-      completed('line-2', 'rejected', 'wrong sender'),
-    );
-
-    expect(other.turns).toBe(state.turns);
-    expect(applyEvent(other, completed('line-1')).turns.size).toBe(0);
+    expect(applyEvent(state, completed('line-1')).turns.size).toBe(0);
   });
 
   it("shows her typing where her next message will be while she writes in a line's turn, and nothing while she does not, in a turn of her own, or once her turn ended; while she uses her phone, that in its place", () => {
@@ -583,7 +534,10 @@ describe('web store', () => {
     expect(doingIn(state, conversationId)).toBe('typing');
     expect(doingIn(state, 'conv-2')).toBeUndefined();
     expect(
-      doingIn(applyEvent(state, called('phone', 'phone.open')), conversationId),
+      doingIn(
+        applyEvent(state, running('line-1', true, conversationId, true)),
+        conversationId,
+      ),
     ).toBe('phoning');
     expect(
       doingIn(applyEvent(state, completed('line-1')), conversationId),
@@ -623,13 +577,14 @@ describe('web store', () => {
     expect(state.thread?.conversationId).toBe('conv-2');
   });
 
-  it("holds a turn of her own, which no line began, as the daemon says it, ends it at its own end and never at a line's, and says nothing of how it ended", () => {
+  it('holds a turn of her own, which no line began, as the daemon says it, ends it at its completion, and says nothing of how it ended', () => {
     let state = applyEvent(opened(), ownRunning());
 
     expect(state.turns.get(conversationId)).toEqual({
       characterId: 'mira',
       conversationId,
       writing: false,
+      phoning: false,
     });
 
     state = applyEvent(state, ownRunning(true));
@@ -639,74 +594,21 @@ describe('web store', () => {
     expect(state.thread?.messages.map(message => message.text)).toEqual([
       'Found your keys yet?',
     ]);
-    expect(
-      applyEvent(state, completed('line-1', 'rejected', 'wrong sender')).turns,
-    ).toBe(state.turns);
 
-    for (const status of ['completed', 'rejected', 'failed'] as const) {
-      const ended = applyEvent(
-        state,
-        ownCompleted(status, 'The provider answered 503.'),
-      );
+    for (const ending of [
+      {status: 'completed'},
+      {
+        status: 'rejected',
+        reason: 'malformed_output',
+        message: 'Her answer could not be read.',
+      },
+      {status: 'failed', message: 'The provider answered 503.'},
+    ] as const) {
+      const ended = applyEvent(state, ownCompleted(ending));
 
       expect(ended.turns.size).toBe(0);
       expect(ended.notices).toEqual([]);
     }
-
-    // Her own turn's end leaves a line's turn running.
-    const answering = applyEvent(state, running('line-1'));
-
-    expect(applyEvent(answering, ownCompleted('completed')).turns).toBe(
-      answering.turns,
-    );
-  });
-
-  it("says she is using her phone from a call of one of its tools until her next message or her turn's end, while she writes too, in a line's turn as in one of her own, and never for another character's turn", () => {
-    const phoned = called('phone', 'phone.open');
-    let state = applyEvent(
-      applyEvent(opened(), userMessage('m-1', 'Wake me at seven.', 'line-1')),
-      running('line-1'),
-    );
-
-    expect(applyEvent(state, called('notes', 'notes.add')).phoning.size).toBe(
-      0,
-    );
-
-    state = applyEvent(state, phoned);
-
-    expect([...state.phoning]).toEqual([conversationId]);
-    // Her writing goes on under it until her message comes; another
-    // line's end leaves her turn, and her phone in it, as they were.
-    expect([...applyEvent(state, running('line-1', true)).phoning]).toEqual([
-      conversationId,
-    ]);
-    expect(applyEvent(state, hers('m-2', 'Set for seven.')).phoning.size).toBe(
-      0,
-    );
-    expect(applyEvent(state, completed('line-1')).phoning.size).toBe(0);
-    expect(
-      applyEvent(state, completed('line-2', 'rejected', 'wrong sender'))
-        .phoning,
-    ).toBe(state.phoning);
-    // What the stream said before a snapshot is not said again by it.
-    expect(installSnapshot(state, ready()).phoning.size).toBe(0);
-
-    const own = applyEvent(applyEvent(opened(), ownRunning()), phoned);
-
-    expect([...own.phoning]).toEqual([conversationId]);
-    expect(applyEvent(own, ownCompleted('completed')).phoning.size).toBe(0);
-
-    const novas = applyEvent(
-      applyEvent(opened(), {
-        kind: 'turn_running',
-        characterId: 'nova',
-        conversationId: 'conv-2',
-        writing: false,
-      }),
-      called('phone', 'phone.open', 'nova', 'conv-2'),
-    );
-
-    expect(novas.phoning.has(conversationId)).toBe(false);
   });
 
   it('reads the newest page as the thread, keeps what arrived live meanwhile, settles the lines it carries, and prepends an earlier page once', () => {
@@ -935,7 +837,10 @@ describe('web store', () => {
 
     const failed = applyEvent(
       taken,
-      completed('line-2', 'failed', 'The store is read-only.'),
+      completed('line-2', {
+        status: 'failed',
+        message: 'The store is read-only.',
+      }),
     );
 
     expect(failed.notices.at(-1)).toBe('Mira: The store is read-only.');
@@ -944,8 +849,17 @@ describe('web store', () => {
     // and stands beside a failure that came before it rather than
     // replacing it: nothing the daemon said is overwritten.
     expect(
-      applyEvent(failed, completed('telegram-1', 'failed')).notices,
-    ).toEqual(['Mira: The store is read-only.', 'Mira: The turn was failed.']);
+      applyEvent(
+        failed,
+        completed('telegram-1', {
+          status: 'failed',
+          message: 'The provider answered 503.',
+        }),
+      ).notices,
+    ).toEqual([
+      'Mira: The store is read-only.',
+      'Mira: The provider answered 503.',
+    ]);
   });
 
   it('settles a pending line from whichever page carries it, and from no page that does not', () => {
@@ -1048,42 +962,23 @@ describe('web store', () => {
     expect(state.turns.size).toBe(0);
   });
 
-  it("keeps a committed line whose turn did not complete and says why, once however often it is told, for its own turns and another surface's; the person's next act spends the notice", () => {
+  it("keeps a committed line whose turn did not complete and says why, once however often it is told; the person's next act spends the notice", () => {
+    const rejected = completed('line-1', {
+      status: 'rejected',
+      reason: 'malformed_output',
+      message: 'The model wrote nothing it could say.',
+    });
     let state = sent(opened(), 'hello', 'line-1');
 
     state = applyEvent(state, userMessage('m-1', 'hello', 'line-1'));
-    state = applyEvent(
-      state,
-      completed('line-1', 'rejected', 'The model wrote nothing it could say.'),
-    );
+    state = applyEvent(state, rejected);
 
     expect(state.thread?.messages).toHaveLength(1);
     expect(state.turns.has(conversationId)).toBe(false);
     expect(state.notices.at(-1)).toBe(
       'Mira: The model wrote nothing it could say.',
     );
-    expect(
-      applyEvent(
-        state,
-        completed(
-          'line-1',
-          'rejected',
-          'The model wrote nothing it could say.',
-        ),
-      ).notices,
-    ).toEqual(state.notices);
-
-    state = applyEvent(state, {
-      kind: 'turn_completed',
-      characterId: 'mira',
-      conversationId,
-      source: 'telegram:bot',
-      clientMessageId: 'tg-1',
-      status: 'failed',
-      reason: 'provider_error',
-    });
-
-    expect(state.notices.at(-1)).toBe('Mira: provider_error');
+    expect(applyEvent(state, rejected).notices).toEqual(state.notices);
 
     const spent = noticeSpent(state);
 
@@ -1178,7 +1073,7 @@ describe('web store', () => {
 
     // A card that ends while the tab is away: the snapshot no longer
     // carries it, and the frame that said how is never replayed.
-    const away = installSnapshot(state, ready());
+    const away = installSnapshot(state, home);
 
     expect(away.confirmations).toEqual([]);
     expect(away.notices.at(-1)).toBe(
@@ -1200,7 +1095,7 @@ describe('web store', () => {
   it('shows every pairing request waiting, whatever connector asked, and says when one expired unanswered or an answer to one did not settle it', () => {
     const alice = pairing('123456', 'Alice (@alice)');
     const bob = pairing('654321', 'Bob');
-    let state = installSnapshot(opened(), {...ready(), pairings: [alice]});
+    let state = installSnapshot(opened(), {...home, pairings: [alice]});
 
     expect(state.pairings).toEqual([alice]);
 
@@ -1260,17 +1155,20 @@ describe('web store', () => {
     expect(failed.notices).toEqual(['The disk is full.']);
 
     // One that ended while the tab was away simply goes.
-    const away = installSnapshot(state, ready());
+    const away = installSnapshot(state, home);
 
     expect(away.pairings).toEqual([]);
     expect(away.notices).toEqual([]);
   });
 
-  it("applies roster events, clears a maintenance note on a fresh start, keeps the language she speaks and her portrait, and keeps another conversation's progress for it", () => {
-    const speaking: CharacterSummary = {
-      ...mira,
+  it("applies roster events as the daemon says them, her note and maintenance note with her state, keeps the language she speaks and her portrait, and keeps another conversation's progress for it", () => {
+    const speaking = character('mira', 'Mira', {
       portrait: '2.2.0',
       language: 'ja',
+    });
+    const maintenance = {
+      at: '2026-09-11T00:00:00.000Z',
+      message: 'The segment could not rotate.',
     };
     let state = applyEvent(opened(), {
       kind: 'health_changed',
@@ -1281,7 +1179,7 @@ describe('web store', () => {
       kind: 'state_changed',
       characterId: 'mira',
       state: 'failed',
-      message: 'The provider refused the key.',
+      diagnostic: 'The provider refused the key.',
     });
 
     expect(state.health?.characters[0]).toMatchObject({
@@ -1300,20 +1198,24 @@ describe('web store', () => {
     state = applyEvent(state, {
       kind: 'maintenance_failed',
       characterId: 'mira',
-      at: '2026-09-11T00:00:00.000Z',
-      message: 'The segment could not rotate.',
+      ...maintenance,
     });
 
-    expect(state.health?.characters[0]?.maintenance).toEqual({
-      at: '2026-09-11T00:00:00.000Z',
-      message: 'The segment could not rotate.',
-    });
+    expect(state.health?.characters[0]?.maintenance).toEqual(maintenance);
 
     state = applyEvent(state, {
       kind: 'state_changed',
       characterId: 'mira',
-      state: 'starting',
+      state: 'stopped',
+      maintenance,
     });
+
+    expect(state.health?.characters[0]).toEqual({
+      ...speaking,
+      state: 'stopped',
+      maintenance,
+    });
+
     state = applyEvent(state, {
       kind: 'state_changed',
       characterId: 'mira',
@@ -1399,7 +1301,10 @@ describe('web store', () => {
     // the other: the next page that can be read answers its own.
     const both = applyEvent(
       unread,
-      completed('line-1', 'failed', 'The store is read-only.'),
+      completed('line-1', {
+        status: 'failed',
+        message: 'The store is read-only.',
+      }),
     );
     const read = historyPageRead(
       both,

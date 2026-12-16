@@ -29,6 +29,7 @@ import {
   messagesOf,
   reply,
   startModelServer,
+  toolResults,
   visibleReply,
   type Answer,
   type ChatMessage,
@@ -350,18 +351,10 @@ it("heartbeat.tools: a moment in which she uses a tool and says nothing ends wit
 
   const moment = await nextMoment(events);
 
-  expect(
-    moment
-      .filter(frameOf('turn_progress'))
-      .map(frame => dataOf(frame)['progress']),
-  ).toMatchObject([
-    {kind: 'tool_calls_requested', toolNames: ['character_state.patch']},
-    {
-      kind: 'tool_call_completed',
-      status: 'accepted',
-      toolName: 'character_state.patch',
-    },
+  expect(toolResults(model.requests.at(-1))).toMatchObject([
+    {status: 'accepted', toolName: 'character_state.patch'},
   ]);
+  expect(moment.filter(frameOf('chat_message'))).toEqual([]);
   expect(dataOf(moment.at(-1))).toMatchObject({status: 'completed'});
 
   model.answer(reply('Curious.'));

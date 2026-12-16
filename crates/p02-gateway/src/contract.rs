@@ -6,7 +6,6 @@
 
 use std::any::TypeId;
 use std::collections::{BTreeMap, HashSet};
-use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use p02_characters::discover;
@@ -32,8 +31,8 @@ use p02_wire::{
     PluginAddOutcome, PluginPreviewOutcome, PluginRemoveOutcome, PortraitOutcome, ProtocolVersion,
     ReadBody, ReadOutcome, Ready, Refusal, RemoveCharacterOutcome, RemovePlaceOutcome,
     RemoveThingOutcome, RosterState, RunningTurn, ScreenOutcome, SetNeedSpeedBody, Settlement,
-    StartOutcome, StorageFailure, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus,
-    TurnProgress, TurnRefusal, TurnStamp, TurnStatus, WorldOutcome,
+    StartOutcome, StorageFailure, StoreOutcome, SubmitOutcome, SwitchNeedsBody, TurnEnding,
+    TurnRefusal, TurnStamp, WorldOutcome,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -396,12 +395,14 @@ fn a_rust_client_reads_back_what_the_daemon_writes() {
         source: Some(stamp("web")),
         client_message_id: Some(stamp("line-1")),
         writing: true,
+        phoning: false,
     };
     // A turn of her own, which no line began.
     let own = RunningTurn {
         source: None,
         client_message_id: None,
         writing: false,
+        phoning: true,
         ..running.clone()
     };
     let hers = ChatMessage {
@@ -446,25 +447,16 @@ fn a_rust_client_reads_back_what_the_daemon_writes() {
             read_at: at.clone(),
         },
         Event::ChatChanged { chat: chat.clone() },
-        Event::TurnProgress {
-            character_id: id("mira"),
-            conversation_id: conversation.clone(),
-            progress: TurnProgress::ToolCallCompleted {
-                round: NonZeroU32::MIN,
-                status: ToolCallStatus::Rejected,
-                plugin_id: id("notes"),
-                tool_name: id("notes.add"),
-            },
-        },
         Event::TurnRunning(running.clone()),
         Event::TurnCompleted {
             character_id: id("mira"),
             conversation_id: conversation.clone(),
             source: Some(stamp("web")),
             client_message_id: Some(stamp("line-1")),
-            status: TurnStatus::Rejected,
-            reason: Some("malformed_output".to_owned()),
-            message: None,
+            ending: TurnEnding::Rejected {
+                reason: "malformed_output".to_owned(),
+                message: "Her answer could not be read.".to_owned(),
+            },
         },
         Event::TurnRunning(own.clone()),
         Event::TurnCompleted {
@@ -472,9 +464,7 @@ fn a_rust_client_reads_back_what_the_daemon_writes() {
             conversation_id: own.conversation_id,
             source: None,
             client_message_id: None,
-            status: TurnStatus::Completed,
-            reason: None,
-            message: None,
+            ending: TurnEnding::Completed,
         },
         Event::ConfirmationRequested(pending.clone()),
         Event::ConfirmationSettled {
@@ -494,7 +484,8 @@ fn a_rust_client_reads_back_what_the_daemon_writes() {
         Event::StateChanged {
             character_id: id("mira"),
             state: CharacterState::Failed,
-            message: None,
+            diagnostic: Some("The provider refused the key.".to_owned()),
+            maintenance: Some(maintenance.clone()),
         },
         Event::HealthChanged {
             health: Health {

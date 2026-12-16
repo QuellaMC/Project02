@@ -5,8 +5,7 @@
  * window, each event also passes through the rule of when the app shows a
  * notification. Whatever the page shows changing, and the window coming
  * to the front, pass through the rule of when the person read a message
- * of hers. The address is the page's own, so this runs only in a browser:
- * the browser suite is its cover.
+ * of hers.
  */
 import type {
   Answer,
@@ -278,8 +277,8 @@ export function createSession(address: string): Session {
 
   tellReads(client, getState, subscribe);
 
-  const sending = (): Sending => ({client, apply});
-  const accounting = (): Accounting => ({...sending(), readPage, getState});
+  const deliver = oneDeliveryAtATime({client, apply});
+  const accounting = (): Accounting => ({client, deliver, readPage, getState});
 
   return {
     ...settings.verbs,
@@ -313,7 +312,7 @@ export function createSession(address: string): Session {
       // the same id, which the daemon answers as posted already if the
       // first one did arrive: the person's words are either in the thread
       // or on their way, never left in a bubble nothing will ever settle.
-      if (!(await deliverOnce(sending(), line, clientMessageId))) {
+      if (!(await deliver(line, clientMessageId))) {
         return;
       }
 
@@ -329,7 +328,7 @@ export function createSession(address: string): Session {
       await readPage(line.conversationId, {});
 
       if (linesOnTheirWay(getState()).has(clientMessageId)) {
-        await deliverOnce(sending(), line, clientMessageId);
+        await deliver(line, clientMessageId);
       }
     },
     takeBack: clientMessageId => {
@@ -621,7 +620,9 @@ function linkHerWindows(
 }
 
 /** What accounting for the lines a tab still holds needs of it. */
-type Accounting = Sending & {
+type Accounting = {
+  readonly client: GatewayClient;
+  readonly deliver: Deliver;
   readonly readPage: (
     conversationId: string,
     request: HistoryPage,
@@ -632,12 +633,11 @@ type Accounting = Sending & {
 /**
  * Every line this tab holds that is still on its way, accounted for: the
  * log first, which settles one it carries whoever wrote it. What remains
- * goes again under its own id, whether this tab or a gone one wrote it:
+ * is delivered under its own id, whether this tab or a gone one wrote it:
  * the daemon answers one its chat holds as posted already, in this run or
- * an earlier one — so a line goes twice only if the person sends it
- * twice. Each line's conversation is opened first, which finds its chat
- * whatever the daemon has been through. A line that did not reach her
- * waits for the person.
+ * an earlier one. Each line's conversation is opened first, which finds
+ * its chat whatever the daemon has been through. A line that did not
+ * reach her waits for the person.
  */
 async function accountForPending(accounting: Accounting): Promise<void> {
   const onTheirWay = (): ReadonlyMap<string, PendingLine> =>
@@ -655,7 +655,7 @@ async function accountForPending(accounting: Accounting): Promise<void> {
     await accounting.readPage(opened.conversationId, {});
 
     if (onTheirWay().has(clientMessageId)) {
-      await deliverOnce(accounting, line, clientMessageId);
+      await accounting.deliver(line, clientMessageId);
     }
   }
 }
@@ -720,6 +720,34 @@ type Sending = {
   readonly client: GatewayClient;
   readonly apply: (reduce: (state: WebState) => WebState) => void;
 };
+
+/** Answers as `deliverOnce` does. */
+type Deliver = (line: PendingLine, clientMessageId: string) => Promise<boolean>;
+
+/**
+ * The daemon judges a line sent again only by what her chat holds: sent
+ * again while its post is unanswered, it is taken afresh whenever that
+ * post is refused.
+ */
+function oneDeliveryAtATime(sending: Sending): Deliver {
+  const unanswered = new Map<string, Promise<boolean>>();
+
+  return (line, clientMessageId) => {
+    const running = unanswered.get(clientMessageId);
+
+    if (running !== undefined) {
+      return running;
+    }
+
+    const post = deliverOnce(sending, line, clientMessageId).finally(() => {
+      unanswered.delete(clientMessageId);
+    });
+
+    unanswered.set(clientMessageId, post);
+
+    return post;
+  };
+}
 
 /**
  * One attempt at a line, and what the daemon answered: `true` when

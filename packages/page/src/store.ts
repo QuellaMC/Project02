@@ -341,16 +341,9 @@ export type WebState = Asking &
     readonly composers: ReadonlyMap<string, string>;
     /**
      * Conversation id → the turn in progress there, for every conversation
-     * and not only the one on screen, as the daemon last said it: whose turn
-     * it is, and whether she is writing.
+     * and not only the one on screen, as the daemon last said it.
      */
     readonly turns: ReadonlyMap<string, RunningTurn>;
-    /**
-     * The conversations whose turn has her using her phone: a round of it
-     * called a tool of her phone, and her next message has not come. The
-     * page works it out from the stream alone, so a snapshot starts without.
-     */
-    readonly phoning: ReadonlySet<string>;
     /**
      * What the page has to say that belongs to no thread: how a turn did
      * not complete, a confirmation that expired, a verb the daemon refused.
@@ -366,9 +359,6 @@ export type WebState = Asking &
 
 export type Opened = Extract<OpenOutcome, {status: 'opened'}>;
 
-/** The plugin that puts her phone in her hands: a tool it provides is one of her phone's. */
-export const phonePlugin = 'phone';
-
 /** The stamp every tab puts on its lines; a tab tells its own apart by id, not by it. */
 export const webSource = 'web';
 
@@ -383,7 +373,6 @@ export const initialState: WebState = {
   pending: new Map(),
   composers: new Map(),
   turns: new Map(),
-  phoning: new Set(),
   ...noWindows,
   ...noPortraits,
   ...noChats,
@@ -433,11 +422,11 @@ export function doingIn(
   state: WebState,
   conversationId: string,
 ): Doing | undefined {
-  if (state.phoning.has(conversationId)) {
+  const turn = state.turns.get(conversationId);
+
+  if (turn?.phoning === true) {
     return 'phoning';
   }
-
-  const turn = state.turns.get(conversationId);
 
   return turn?.clientMessageId !== undefined && turn.writing
     ? 'typing'
@@ -447,11 +436,9 @@ export function doingIn(
 /**
  * Every `ready` is the truth: the roster, the person's chats, the waiting
  * confirmations and pairing requests, and the turns in progress replace
- * what the tab held —
- * how a turn ended is still news, and whether she is using her phone in
- * one is the stream's to say again — and what the thread shows is set
- * aside for the newest page the session reads next, kept on screen and
- * stitched to nothing that comes.
+ * what the tab held — how a turn ended is still news — and what the
+ * thread shows is set aside for the newest page the session reads next,
+ * kept on screen and stitched to nothing that comes.
  */
 export function installSnapshot(
   state: WebState,
@@ -464,7 +451,6 @@ export function installSnapshot(
     confirmations: snapshot.confirmations,
     pairings: snapshot.pairings,
     turns: new Map(snapshot.turns.map(turn => [turn.conversationId, turn])),
-    phoning: new Set(),
     ...(state.thread === undefined ? {} : {thread: setAside(state.thread)}),
   };
 
@@ -547,7 +533,6 @@ export function connectionRefused(state: WebState, message: string): WebState {
     confirmations: [],
     pairings: [],
     turns: new Map(),
-    phoning: new Set(),
   };
 }
 
@@ -1015,7 +1000,7 @@ export function applyEvent(state: WebState, event: GatewayEvent): WebState {
   switch (event.kind) {
     case 'state_changed':
       return withCharacter(state, event.characterId, character =>
-        summaryOf(character, event.state, event.message),
+        summaryOf(character, event),
       );
     case 'maintenance_failed':
       return withCharacter(state, event.characterId, character => ({
@@ -1069,13 +1054,9 @@ export function applyEvent(state: WebState, event: GatewayEvent): WebState {
       return messaged(state, event);
     case 'chat_read':
       // A message's id names its chat, so only the thread showing it changes.
-      return withThread(state, thread =>
-        readSaid(thread, event.messageId, event.readAt),
-      );
+      return withThread(state, thread => readSaid(thread, event));
     case 'chat_changed':
       return chatChanged(state, event.chat);
-    case 'turn_progress':
-      return phoneUse(state, event);
     case 'turn_running': {
       const running = {
         ...state,
@@ -1102,7 +1083,7 @@ function messaged(
   const {clientMessageId} = message;
   const said =
     message.role === 'character'
-      ? sheWentOn(withoutPhoning(state, conversationId), message.speakerId)
+      ? sheWentOn(state, message.speakerId)
       : clientMessageId !== undefined && state.pending.has(clientMessageId)
         ? settled(state, clientMessageId)
         : state;
@@ -1123,41 +1104,8 @@ function turnEnded(
     ? ended
     : noticed(
         ended,
-        `${characterName(state, event.characterId)}: ${
-          event.message ?? event.reason ?? `The turn was ${event.status}.`
-        }`,
+        `${characterName(state, event.characterId)}: ${event.message}`,
       );
-}
-
-/**
- * She is using her phone from a call of one of its tools in a turn of hers
- * the tab holds, whatever began the turn, until her next message comes.
- * Her phone's tools are known by the plugin that provides them, as the
- * daemon names it.
- */
-function phoneUse(
-  state: WebState,
-  {conversationId, progress}: Extract<GatewayEvent, {kind: 'turn_progress'}>,
-): WebState {
-  return progress.kind === 'tool_call_completed' &&
-    progress.pluginId === phonePlugin &&
-    state.turns.has(conversationId) &&
-    !state.phoning.has(conversationId)
-    ? {...state, phoning: new Set(state.phoning).add(conversationId)}
-    : state;
-}
-
-/** Her next message came, or her turn ended: she is not using her phone in it any more. */
-function withoutPhoning(state: WebState, conversationId: string): WebState {
-  if (!state.phoning.has(conversationId)) {
-    return state;
-  }
-
-  const phoning = new Set(state.phoning);
-
-  phoning.delete(conversationId);
-
-  return {...state, phoning};
 }
 
 function withThread(
@@ -1185,33 +1133,24 @@ function runningOf(
       ? {}
       : {clientMessageId: event.clientMessageId}),
     writing: event.writing,
+    phoning: event.phoning,
   };
 }
 
-/**
- * A turn ends at its own completion, never at another's: the end of
- * another line's turn, or of a turn of her own, which names no line,
- * leaves it running. Her using her phone in it ends with it.
- */
+/** A conversation runs one turn at a time, so a completion there ends the turn it held. */
 function withoutTurnEnded(
   state: WebState,
-  ended: Extract<GatewayEvent, {kind: 'turn_completed'}>,
+  {conversationId}: Extract<GatewayEvent, {kind: 'turn_completed'}>,
 ): WebState {
-  const turn = state.turns.get(ended.conversationId);
-
-  if (
-    turn === undefined ||
-    turn.source !== ended.source ||
-    turn.clientMessageId !== ended.clientMessageId
-  ) {
+  if (!state.turns.has(conversationId)) {
     return state;
   }
 
   const turns = new Map(state.turns);
 
-  turns.delete(ended.conversationId);
+  turns.delete(conversationId);
 
-  return withoutPhoning({...state, turns}, ended.conversationId);
+  return {...state, turns};
 }
 
 /** The line is in the log, whichever thread it went to, or the person took it back: it is pending no more. */
@@ -1352,15 +1291,13 @@ function withCharacter(
   };
 }
 
-/**
- * A state change names the problem when it is one; a state without a
- * message has none. A fresh start clears the last boot's maintenance
- * note, as the runtime does.
- */
 function summaryOf(
   character: CharacterSummary,
-  state: CharacterSummary['state'],
-  diagnostic: string | undefined,
+  {
+    state,
+    diagnostic,
+    maintenance,
+  }: Extract<GatewayEvent, {kind: 'state_changed'}>,
 ): CharacterSummary {
   return {
     id: character.id,
@@ -1371,9 +1308,7 @@ function summaryOf(
     builtIn: character.builtIn,
     state,
     ...(diagnostic === undefined ? {} : {diagnostic}),
-    ...(character.maintenance === undefined || state === 'starting'
-      ? {}
-      : {maintenance: character.maintenance}),
+    ...(maintenance === undefined ? {} : {maintenance}),
   };
 }
 

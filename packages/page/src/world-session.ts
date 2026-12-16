@@ -4,8 +4,7 @@
  * thing or a place; and what they do with the window itself. Every read
  * and every answer passes through the window's reducers in world.ts, and
  * the window reads the value, never the client. From its start it tells
- * the chat whose world it shows. Browser-only like the chat's session: the
- * browser suite is its cover.
+ * the chat whose world it shows.
  */
 import {framed} from './her-windows.ts';
 import {keepPortraits} from './portraits.ts';

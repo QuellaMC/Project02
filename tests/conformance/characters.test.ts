@@ -698,7 +698,7 @@ it('characters.world-not-here: a character whose world is nowhere, her file brin
     frameOf('state_changed', {
       characterId: 'lyra',
       state: 'ready',
-      message: without,
+      diagnostic: without,
     }),
   );
   expect(await wire.start('lyra')).toMatchObject({

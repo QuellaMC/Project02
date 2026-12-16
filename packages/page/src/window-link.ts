@@ -10,7 +10,7 @@
  * answers the desktop app's calls it has no frame of its own, and the page
  * draws one: its bar moves the window, its pin keeps it on top of others,
  * and closing it is the app's. Elsewhere a page closes the window a script
- * opened. Browser-only: the browser suite is its cover.
+ * opened.
  */
 import type {HerWindow} from './her-windows.ts';
 import {findWindowCalls, inTheApp, type WindowCalls} from './window-calls.ts';

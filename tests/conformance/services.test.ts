@@ -673,7 +673,7 @@ it("services.listed: a view lists every service in a page's order with its name,
     frameOf('state_changed', {
       characterId: 'mira',
       state: 'needs_model',
-      message: needed,
+      diagnostic: needed,
     }),
   );
   expect(await view()).toMatchObject({

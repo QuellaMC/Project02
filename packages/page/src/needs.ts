@@ -53,12 +53,7 @@ export function needsCharacterOf(
   }
 }
 
-/**
- * Whether what the stream says calls for her needs to be read again: as
- * her world's window reads her world again, on any world's change, since
- * her needs name no world; on a turn of hers beginning or ending; and on
- * health changing.
- */
+/** Her needs grow with time and nothing on the stream says so. */
 export function needsAgain(characterId: string, event: GatewayEvent): boolean {
   switch (event.kind) {
     case 'world_changed':

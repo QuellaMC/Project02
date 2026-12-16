@@ -303,10 +303,12 @@ impl Hub {
                 self.turns
                     .insert(turn.conversation_id.clone(), turn.clone());
             }
-            Event::TurnCompleted { .. } => self.turns.retain(|_, turn| !event.ends(turn)),
-            Event::TurnProgress { .. }
-            | Event::PhoneChanged { .. }
-            | Event::WorldChanged { .. } => {}
+            Event::TurnCompleted {
+                conversation_id, ..
+            } => {
+                self.turns.remove(conversation_id);
+            }
+            Event::PhoneChanged { .. } | Event::WorldChanged { .. } => {}
             _ => self.changed = self.tail.latest,
         }
 

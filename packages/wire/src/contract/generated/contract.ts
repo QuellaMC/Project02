@@ -228,7 +228,8 @@ builtIn: boolean, state: RosterState,
  */
 diagnostic?: string, 
 /**
- * The latest background failure since she started.
+ * The latest background failure, kept until a newer one, until she
+ * starts again after a stop, or until the daemon stops.
  */
 maintenance?: MaintenanceFailure, };
 
@@ -434,22 +435,16 @@ export type GatewayErrorBody = { error: Refusal, };
 /**
  * What every surface hears.
  */
-export type GatewayEvent = { "kind": "chat_message", conversationId: ConversationId, message: ChatMessage, notify: boolean, } | { "kind": "chat_read", conversationId: ConversationId, reader: Member, messageId: MessageId, readAt: Timestamp, } | { "kind": "chat_changed", chat: ChatSummary, } | { "kind": "turn_progress", characterId: Identifier, conversationId: ConversationId, progress: TurnProgress, } | { "kind": "turn_running" } & RunningTurn | { "kind": "turn_completed", characterId: Identifier, conversationId: ConversationId, 
+export type GatewayEvent = { "kind": "chat_message", conversationId: ConversationId, message: ChatMessage, notify: boolean, } | { "kind": "chat_read", conversationId: ConversationId, reader: Member, messageId: MessageId, readAt: Timestamp, } | { "kind": "chat_changed", chat: ChatSummary, } | { "kind": "turn_running" } & RunningTurn | { "kind": "turn_completed", characterId: Identifier, conversationId: ConversationId, 
 /**
  * Absent for a turn of her own, which no line began.
  */
-source?: ClientStamp, clientMessageId?: ClientStamp, status: TurnStatus, reason?: string, message?: string, } | { "kind": "confirmation_requested" } & PendingConfirmation | { "kind": "confirmation_settled", characterId: Identifier, id: ConfirmationId, } & ({ "decision": "approved" } | { "decision": "denied" } | { "decision": "cancelled", reason: ConfirmationCancelReason, }) | { "kind": "pairing_requested" } & PairingRequest | { "kind": "pairing_settled", connectorId: Identifier, code: string, subject: PairingSubject, decision: PairingDecision, } | { "kind": "state_changed", characterId: Identifier, state: CharacterRuntimeState, 
-/**
- * Present when a failure caused the change, when she needs a
- * model, or when she is ready with a warning: what to do about
- * it.
- */
-message?: string, } | { "kind": "health_changed", health: GatewayHealth, } | { "kind": "maintenance_failed", characterId: Identifier, at: Timestamp, message: string, } | { "kind": "phone_changed", characterId: Identifier, } | { "kind": "world_changed", world: Identifier, };
+source?: ClientStamp, clientMessageId?: ClientStamp, } & ({ "status": "completed" } | { "status": "rejected", reason: string, message: string, } | { "status": "failed", message: string, }) | { "kind": "confirmation_requested" } & PendingConfirmation | { "kind": "confirmation_settled", characterId: Identifier, id: ConfirmationId, } & ({ "decision": "approved" } | { "decision": "denied" } | { "decision": "cancelled", reason: ConfirmationCancelReason, }) | { "kind": "pairing_requested" } & PairingRequest | { "kind": "pairing_settled", connectorId: Identifier, code: string, subject: PairingSubject, decision: PairingDecision, } | { "kind": "state_changed", characterId: Identifier, state: CharacterRuntimeState, diagnostic?: string, maintenance?: MaintenanceFailure, } | { "kind": "health_changed", health: GatewayHealth, } | { "kind": "maintenance_failed", characterId: Identifier, at: Timestamp, message: string, } | { "kind": "phone_changed", characterId: Identifier, } | { "kind": "world_changed", world: Identifier, };
 
 /**
  * The daemon's whole state in one read.
  */
-export type GatewayHealth = { protocolVersion: 22, homeRoot: string, 
+export type GatewayHealth = { protocolVersion: 23, homeRoot: string, 
 /**
  * You until they choose one.
  */
@@ -483,7 +478,7 @@ export type GatewayMessage = { conversationId: Short, text: Text, source: Client
  * The first frame of a stream that cannot be caught up: the state every
  * later frame moves on from.
  */
-export type GatewayReady = { protocolVersion: 22, health: GatewayHealth, confirmations: ReadonlyArray<PendingConfirmation>, pairings: ReadonlyArray<PairingRequest>, turns: ReadonlyArray<RunningTurn>, 
+export type GatewayReady = { protocolVersion: 23, health: GatewayHealth, confirmations: ReadonlyArray<PendingConfirmation>, pairings: ReadonlyArray<PairingRequest>, turns: ReadonlyArray<RunningTurn>, 
 /**
  * In the order they were made.
  */
@@ -806,7 +801,12 @@ export type PhoneApp = { id: Identifier, name: string, summary: string, version:
  * a connector's app while it carries her messages. A window draws such
  * an app as their conversation, what went through it.
  */
-messaging: boolean, icon: string, tint: string, 
+messaging: boolean, 
+/**
+ * Whether it says when the person read her message: Messages does, a
+ * connector's app does not.
+ */
+showsReads: boolean, icon: string, tint: string, 
 /**
  * What it may do, a line each, as the App Store says it.
  */
@@ -836,17 +836,10 @@ export type PhoneFront = { appId: Identifier, viewId: Identifier, screen?: Scree
 /**
  * Her phone as it stands, read from her data whether she runs or not:
  * her apps, in her phone's order; what she has in front, none her home
- * screen; what she last did on it; the newest message of hers the person
- * read, none before they read one; and what rings, which nothing does but
+ * screen; what she last did on it; and what rings, which nothing does but
  * while a ring's moment of hers runs.
  */
-export type PhoneOutcome = { "status": "ok", apps: ReadonlyArray<PhoneApp>, front?: PhoneFront, did?: PhoneDid, read?: PhoneRead, ringing: ReadonlyArray<PhoneRing>, } | { "status": "refused", reason: PhoneRefusal, message: string, } | { "status": "failed", message: string, };
-
-/**
- * The newest message of hers the person has read, and when: her Messages
- * keeps it, as it says under her newest message there.
- */
-export type PhoneRead = { messageId: MessageId, at: Timestamp, };
+export type PhoneOutcome = { "status": "ok", apps: ReadonlyArray<PhoneApp>, front?: PhoneFront, did?: PhoneDid, ringing: ReadonlyArray<PhoneRing>, } | { "status": "refused", reason: PhoneRefusal, message: string, } | { "status": "failed", message: string, };
 
 export type PhoneRefusal = "unknown_character" | "no_phone";
 
@@ -1006,7 +999,8 @@ export type RosterState = "not_started" | "starting" | "ready" | "needs_model" |
 
 /**
  * A turn as it runs: her character, her thread, the stamps of the line
- * that began it, both or neither, and whether she is writing.
+ * that began it, both or neither, whether she is writing and whether she
+ * is using her phone.
  */
 export type RunningTurn = { characterId: Identifier, conversationId: ConversationId, 
 /**
@@ -1019,7 +1013,12 @@ source?: ClientStamp, clientMessageId?: ClientStamp,
  * while her tools run, the plugins prepare or the work after her turn
  * goes on.
  */
-writing: boolean, };
+writing: boolean, 
+/**
+ * From a call of hers to her phone that came back accepted until the
+ * end of her next round.
+ */
+phoning: boolean, };
 
 /**
  * A finding about the settings: its weight, its code, a sentence for a
@@ -1323,26 +1322,9 @@ export type Text = VisibleText;
 export type Timestamp = string;
 
 /**
- * How a call of a round came back: as its plugin answered, or refused.
- */
-export type ToolCallStatus = "accepted" | "rejected";
-
-/**
  * The submission a turn runs for, which any surface can tell as its own.
  */
 export type TurnIdentity = { conversationId: ConversationId, source: ClientStamp, clientMessageId: ClientStamp, };
-
-export type TurnProgress = { "kind": "tool_calls_requested", round: number, toolNames: ReadonlyArray<Identifier>, } | { "kind": "tool_call_completed", round: number, status: ToolCallStatus, 
-/**
- * The plugin that provides the tool, or `undeclared.<tool>` for a
- * tool the turn did not offer.
- */
-pluginId: Identifier, toolName: Identifier, };
-
-/**
- * How a turn ended, as the frame announcing it says.
- */
-export type TurnStatus = "completed" | "rejected" | "failed";
 
 export type ValueSource = "config" | "default" | "missing";
 

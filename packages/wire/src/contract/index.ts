@@ -4,8 +4,4 @@
  * nothing of the daemon behind it.
  */
 export type * from './generated/contract.ts';
-export {
-  gatewayLoopbackHostnames,
-  gatewayProtocolVersion,
-  maxSpeakerNameLength,
-} from './contract.ts';
+export {gatewayLoopbackHostnames, gatewayProtocolVersion} from './contract.ts';

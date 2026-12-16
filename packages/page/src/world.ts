@@ -270,12 +270,9 @@ export function worldRead(
 
 /**
  * Whether what the stream says calls for her world to be read again: it
- * changed; a turn of a character who lives there began or ended, since
- * that is when she is told what is around her, which is what makes a thing
- * seen, and nothing says so; or health changed, as it does when her
- * language or the person's does, which the words her world is read in
- * follow. Before the window knows her world, any world's change might be
- * hers.
+ * changed, or health changed, as it does when her language or the
+ * person's does, which the words her world is read in follow. Before the
+ * window knows her world, any world's change might be hers.
  */
 export function readsAgain(state: WorldState, event: GatewayEvent): boolean {
   switch (event.kind) {
@@ -283,13 +280,6 @@ export function readsAgain(state: WorldState, event: GatewayEvent): boolean {
       return state.world === undefined || state.world.id === event.world;
     case 'health_changed':
       return true;
-    case 'turn_running':
-    case 'turn_completed':
-      return (
-        event.characterId === state.characterId ||
-        state.world?.characters.some(her => her.id === event.characterId) ===
-          true
-      );
     default:
       return false;
   }

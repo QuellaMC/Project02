@@ -526,7 +526,7 @@ it('chatgpt.needs-sign-in: the plan chosen while the home is signed out leaves a
     frameOf('state_changed', {
       characterId: 'mira',
       state: 'needs_model',
-      message: signInNeeded,
+      diagnostic: signInNeeded,
     }),
   );
   expect(await view()).toMatchObject({
@@ -590,7 +590,7 @@ it('chatgpt.refresh-refused: a renewal OpenAI refuses ends the sign-in: the turn
     frameOf('state_changed', {
       characterId: 'nova',
       state: 'needs_model',
-      message: signInNeeded,
+      diagnostic: signInNeeded,
     }),
   );
   expect(existsSync(signInFile(home))).toBe(false);

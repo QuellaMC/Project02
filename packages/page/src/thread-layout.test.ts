@@ -66,6 +66,9 @@ function thread(...messages: readonly ChatMessage[]): Shown {
   return {messages, between: false, pending: []};
 }
 
+const herMessages = onHerPhone({id: 'messages', showsReads: true});
+const herTelegram = onHerPhone({id: 'telegram', showsReads: false});
+
 describe('thread layout', () => {
   it('stands a divider before the first message shown, and before one sent on another day, more than 15 minutes after, or in another app than the message before it, whoever wrote that; before no other', () => {
     const {messages} = laidOut(
@@ -254,7 +257,7 @@ describe('thread layout', () => {
     ]);
   });
 
-  it("stands one line under the holder's newest message, the last line still on its way when there is one, saying how far it got: in the chat, under a message of the person's, Read and the time on the day she read it, else the day, whatever app it was in, under every line that did not reach her, that it did not, and under none of hers; on her phone, under her newest, Delivered until the person read it, then Read and when", () => {
+  it("stands one line under the holder's newest message, the last line still on its way when there is one, saying how far it got: in the chat, under a message of the person's, Read and the time on the day she read it, else the day, whatever app it was in, under every line that did not reach her, that it did not, and under none of hers; on her phone, under her newest, Delivered until the person read it, then Read and when, but Delivered still in an app that shows no reads", () => {
     const statuses = (shown: Shown, holder?: Holder) => {
       const laid = laidOut(shown, newYork, holder);
 
@@ -344,7 +347,7 @@ describe('thread layout', () => {
     ];
     const newest = hers(nyc('2026-11-24T18:45'));
     const onPhone = (last: ChatMessage) =>
-      statuses(thread(...before, last), onHerPhone('messages'));
+      statuses(thread(...before, last), herMessages);
 
     expect(onPhone(newest)).toEqual([
       undefined,
@@ -356,6 +359,17 @@ describe('thread layout', () => {
       undefined,
       {word: 'Read', read: {when: '6:46 PM', at: nyc('2026-11-24T18:46')}},
     ]);
+    expect(
+      statuses(
+        thread(
+          readAt(
+            hers(nyc('2026-11-24T18:45'), 'telegram'),
+            nyc('2026-11-24T18:46'),
+          ),
+        ),
+        herTelegram,
+      ),
+    ).toEqual([{word: 'Delivered'}]);
   });
 
   it("draws her phone's thread as the mirror of the chat: hers at the end of the line in the app's colour, the person's at its start, a time where time has passed and no app's name, one app being on screen; and its head names the app but Messages", () => {
@@ -365,11 +379,7 @@ describe('thread layout', () => {
       // More than 15 minutes on.
       hers(nyc('2026-11-24T14:30'), 'telegram'),
     ];
-    const {messages} = laidOut(
-      thread(...inTelegram),
-      newYork,
-      onHerPhone('telegram'),
-    );
+    const {messages} = laidOut(thread(...inTelegram), newYork, herTelegram);
 
     expect(
       messages.map(({own, colour, divider}) => ({
@@ -384,11 +394,8 @@ describe('thread layout', () => {
       {own: true, colour: 'var(--telegram)', app: undefined, time: '2:30 PM'},
     ]);
     expect(
-      laidOut(
-        thread(hers(nyc('2026-11-24T14:11'))),
-        newYork,
-        onHerPhone('messages'),
-      ).messages[0]?.colour,
+      laidOut(thread(hers(nyc('2026-11-24T14:11'))), newYork, herMessages)
+        .messages[0]?.colour,
     ).toBe('var(--link)');
     expect([labelOf('telegram'), labelOf('messages')]).toEqual([
       'Telegram',

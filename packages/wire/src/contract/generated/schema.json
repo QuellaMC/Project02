@@ -975,7 +975,7 @@
           "description": "Why she failed, what she needs for a model, or what her start\nwarned of."
         },
         "maintenance": {
-          "description": "The latest background failure since she started.",
+          "description": "The latest background failure, kept until a newer one, until she\nstarts again after a stop, or until the daemon stops.",
           "$ref": "#/$defs/MaintenanceFailure"
         }
       },
@@ -1845,30 +1845,6 @@
           "description": "Follows each `chat_message` and `chat_read`, and each change of the\nperson's notifications."
         },
         {
-          "type": "object",
-          "properties": {
-            "characterId": {
-              "$ref": "#/$defs/Identifier"
-            },
-            "conversationId": {
-              "$ref": "#/$defs/ConversationId"
-            },
-            "progress": {
-              "$ref": "#/$defs/TurnProgress"
-            },
-            "kind": {
-              "type": "string",
-              "const": "turn_progress"
-            }
-          },
-          "required": [
-            "kind",
-            "characterId",
-            "conversationId",
-            "progress"
-          ]
-        },
-        {
           "$ref": "#/$defs/RunningTurn",
           "type": "object",
           "properties": {
@@ -1898,15 +1874,6 @@
             "clientMessageId": {
               "$ref": "#/$defs/ClientStamp"
             },
-            "status": {
-              "$ref": "#/$defs/TurnStatus"
-            },
-            "reason": {
-              "type": "string"
-            },
-            "message": {
-              "type": "string"
-            },
             "kind": {
               "type": "string",
               "const": "turn_completed"
@@ -1915,8 +1882,57 @@
           "required": [
             "kind",
             "characterId",
-            "conversationId",
-            "status"
+            "conversationId"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "completed"
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "const": "rejected"
+                }
+              },
+              "required": [
+                "status",
+                "reason",
+                "message"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "const": "failed"
+                }
+              },
+              "required": [
+                "status",
+                "message"
+              ]
+            }
           ],
           "description": "Carries the stamps of the line that began it, so a surface knows whose turn ended."
         },
@@ -2046,9 +2062,11 @@
             "state": {
               "$ref": "#/$defs/CharacterRuntimeState"
             },
-            "message": {
-              "type": "string",
-              "description": "Present when a failure caused the change, when she needs a\nmodel, or when she is ready with a warning: what to do about\nit."
+            "diagnostic": {
+              "type": "string"
+            },
+            "maintenance": {
+              "$ref": "#/$defs/MaintenanceFailure"
             },
             "kind": {
               "type": "string",
@@ -2118,7 +2136,7 @@
             "kind",
             "characterId"
           ],
-          "description": "Her phone is to be read again: a call of hers to it came back\naccepted, a ring's moment of hers began or ended, or the person gave\nher an app, removed one, said how one is signed in, or read a\nmessage of hers."
+          "description": "Her phone is to be read again: a call of hers to it came back\naccepted, a ring's moment of hers began or ended, or the person gave\nher an app, removed one or said how one is signed in."
         },
         {
           "type": "object",
@@ -2135,7 +2153,7 @@
             "kind",
             "world"
           ],
-          "description": "A world is to be read again, named by its id: a call of a\ncharacter's to one of its tools came back accepted, or the person\nleft a thing in it or removed one."
+          "description": "A world is to be read again, named by its id."
         }
       ],
       "description": "What every surface hears."
@@ -2144,7 +2162,7 @@
       "type": "object",
       "properties": {
         "protocolVersion": {
-          "const": 22
+          "const": 23
         },
         "homeRoot": {
           "type": "string"
@@ -2227,7 +2245,7 @@
       "type": "object",
       "properties": {
         "protocolVersion": {
-          "const": 22
+          "const": 23
         },
         "health": {
           "$ref": "#/$defs/GatewayHealth"
@@ -3517,6 +3535,10 @@
           "type": "boolean",
           "description": "Whether she and the person write to each other in it: Messages, or\na connector's app while it carries her messages. A window draws such\nan app as their conversation, what went through it."
         },
+        "showsReads": {
+          "type": "boolean",
+          "description": "Whether it says when the person read her message: Messages does, a\nconnector's app does not."
+        },
         "icon": {
           "type": "string"
         },
@@ -3555,6 +3577,7 @@
         "version",
         "source",
         "messaging",
+        "showsReads",
         "icon",
         "tint",
         "itMay",
@@ -3622,9 +3645,6 @@
             "did": {
               "$ref": "#/$defs/PhoneDid"
             },
-            "read": {
-              "$ref": "#/$defs/PhoneRead"
-            },
             "ringing": {
               "type": "array",
               "items": {
@@ -3680,23 +3700,7 @@
           "description": "Her phone could not be read."
         }
       ],
-      "description": "Her phone as it stands, read from her data whether she runs or not:\nher apps, in her phone's order; what she has in front, none her home\nscreen; what she last did on it; the newest message of hers the person\nread, none before they read one; and what rings, which nothing does but\nwhile a ring's moment of hers runs."
-    },
-    "PhoneRead": {
-      "type": "object",
-      "properties": {
-        "messageId": {
-          "$ref": "#/$defs/MessageId"
-        },
-        "at": {
-          "$ref": "#/$defs/Timestamp"
-        }
-      },
-      "required": [
-        "messageId",
-        "at"
-      ],
-      "description": "The newest message of hers the person has read, and when: her Messages\nkeeps it, as it says under her newest message there."
+      "description": "Her phone as it stands, read from her data whether she runs or not:\nher apps, in her phone's order; what she has in front, none her home\nscreen; what she last did on it; and what rings, which nothing does but\nwhile a ring's moment of hers runs."
     },
     "PhoneRefusal": {
       "oneOf": [
@@ -4546,14 +4550,19 @@
         "writing": {
           "type": "boolean",
           "description": "Whether a round of hers is under way: from its request to her model\nuntil its answer is judged and what it said is committed. Never\nwhile her tools run, the plugins prepare or the work after her turn\ngoes on."
+        },
+        "phoning": {
+          "type": "boolean",
+          "description": "From a call of hers to her phone that came back accepted until the\nend of her next round."
         }
       },
       "required": [
         "characterId",
         "conversationId",
-        "writing"
+        "writing",
+        "phoning"
       ],
-      "description": "A turn as it runs: her character, her thread, the stamps of the line\nthat began it, both or neither, and whether she is writing."
+      "description": "A turn as it runs: her character, her thread, the stamps of the line\nthat began it, both or neither, whether she is writing and whether she\nis using her phone."
     },
     "RuntimeConfigDiagnostic": {
       "type": "object",
@@ -5677,14 +5686,6 @@
       "type": "string",
       "description": "A moment, in the one spelling every record uses: UTC to the\nmillisecond, `2026-06-15T00:00:00.000Z`. Text order is time order."
     },
-    "ToolCallStatus": {
-      "type": "string",
-      "enum": [
-        "accepted",
-        "rejected"
-      ],
-      "description": "How a call of a round came back: as its plugin answered, or refused."
-    },
     "TurnIdentity": {
       "type": "object",
       "properties": {
@@ -5704,75 +5705,6 @@
         "clientMessageId"
       ],
       "description": "The submission a turn runs for, which any surface can tell as its own."
-    },
-    "TurnProgress": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "round": {
-              "type": "integer",
-              "format": "uint32",
-              "minimum": 1
-            },
-            "toolNames": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Identifier"
-              }
-            },
-            "kind": {
-              "type": "string",
-              "const": "tool_calls_requested"
-            }
-          },
-          "required": [
-            "kind",
-            "round",
-            "toolNames"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "round": {
-              "type": "integer",
-              "format": "uint32",
-              "minimum": 1
-            },
-            "status": {
-              "$ref": "#/$defs/ToolCallStatus"
-            },
-            "pluginId": {
-              "$ref": "#/$defs/Identifier",
-              "description": "The plugin that provides the tool, or `undeclared.<tool>` for a\ntool the turn did not offer."
-            },
-            "toolName": {
-              "$ref": "#/$defs/Identifier"
-            },
-            "kind": {
-              "type": "string",
-              "const": "tool_call_completed"
-            }
-          },
-          "required": [
-            "kind",
-            "round",
-            "status",
-            "pluginId",
-            "toolName"
-          ]
-        }
-      ]
-    },
-    "TurnStatus": {
-      "type": "string",
-      "enum": [
-        "completed",
-        "rejected",
-        "failed"
-      ],
-      "description": "How a turn ended, as the frame announcing it says."
     },
     "ValueSource": {
       "type": "string",

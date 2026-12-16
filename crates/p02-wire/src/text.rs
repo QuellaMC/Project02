@@ -43,12 +43,6 @@ impl Short {
     }
 }
 
-impl From<Short> for String {
-    fn from(short: Short) -> Self {
-        short.0
-    }
-}
-
 impl<'de> Deserialize<'de> for Short {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Self::new(&String::deserialize(deserializer)?).map_err(serde::de::Error::custom)

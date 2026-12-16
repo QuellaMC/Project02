@@ -454,18 +454,11 @@ pub(crate) fn told(progress: &[Progress]) -> Vec<String> {
         .map(|progress| match progress {
             Progress::RoundBegan => "round_began".to_owned(),
             Progress::RoundEnded => "round_ended".to_owned(),
-            Progress::ToolCallsRequested { round, tool_names } => {
-                let names: Vec<&str> = tool_names.iter().map(Identifier::as_str).collect();
-
-                format!("tool_calls_requested {round} {}", names.join(" "))
-            }
             Progress::ToolCallCompleted {
-                round,
-                tool_name,
+                plugin_id,
                 accepted,
-                ..
             } => format!(
-                "tool_call_completed {round} {tool_name} {}",
+                "tool_call_completed {plugin_id} {}",
                 if *accepted { "accepted" } else { "rejected" }
             ),
         })
@@ -647,10 +640,6 @@ impl Chats for Quiet {
     }
 
     fn newest(&self, _app: &str, _count: usize) -> Vec<p02_wire::ChatMessage> {
-        unreachable!("the turn log's tests run no phone")
-    }
-
-    fn read(&self) -> Option<(MessageId, Timestamp)> {
         unreachable!("the turn log's tests run no phone")
     }
 }

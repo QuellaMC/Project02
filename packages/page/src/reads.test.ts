@@ -1,11 +1,7 @@
 import {describe, expect, it} from 'vitest';
 
-import type {
-  CharacterSummary,
-  GatewayEvent,
-  GatewayReady,
-  ChatMessage,
-} from '@project02/wire/contract';
+import type {GatewayEvent, ChatMessage} from '@project02/wire/contract';
+import {character, health, ready} from './fixtures.ts';
 import {readOf} from './reads.ts';
 import {settingsClosed, settingsOpened} from './settings.ts';
 import {
@@ -23,31 +19,12 @@ import {
 /** When every message of these tests was sent: the rule reads no time. */
 const sentAt = '2026-11-24T10:00:00.000Z';
 
-function character(id: string, displayName: string): CharacterSummary {
-  return {id, displayName, enabled: true, builtIn: true, state: 'ready'};
-}
-
-const ready: GatewayReady = {
-  protocolVersion: 22,
-  health: {
-    protocolVersion: 22,
-    homeRoot: '/home/person/.project02',
-    userDisplayName: 'Sam',
-    config: {diagnostics: []},
-    packages: {diagnostics: []},
-    characters: [character('mira', 'Mira'), character('nova', 'Nova')],
-    connectors: [],
-    accounts: [],
-    chatgpt: {state: 'signed_out'},
-  },
-  confirmations: [],
-  pairings: [],
-  turns: [],
-  chats: [],
-};
+const home = ready(
+  health(character('mira', 'Mira'), character('nova', 'Nova')),
+);
 
 /** A live tab, nothing open yet. */
-const live = installSnapshot(initialState, ready);
+const live = installSnapshot(initialState, home);
 
 /** The chat of `characterId` open in `state` on `conversationId`, its newest page holding `messages`. */
 function chat(
@@ -160,8 +137,8 @@ describe('when the person read a message of hers', () => {
         told,
       ),
     ).toBeUndefined();
-    expect(readIn(installSnapshot(mira, ready), told)).toBeUndefined();
-    expect(readIn(installSnapshot(mira, ready))).toEqual({
+    expect(readIn(installSnapshot(mira, home), told)).toBeUndefined();
+    expect(readIn(installSnapshot(mira, home))).toEqual({
       conversationId: 'conv-1',
       messageId: 'm1',
     });

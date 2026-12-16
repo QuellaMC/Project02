@@ -54,6 +54,7 @@ const messagesApp = {
   version: '1.0.0',
   source: 'built_in',
   messaging: true,
+  showsReads: true,
   icon: 'messages',
   tint: 'messages',
   itMay: ['Keep its own data'],
@@ -777,7 +778,7 @@ it("phone.not-waking: a ring an app keeps that does not say it wakes her is told
   );
 });
 
-it("phone.on-the-wire: a client reads her phone: before she touches it, her apps, Messages first, the one she and the person write to each other in, then the Clock and the Calendar, each with its icon, tint, views and what it may do, and nothing in front, done or ringing; once she opens the Clock and sets an alarm, the stream has named her phone as the plugin of each call and said her phone changed after each, and her phone has the Alarms view in front with the alarm on its screen and what she did in the action's words; a view she is not on, read on request, shows its screen and leaves her phone as it was; a character, an app and a view that are not there are each refused in a sentence", async () => {
+it("phone.on-the-wire: a client reads her phone: before she touches it, her apps, Messages first, the one she and the person write to each other in, then the Clock and the Calendar, each with its icon, tint, views and what it may do, and nothing in front, done or ringing; once she opens the Clock and sets an alarm, the stream has said her phone changed after each call, and her phone has the Alarms view in front with the alarm on its screen and what she did in the action's words; a view she is not on, read on request, shows its screen and leaves her phone as it was; a character, an app and a view that are not there are each refused in a sentence", async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(
     createHome({'config.json': configJson({project02: model.settings})}),
@@ -792,6 +793,7 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
     version: '1.2.0',
     source: 'built_in',
     messaging: false,
+    showsReads: false,
     icon: 'clock',
     tint: 'graphite',
     itMay: ['Keep its own data', 'Wake her when something is due'],
@@ -810,6 +812,7 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
     version: '1.0.0',
     source: 'built_in',
     messaging: false,
+    showsReads: false,
     icon: 'calendar',
     tint: 'red',
     itMay: ['Keep its own data', 'Wake her when something is due'],
@@ -823,6 +826,7 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
     version: '1.0.0',
     source: 'built_in',
     messaging: false,
+    showsReads: false,
     icon: 'bag',
     tint: 'blue',
     itMay: ['Keep its own data'],
@@ -856,13 +860,6 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
   const said = events.frames.slice(0, events.frames.indexOf(ended));
   const phone = await wire.phone('mira');
 
-  expect(
-    said.filter(
-      frameOf('turn_progress', {
-        progress: {kind: 'tool_call_completed', pluginId: 'phone'},
-      }),
-    ),
-  ).toHaveLength(2);
   expect(
     said.filter(frameOf('phone_changed', {characterId: 'mira'})),
   ).toHaveLength(2);
@@ -1012,7 +1009,7 @@ it("phone.messages: once a line from the page has her answer and a line from Tel
   });
 });
 
-it('phone.read: a read of a message of hers is answered ok and kept in their chat, and her phone then says the newest message of hers the person read and the moment it was kept, and the stream says her phone changed; a read of an older one after it changes nothing; when she opens Messages herself, a note under her newest message there says Delivered before the read and Read with its time where the person is after', async () => {
+it('phone.read: a read of a message of hers is answered ok and kept in their chat, where each message of hers up to it then says the moment it was kept; a read of an older one after it changes nothing; when she opens Messages herself, a note under her newest message there says Delivered before the read and Read with its time where the person is after', async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(quietHome(model), utc);
   const wire = wireOf(daemon);
@@ -1029,6 +1026,17 @@ it('phone.read: a read of a message of hers is answered ok and kept in their cha
   const hersIn = (turn: unknown) =>
     (turn as {readonly messages: readonly {readonly messageId: string}[]})
       .messages[1]?.messageId ?? '';
+  const hersRead = async () =>
+    (
+      (await wire.history(conversationId)) as {
+        readonly messages: readonly {
+          readonly role: string;
+          readonly readAt?: string;
+        }[];
+      }
+    ).messages.flatMap(message =>
+      message.role === 'character' ? [message.readAt] : [],
+    );
 
   model.answer(
     reply('Hi, Sam.'),
@@ -1057,25 +1065,21 @@ it('phone.read: a read of a message of hers is answered ok and kept in their cha
     ],
   });
 
-  const events = await openEvents(daemon);
-
   expect(await wire.readHers(conversationId, nothingNew)).toEqual({
     status: 'ok',
   });
-  await events.next(frameOf('phone_changed', {characterId: 'mira'}));
 
-  const {read} = (await wire.phone('mira')) as {
-    readonly read: {readonly messageId: string; readonly at: string};
-  };
+  const [at = ''] = await hersRead();
 
-  expect(read).toEqual({
-    messageId: nothingNew,
-    at: expect.stringMatching(
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u,
-    ) as string,
-  });
+  expect(at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u);
+  expect(await hersRead()).toEqual([at, at]);
   expect(await wire.readHers(conversationId, hiSam)).toEqual({status: 'ok'});
-  expect(await wire.phone('mira')).toMatchObject({read});
+
+  const ready = await (await openEvents(daemon)).next(frameOf('ready'));
+
+  expect(JSON.parse(ready.data ?? '')).toMatchObject({
+    chats: [{conversationId, unread: 0}],
+  });
 
   await say('And now?', 'after');
   expect(shownToHer()).toEqual({
@@ -1085,7 +1089,7 @@ it('phone.read: a read of a message of hers is answered ok and kept in their cha
       her('Hi, Sam.'),
       them('Look at your phone.'),
       her('Nothing new.'),
-      {kind: 'note', text: `Read ${read.at.slice(11, 16)}`},
+      {kind: 'note', text: `Read ${at.slice(11, 16)}`},
       them('And now?'),
     ],
   });

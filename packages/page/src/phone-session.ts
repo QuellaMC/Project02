@@ -6,8 +6,7 @@
  * client. From its start it tells the chat whose phone it shows. An app
  * messages come in is drawn from her conversation, which the window opens
  * as the chat does once one is on screen, reads its newest page, and
- * follows on the stream. Browser-only like the chat's session: the
- * browser suite is its cover.
+ * follows on the stream.
  */
 import {framed} from './her-windows.ts';
 import {
@@ -15,6 +14,7 @@ import {
   askSettled,
   conversationOpened,
   conversationMessaged,
+  conversationReadSaid,
   conversationRead,
   conversationUnopened,
   conversationUnread,
@@ -205,6 +205,10 @@ export function createPhoneSession(
 
       if (event.kind === 'chat_message') {
         apply(current => conversationMessaged(current, event));
+      }
+
+      if (event.kind === 'chat_read') {
+        apply(current => conversationReadSaid(current, event));
       }
 
       // Her ask to install an app stands over that app in the store while

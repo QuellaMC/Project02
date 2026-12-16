@@ -55,6 +55,7 @@ function app(
     version: '1.0.0',
     source: 'catalog',
     messaging: false,
+    showsReads: false,
     icon: 'doc',
     tint: 'gray',
     itMay: ['Keep its own data'],
@@ -81,6 +82,7 @@ const reminders = app('reminders', 'Reminders', {
 const messages = app('messages', 'Messages', {
   source: 'built_in',
   messaging: true,
+  showsReads: true,
   icon: 'messages',
   tint: 'messages',
   views: [{id: 'conversation', title: 'Messages', icon: 'messages'}],

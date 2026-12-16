@@ -257,8 +257,8 @@ pub struct Named {
 /// her words; the language the person's words kept with it are in, as
 /// their setting said it when they were made, none for Automatic; whom it
 /// is read for, with what her package says of her needs when it says she
-/// has any; whether anything happened there by itself since it was last
-/// written; whether what she does in it is kept from her words; its
+/// has any; whether it changed while it was read; whether what she does in
+/// it is kept from her words; its
 /// plugins, its package's while the package is at hand, then those the
 /// person added; and its calendar, which they read the time in.
 #[derive(Debug)]
@@ -272,7 +272,7 @@ pub struct LivingWorld {
     passed_over: Vec<String>,
     her: Identifier,
     her_needs: Option<NeedsDefinition>,
-    happened_by_itself: bool,
+    changed_while_read: bool,
     kept: bool,
     plugins: Plugins,
     calendar: Calendar,
@@ -1022,12 +1022,12 @@ impl LivingWorld {
         &self.plugins.all
     }
 
-    /// Whether anything happened by itself to anyone living there, found
-    /// as the world was brought up to an instant: when it was read, or
-    /// since.
+    /// Whether it changed while it was read: something happened by itself
+    /// to anyone living there as it was brought up to an instant, or she was
+    /// told of something new to her.
     #[must_use]
-    pub fn happened_by_itself(&self) -> bool {
-        self.happened_by_itself
+    pub fn changed_while_read(&self) -> bool {
+        self.changed_while_read
     }
 
     /// Whether she is asleep, as she was the last time the world was
@@ -1762,7 +1762,7 @@ impl LivingWorld {
             passed_over,
             her: her.clone(),
             her_needs: her_needs.cloned(),
-            happened_by_itself: false,
+            changed_while_read: false,
             kept: false,
             plugins: Plugins::default(),
             calendar: Calendar::THEIRS,
@@ -1812,7 +1812,7 @@ impl LivingWorld {
             passed_over: Vec::new(),
             her: her.clone(),
             her_needs: her_needs.cloned(),
-            happened_by_itself: false,
+            changed_while_read: false,
             kept: false,
             plugins: Plugins::default(),
             calendar: Calendar::THEIRS,
@@ -1890,7 +1890,7 @@ impl LivingWorld {
                         Some(acted) => {
                             acted.kept.write(files, plugin.id())?;
                             lines.extend(acted.lines);
-                            self.happened_by_itself = true;
+                            self.changed_while_read = true;
                             acted.kept
                         }
                         None => Kept::default(),
@@ -1925,7 +1925,7 @@ impl LivingWorld {
             let mut after = match acted {
                 Some(acted) => {
                     lines.extend(acted.lines);
-                    self.happened_by_itself = true;
+                    self.changed_while_read = true;
                     acted.kept
                 }
                 None => kept[index].clone(),
@@ -2132,7 +2132,7 @@ impl LivingWorld {
             );
         }
 
-        self.happened_by_itself |= !happened.is_empty();
+        self.changed_while_read |= !happened.is_empty();
         happened.sort_by(|one, other| one.0.cmp(&other.0));
         happened
             .into_iter()
@@ -2252,6 +2252,7 @@ impl LivingWorld {
                 .collect();
 
             files.write_json(&place.file(), &json!({"things": seen}))?;
+            self.changed_while_read = true;
         }
 
         let others = self
@@ -3767,11 +3768,11 @@ mod tests {
             kept,
             "a look in which nothing happened by itself writes nothing"
         );
-        assert!(!quiet.happened_by_itself());
+        assert!(!quiet.changed_while_read());
 
         let world = read(&mut files, &mira(), "2026-12-09T00:00:00.000Z");
 
-        assert!(world.happened_by_itself());
+        assert!(world.changed_while_read());
         // A line that happened by itself, at the flat where she is.
         let line = |when: &str, who: &str, what: &str| {
             json!({
@@ -4552,7 +4553,7 @@ mod tests {
             (
                 flat,
                 world.passed_over().to_vec(),
-                world.happened_by_itself(),
+                world.changed_while_read(),
             )
         };
 
@@ -4672,7 +4673,7 @@ mod tests {
             world.passed_over(),
             ["The weather's rang failed: it threw Error: a storm"]
         );
-        assert!(world.happened_by_itself());
+        assert!(world.changed_while_read());
         assert_eq!(
             [ringing("barge"), ringing("weather")],
             [json!([]), json!([])]
@@ -4732,7 +4733,7 @@ mod tests {
             2
         );
         assert!(!files.logs.contains_key(JOURNAL));
-        assert!(!world.happened_by_itself());
+        assert!(!world.changed_while_read());
     }
 
     /// A plugin reaches the world's things only when its manifest says it

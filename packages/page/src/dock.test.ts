@@ -1,10 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import type {
-  CharacterSummary,
-  ConfigView,
-  GatewayEvent,
-} from '@project02/wire/contract';
+import type {ConfigView, GatewayEvent} from '@project02/wire/contract';
 import {
   askKey,
   askersOf,
@@ -16,6 +12,7 @@ import {
   herSettingsRead,
   pairingKey,
 } from './dock.ts';
+import {character, health, ready} from './fixtures.ts';
 import {
   applyEvent,
   connectionRefused,
@@ -24,30 +21,12 @@ import {
   type WebState,
 } from './store.ts';
 
-function character(id: string, displayName: string): CharacterSummary {
-  return {id, displayName, enabled: true, builtIn: true, state: 'ready'};
-}
-
 /** A live tab of Mira's and Nova's home, nothing waiting. */
 function live(): WebState {
-  return installSnapshot(initialState, {
-    protocolVersion: 22,
-    health: {
-      protocolVersion: 22,
-      homeRoot: '/home/person/.project02',
-      userDisplayName: 'Sam',
-      config: {diagnostics: []},
-      packages: {diagnostics: []},
-      characters: [character('mira', 'Mira'), character('nova', 'Nova')],
-      connectors: [],
-      accounts: [],
-      chatgpt: {state: 'signed_out'},
-    },
-    confirmations: [],
-    pairings: [],
-    turns: [],
-    chats: [],
-  });
+  return installSnapshot(
+    initialState,
+    ready(health(character('mira', 'Mira'), character('nova', 'Nova'))),
+  );
 }
 
 /** A confirmation of `characterId`'s, raised, expiring at `deadlineAt`. */
@@ -103,6 +82,7 @@ function running(writing: boolean, characterId = 'mira'): GatewayEvent {
     source: 'web',
     clientMessageId: 'line-1',
     writing,
+    phoning: false,
   };
 }
 

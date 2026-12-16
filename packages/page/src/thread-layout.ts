@@ -10,7 +10,11 @@
  * the chat. Nothing here touches the DOM or reads a clock: the viewer's
  * clock comes in, so the rules are tested in Node.
  */
-import type {ChatMessage, VisibleMessageRole} from '@project02/wire/contract';
+import type {
+  ChatMessage,
+  PhoneApp,
+  VisibleMessageRole,
+} from '@project02/wire/contract';
 import type {LineState, PendingLine} from './store.ts';
 
 /** The viewer's clock: the moment now, and the language and zone their system writes a time in. */
@@ -61,12 +65,13 @@ export type Status = {
 /**
  * Whose screen a thread is drawn on, and in which app: the app it is
  * drawn in, which the first message follows, so that an app's name stands
- * only where the conversation moved away from it; and whose messages are
- * the holder's own.
+ * only where the conversation moved away from it; whose messages are the
+ * holder's own; and whether it says when the other read the holder's.
  */
 export type Holder = {
   readonly app: string;
   readonly own: VisibleMessageRole;
+  readonly reads: boolean;
 };
 
 /** Where a message stands and how its bubble looks. */
@@ -134,11 +139,11 @@ const lineWords: Readonly<Record<LineState, string>> = {
 };
 
 /** The person's chat: Messages, which shows what went through every app, theirs at the end of the line. */
-export const chat: Holder = {app: messagesApp, own: 'user'};
+export const chat: Holder = {app: messagesApp, own: 'user', reads: true};
 
-/** Her phone, in the app `app`, which shows what went through it alone: hers at the end of the line. */
-export function onHerPhone(app: string): Holder {
-  return {app, own: 'character'};
+/** Her phone, in the app `app`, which shows what went through it alone: hers at the end of the line, and the person's read of hers where the app shows reads. */
+export function onHerPhone(app: Pick<PhoneApp, 'id' | 'showsReads'>): Holder {
+  return {app: app.id, own: 'character', reads: app.showsReads};
 }
 
 /** What the head of her phone's thread in `app` says under the person's name: the app's name, but in Messages, the phone's own, nothing. */
@@ -196,7 +201,8 @@ export function hourAndMinute(
  * under it, whichever it is. Under the holder's newest message besides —
  * the last line still on its way, when there is one — stands how far it
  * got: for a line on its way, as far as the daemon has said; for a
- * message, `Read` and when once it was read, and `Delivered` until then.
+ * message, `Read` and when once it was read where the holder's app says
+ * so, and `Delivered` until then or where it does not.
  */
 export function laidOut(
   shown: Shown,
@@ -248,7 +254,11 @@ export function laidOut(
   return {
     messages: messages.with(newest, {
       ...last,
-      status: reached(write, clock.now, last.message.readAt),
+      status: reached(
+        write,
+        clock.now,
+        holder.reads ? last.message.readAt : undefined,
+      ),
     }),
     pending,
   };

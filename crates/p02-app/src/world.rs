@@ -12,12 +12,12 @@
 //! looked at first, or one they added removed. Each is their own act,
 //! which asks nobody, made under a lease of the world's files, and each
 //! that changed the world says so on the stream, as do a call of hers that
-//! changed it, what her keeper wrote of her words, and any read of it that
-//! finds something happened there by itself, a look of the daemon's or a
-//! turn of hers; the actor of each character who runs hears it too, so
-//! that one who lives there reads again when it next wakes her. Nothing
-//! tells her: she finds what was left when she is next told what is around
-//! her there, and feels her needs as they are.
+//! changed it, what her keeper wrote of her words, and a read of it that
+//! found something happened there by itself or marked something new to her
+//! as seen; the actor of each character who runs hears it too, so that one
+//! who lives there reads again when it next wakes her. Nothing tells her:
+//! she finds what was left when she is next told what is around her there,
+//! and feels her needs as they are.
 //!
 //! While her translator stands between her and the person, by the rule
 //! that says so for their messages, her world is in her language and the
@@ -728,9 +728,7 @@ impl HerWorld {
     }
 
     /// What `work` makes of her world now, read as its files keep it under
-    /// their lease, on the calling thread, which waits on the disk. A look
-    /// that found something happened there by itself says so on the stream
-    /// once the lease is let go, whatever `work` came to.
+    /// their lease, on the calling thread, which waits on the disk.
     fn with<T>(
         &self,
         work: impl FnOnce(&mut LivingWorld, &mut dyn LeasedFiles, &Timestamp) -> Result<T, Unreached>,
@@ -751,7 +749,7 @@ impl HerWorld {
 
         drop(files);
 
-        if living.happened_by_itself() {
+        if living.changed_while_read() {
             self.daemon.world_changed(&self.world.id);
         }
 

@@ -41,10 +41,10 @@ import {
   type CharacterPreview,
   type ListedService,
 } from './settings-model.ts';
+import {character, health, openaiModels, settingsOf} from './fixtures.ts';
 import {characterTarget, home, rowKey, type Row} from './settings.ts';
-import type {Settings, SettingsPage} from './store.ts';
+import type {SettingsPage} from './store.ts';
 import type {
-  CharacterSummary,
   ConfigView,
   GatewayHealth,
   JsonValue,
@@ -237,13 +237,6 @@ function services(
   ];
 }
 
-const openaiModels = {
-  'gpt-6-astra': 'GPT-6 Astra',
-  'gpt-6.1-sol': 'GPT-6.1 Sol',
-  'gpt-6.1-terra': 'GPT-6.1 Terra',
-  'gpt-6-luna': 'GPT-6 Luna',
-};
-
 /** The OpenAI model as its declaration shapes it: its models suggested, in their words. */
 const openaiModel: Partial<Field> = {
   label: 'Model',
@@ -372,52 +365,22 @@ function herView(
   };
 }
 
-function settingsOf(
-  views: Readonly<Record<string, ConfigView>>,
-  edits: Readonly<Record<string, string>> = {},
-): Settings {
-  return {
-    screen: {kind: 'window', page: {kind: 'you'}},
-    views: new Map(Object.entries(views)),
-    edits: new Map(Object.entries(edits)),
-    problems: new Map(),
-    phones: new Map(),
-    catalogs: new Map(),
-    needs: new Map(),
-    worlds: new Map(),
-  };
-}
-
-const mira: CharacterSummary = {
-  id: 'mira',
-  displayName: 'Mira',
-  enabled: true,
-  builtIn: true,
-  state: 'ready',
-};
-const nova: CharacterSummary = {
-  id: 'nova',
-  displayName: 'Nova',
+const mira = character('mira', 'Mira');
+const nova = character('nova', 'Nova', {
   enabled: false,
   builtIn: false,
   state: 'not_started',
-};
+});
 
-function health(
+function withTelegram(
   connected: boolean,
   bots: GatewayHealth['connectors'][number]['bots'] = [],
   accounts: GatewayHealth['accounts'] = [],
 ): GatewayHealth {
   return {
-    protocolVersion: 22,
-    homeRoot: '/home/person/.project02',
-    userDisplayName: 'Sam',
-    config: {diagnostics: []},
-    packages: {diagnostics: []},
-    characters: [mira, nova],
+    ...health(mira, nova),
     connectors: [{id: 'telegram', connected, bots}],
     accounts,
-    chatgpt: {state: 'signed_out'},
   };
 }
 
@@ -587,7 +550,13 @@ describe('settings model', () => {
       views: Readonly<Record<string, ConfigView>>,
       found: Parameters<typeof sidebarOf>[2] = nothingFound,
       accounts: GatewayHealth['accounts'] = [],
-    ) => sidebarOf(settingsOf(views), health(true, [], accounts), found, true);
+    ) =>
+      sidebarOf(
+        settingsOf(views),
+        withTelegram(true, [], accounts),
+        found,
+        true,
+      );
     const ready = sidebar({
       home: homeView({sections: [memory(), phone, telegram]}),
       'character:mira': herView(),
@@ -679,8 +648,12 @@ describe('settings model', () => {
       };
     };
     const word = (view: OkView) =>
-      sidebarOf(settingsOf({home: view}), health(true), nothingFound, false)
-        .connections[0];
+      sidebarOf(
+        settingsOf({home: view}),
+        withTelegram(true),
+        nothingFound,
+        false,
+      ).connections[0];
     const offer = {
       chatgpt: [
         'ChatGPT Plan',
@@ -979,28 +952,29 @@ describe('settings model', () => {
   it('says a bot as health says it stands: to add, its name, a problem with what to do, connecting, or the connector not running', () => {
     const hers = characterTarget('mira');
 
-    expect(botWords(health(true), hers, false)).toEqual({
+    expect(botWords(withTelegram(true), hers, false)).toEqual({
       value: 'Add',
       tone: 'link',
     });
-    expect(botWords(health(false), hers, true)).toEqual({
+    expect(botWords(withTelegram(false), hers, true)).toEqual({
       value: 'Not Running',
       tone: 'plain',
       sentence: telegramNotRunning,
     });
-    expect(botWords(health(true), hers, true)).toEqual({
+    expect(botWords(withTelegram(true), hers, true)).toEqual({
       value: 'Connecting…',
       tone: 'plain',
     });
     expect(
       botWords(
-        health(true, [{target: hers, username: 'mira_bot', state: 'on'}]),
+        withTelegram(true, [{target: hers, username: 'mira_bot', state: 'on'}]),
         hers,
         true,
       ).value,
     ).toBe('@mira_bot');
     expect(
-      botWords(health(true, [{target: home, state: 'on'}]), home, true).value,
+      botWords(withTelegram(true, [{target: home, state: 'on'}]), home, true)
+        .value,
     ).toBe('On');
 
     for (const [state, value] of [
@@ -1009,7 +983,11 @@ describe('settings model', () => {
       ['conflict', 'In Use Elsewhere'],
       ['webhook', 'Set to a Webhook'],
     ] as const) {
-      const words = botWords(health(true, [{target: hers, state}]), hers, true);
+      const words = botWords(
+        withTelegram(true, [{target: hers, state}]),
+        hers,
+        true,
+      );
 
       expect(words).toMatchObject({value, tone: 'problem'});
       expect(words.sentence).toBeDefined();

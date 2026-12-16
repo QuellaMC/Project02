@@ -63,8 +63,8 @@ fn shown(talk: &Talk, app: &str) -> Value {
 fn an_app_messages_come_in_shows_her_its_newest_twenty_with_the_day_and_time_where_time_passed() {
     // Twenty-two messages went through Telegram: twenty minutes pass before
     // the seventh, the ninth comes nine minutes after the eighth but on
-    // another day, the tenth fifteen minutes after the ninth, and the last
-    // is long.
+    // another day, the tenth fifteen minutes after the ninth, and the last,
+    // hers, is long and was read.
     let minutes = [0, 1, 2, 3, 4, 5, 25, 26, 35, 50]
         .into_iter()
         .chain(51..=62)
@@ -79,13 +79,15 @@ fn an_app_messages_come_in_shows_her_its_newest_twenty_with_the_day_and_time_whe
                 format!("Line {number}.")
             };
 
-            said(number, &text, minute)
+            ChatMessage {
+                read_at: (number == 21).then(|| sent(63)),
+                ..said(number, &text, minute)
+            }
         })
         .collect();
     let talk = Talk {
         apps: AppNames::new([("telegram", "Telegram")]),
         messages,
-        read: None,
     };
     let note = |text: &str| json!({"kind": "note", "text": text});
     let bubble = |number: u64| {
@@ -123,24 +125,21 @@ fn an_app_messages_come_in_shows_her_its_newest_twenty_with_the_day_and_time_whe
 }
 
 /// What she sees under her newest message in Messages once the person read
-/// it or a later message of hers, in any app, on a day that is not today:
-/// the day, as her screen writes it; and under one newer than any they
-/// read, that it was delivered.
+/// it on a day that is not today: the day, as her screen writes it; and
+/// before they read it, that it was delivered.
 #[test]
-fn messages_says_her_newest_was_read_on_the_day_the_person_read_it_or_a_later_one() {
+fn messages_says_her_newest_was_read_on_the_day_the_person_read_it() {
     let in_messages = |number: u64, text: &str| ChatMessage {
         app: "messages".to_owned(),
         ..said(number, text, 0)
     };
     let mut talk = Talk {
-        apps: AppNames::new([("telegram", "Telegram")]),
+        apps: AppNames::new([]),
         messages: vec![
             in_messages(1, "Morning."),
             in_messages(2, "Morning to you."),
             in_messages(3, "Tea?"),
-            said(5, "From Telegram.", 1),
         ],
-        read: None,
     };
     let screen = |under: &str| {
         json!({"items": [
@@ -151,18 +150,9 @@ fn messages_says_her_newest_was_read_on_the_day_the_person_read_it_or_a_later_on
             {"kind": "note", "text": under},
         ]})
     };
-    // Friday noon in New York, the day before the moment the tests call now.
-    let friday = Timestamp::new("2026-03-06T17:00:00.000Z").unwrap();
-    let read = |number: u64| {
-        Some((
-            MessageId::parse(&format!("conv_a:message-{}", number + 1)).unwrap(),
-            friday.clone(),
-        ))
-    };
-
-    talk.read = read(1);
     assert_eq!(shown(&talk, "messages"), screen("Delivered"));
 
-    talk.read = read(5);
+    // Friday noon in New York, the day before the moment the tests call now.
+    talk.messages[2].read_at = Some(Timestamp::new("2026-03-06T17:00:00.000Z").unwrap());
     assert_eq!(shown(&talk, "messages"), screen("Read Friday, March 6"));
 }

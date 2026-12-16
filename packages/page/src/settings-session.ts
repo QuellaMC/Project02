@@ -1,7 +1,7 @@
 /**
  * The settings verbs a page calls, over the tab's one client: every view
  * and every outcome passes through the settings rules, and the page reads
- * the store. Browser-only like session.ts; the browser suite is its cover.
+ * the store.
  */
 import type {
   AppSignInBody,

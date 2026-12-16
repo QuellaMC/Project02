@@ -1051,11 +1051,15 @@ test("page.phone-read: in her phone's window, under her message in Messages, Del
   await chat.evaluate("window.dispatchEvent(new Event('focus'))");
   await expect(status.locator('b')).toHaveText('Read');
 
-  const {read} = (await wire.phone('mira')) as {
-    readonly read: {readonly at: string};
+  const {conversationId} = await conversationOf(wire, 'mira');
+  const {messages} = (await wire.history(conversationId)) as {
+    readonly messages: readonly {readonly readAt?: string}[];
   };
 
-  await expect(status.locator('time')).toHaveAttribute('datetime', read.at);
+  await expect(status.locator('time')).toHaveAttribute(
+    'datetime',
+    messages.at(-1)?.readAt ?? '',
+  );
   await expect(status.locator('time')).toHaveText(/\d/u);
 
   // A chat short enough to scroll, and each read the chat tells.

@@ -8,6 +8,7 @@ import {
   translator,
   worldKeeper,
 } from './helpers.ts';
+import {character, openaiModels, settingsOf} from './fixtures.ts';
 import {placeholderOf} from './settings-model.ts';
 import {home, operationFor, rowKey} from './settings.ts';
 import type {Settings} from './store.ts';
@@ -23,7 +24,6 @@ import {
   yourLanguageRow,
 } from './translator.ts';
 import type {
-  CharacterSummary,
   ConfigView,
   JsonValue,
   ModelService,
@@ -77,13 +77,6 @@ const languages = {
   es: 'Español',
   fr: 'Français',
   de: 'Deutsch',
-};
-
-const openaiModels = {
-  'gpt-6-astra': 'GPT-6 Astra',
-  'gpt-6.1-sol': 'GPT-6.1 Sol',
-  'gpt-6.1-terra': 'GPT-6.1 Terra',
-  'gpt-6-luna': 'GPT-6 Luna',
 };
 
 /** A service as a view lists it, by its id, name and model field, connected or not. */
@@ -169,29 +162,7 @@ function hersView(words?: JsonValue): OkView {
   };
 }
 
-function settingsOf(
-  views: Readonly<Record<string, ConfigView>>,
-  edits: Readonly<Record<string, string>> = {},
-): Settings {
-  return {
-    screen: {kind: 'window', page: {kind: 'you'}},
-    views: new Map(Object.entries(views)),
-    edits: new Map(Object.entries(edits)),
-    problems: new Map(),
-    phones: new Map(),
-    catalogs: new Map(),
-    needs: new Map(),
-    worlds: new Map(),
-  };
-}
-
-const mira: CharacterSummary = {
-  id: 'mira',
-  displayName: 'Mira',
-  enabled: true,
-  builtIn: true,
-  state: 'ready',
-};
+const mira = character('mira', 'Mira');
 
 describe('the translator in the settings', () => {
   it('shows nothing of the translator until a character of the home speaks another language, and names a language as the browser knows it in that language, or by its tag where it knows none', () => {

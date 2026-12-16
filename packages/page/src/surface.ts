@@ -2,8 +2,7 @@
  * What each surface of the page is made of, the chat and her phone's
  * window alike: one value its components read, the client for the address
  * the page was opened at, and the one stream it follows for as long as the
- * page lives. Browser-only like the sessions built on it: the browser
- * suite is its cover.
+ * page lives.
  */
 import type {GatewayEvent, GatewayReady} from '@project02/wire/contract';
 import {createGatewayClient, type GatewayClient} from '@project02/wire/client';

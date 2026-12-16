@@ -1,5 +1,9 @@
 /** Imports nothing of the page, so the chat, her phone's window and the list of chats build on it alike. */
-import type {ChatMessage, ChatSummary} from '@project02/wire/contract';
+import type {
+  ChatMessage,
+  ChatSummary,
+  GatewayEvent,
+} from '@project02/wire/contract';
 
 export type ChatList = {readonly chats: ReadonlyMap<string, ChatSummary>};
 
@@ -48,18 +52,24 @@ export function messageJoined<Holder extends Holding>(
   return messages === holder.messages ? holder : {...holder, messages};
 }
 
+/** The rows a read reaches, as the daemon's history gives them. */
 export function readSaid<Holder extends Holding>(
   holder: Holder,
-  messageId: string,
-  readAt: string,
+  {reader, messageId, readAt}: Extract<GatewayEvent, {kind: 'chat_read'}>,
 ): Holder {
-  return holder.messages.some(
-    message => message.messageId === messageId && message.readAt !== readAt,
-  )
+  const reached = holder.messages.findIndex(
+    message => message.messageId === messageId,
+  );
+  const takes = (message: ChatMessage, at: number): boolean =>
+    at <= reached &&
+    message.readAt === undefined &&
+    (message.role !== reader.kind || message.speakerId !== reader.id);
+
+  return holder.messages.some(takes)
     ? {
         ...holder,
-        messages: holder.messages.map(message =>
-          message.messageId === messageId ? {...message, readAt} : message,
+        messages: holder.messages.map((message, at) =>
+          takes(message, at) ? {...message, readAt} : message,
         ),
       }
     : holder;

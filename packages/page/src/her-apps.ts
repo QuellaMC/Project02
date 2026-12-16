@@ -32,11 +32,12 @@ import {
 } from './settings.ts';
 import {
   noticed,
-  phonePlugin,
   type Settings,
   type SettingsPage,
   type WebState,
 } from './store.ts';
+
+const phonePlugin = 'phone';
 
 /** The App Store, which her phone comes with: there is nothing of it to set. */
 const appStore = 'store';

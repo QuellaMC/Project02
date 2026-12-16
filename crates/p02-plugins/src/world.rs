@@ -2,23 +2,22 @@
 //! the home keeps, and her body there. Its store is that world's files in
 //! the home, which her host hands it in the place of a store of her own,
 //! beside what her package says of her needs and a way to ask who lives
-//! there now, which every read of the world is told, and to say when it
-//! changed: a call of hers changed it, or a read found it changed by
-//! itself. Before each model call she is told how she is, when there is
-//! anything to say, and then where she is, what is there, who of the others
-//! living there is with her, and where else she can go, and, as something
-//! she read, what each of the world's plugins tells her, and the passages
-//! of the world's lore the person's line brings to mind come back to her as
-//! memories of her own, which the call's record names. Her tools let her go
-//! somewhere, make something where she is, use something there, say what
-//! she starts doing and go to sleep, each read and written under the lease
-//! of the hook that calls it; any but going to sleep wakes her, and using a
-//! thing one of the world's plugins put tells her what the plugin answers,
-//! when it answers. A thing the person left or a plugin put she is told of
-//! as new the first time she is told what is where it is, with the person's
-//! note, and whenever she is told of it, whom it is for when the person
-//! left it for one of those living there; nobody tells her who left it, and
-//! nothing tells her when it is left or taken away.
+//! there now, which every read of the world is told. Before each model call
+//! she is told how she is, when there is anything to say, and then where
+//! she is, what is there, who of the others living there is with her, and
+//! where else she can go, and, as something she read, what each of the
+//! world's plugins tells her, and the passages of the world's lore the
+//! person's line brings to mind come back to her as memories of her own,
+//! which the call's record names. Her tools let her go somewhere, make
+//! something where she is, use something there, say what she starts doing
+//! and go to sleep, each read and written under the lease of the hook that
+//! calls it; any but going to sleep wakes her, and using a thing one of the
+//! world's plugins put tells her what the plugin answers, when it answers.
+//! A thing the person left or a plugin put she is told of as new the first
+//! time she is told what is where it is, with the person's note, and
+//! whenever she is told of it, whom it is for when the person left it for
+//! one of those living there; nobody tells her who left it, and nothing
+//! tells her when it is left or taken away.
 
 use std::fmt;
 use std::sync::Arc;
@@ -68,8 +67,8 @@ pub trait LivingThere: Send + Sync + fmt::Debug {
     /// Each character living in her world now, by her id and her name.
     fn now(&self) -> Vec<CharacterProfile>;
 
-    /// Her world changed: a read of it found that something happened there
-    /// by itself, or a call of hers changed it.
+    /// A call of hers changed her world, or a read of it found something
+    /// happened there by itself or marked something new to her as seen.
     fn changed(&self);
 }
 
@@ -88,7 +87,7 @@ pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>
 /// world's package, is what its living world is made from when it is not
 /// made yet, and brings its plugins and its lore, none when no package of
 /// it is here; and `living_there` says who lives there now, and hears when
-/// a read found the world changed by itself.
+/// the world changed.
 pub(crate) fn factory(
     package: Option<WorldDefinition>,
     needs: Option<NeedsDefinition>,
@@ -242,8 +241,7 @@ impl RuntimePlugin for WorldPlugin {
     /// passages of the world's lore the person's line brings to mind, which
     /// its record names. Telling her is what puts her at the world's first
     /// place while she has none there yet, and what makes a thing new to
-    /// her there seen. A read that found the world changed by itself says
-    /// so once the lease is let go.
+    /// her there seen.
     async fn before_role_model_call(
         &self,
         context: &HookContext,
@@ -259,7 +257,7 @@ impl RuntimePlugin for WorldPlugin {
             Timestamp::now(),
         );
         let told = her.clone();
-        let (herself, here, plugins_told, asleep, passed_over, there, happened) =
+        let (herself, here, plugins_told, asleep, passed_over, there, changed) =
             leased(store(context)?, move |files| {
                 let there = living_there.now();
                 let mut living = LivingWorld::read(
@@ -282,12 +280,12 @@ impl RuntimePlugin for WorldPlugin {
                     living.is_asleep(),
                     living.passed_over().to_vec(),
                     there,
-                    living.happened_by_itself(),
+                    living.changed_while_read(),
                 ))
             })
             .await?;
 
-        if happened {
+        if changed {
             self.living_there.changed();
         }
 
@@ -334,9 +332,7 @@ impl RuntimePlugin for WorldPlugin {
     }
 
     /// Answers a call of hers under a lease of her world's files: what she
-    /// did there, or, refused, why not, in a sentence she reads. A call that
-    /// changed her world says so once the lease is let go, and so does a
-    /// read that found it changed by itself, whatever the call came to.
+    /// did there, or, refused, why not, in a sentence she reads.
     async fn handle_tool_call(
         &self,
         call: &ToolCall,
@@ -362,12 +358,12 @@ impl RuntimePlugin for WorldPlugin {
             )?;
             let answered = request.run(files, &mut living, &her, &there, &now);
 
-            Ok((answered, living.happened_by_itself()))
+            Ok((answered, living.changed_while_read()))
         })
         .await;
         let answered = match ran {
-            Ok((answered, happened)) => {
-                if happened || answered.is_ok() {
+            Ok((answered, changed)) => {
+                if changed || answered.is_ok() {
                     self.living_there.changed();
                 }
 
