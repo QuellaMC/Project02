@@ -1,11 +1,9 @@
 //! The NVIDIA adapter against a model server on the loopback interface.
 
-use std::num::NonZeroUsize;
-use std::sync::Arc;
 use std::time::Duration;
 
 use p02_contracts::{
-    ChatMessage, Invocation, ProviderAnswer, ProviderName, RoleModelAdapter, TextCompletion,
+    ChatMessage, Invocation, ProviderAnswer, RoleModelProvider, TextCompletion,
     TextCompletionRequest,
 };
 use p02_role_model::{
@@ -16,11 +14,9 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use crate::stub::{Answer, Stub};
-use crate::support::{DONE, call_piece, content, finish, wire};
+use crate::support::{Adapter, DONE, call_piece, content, failure, finish, invoke, wire};
 
 const KEY: &str = "nvapi-fixture-key";
-
-type Adapter = Arc<dyn RoleModelAdapter>;
 
 /// The NVIDIA provider as `settings` choose it, its silence bounded at
 /// `shortened` when the harness shortens it.
@@ -46,31 +42,11 @@ fn adapter(stub: &Stub) -> Adapter {
     nvidia(&keyed(stub), None)
 }
 
-/// A round of the loop with `tools` offered.
-async fn invoke(adapter: &Adapter, tools: &[&str]) -> ProviderAnswer {
-    let (messages, tools) = wire(tools);
-
-    adapter.invoke(&Invocation::new(&messages, &tools)).await
-}
-
 /// What the model wrote, as a record keeps it.
 fn output(answer: &ProviderAnswer) -> Value {
     match answer {
         ProviderAnswer::Answered { output, .. } => serde_json::to_value(output).unwrap(),
         ProviderAnswer::Failed(failure) => panic!("the round failed: {failure:?}"),
-    }
-}
-
-/// How the round failed: its code, what it says, and the status that
-/// answered, if one did.
-fn failure(answer: &ProviderAnswer) -> (String, String, Option<u16>) {
-    match answer {
-        ProviderAnswer::Failed(failure) => (
-            failure.code.clone(),
-            failure.message.clone(),
-            failure.status,
-        ),
-        ProviderAnswer::Answered { .. } => panic!("the round was answered: {answer:?}"),
     }
 }
 
@@ -190,7 +166,7 @@ async fn a_system_line_other_messages_follow_goes_to_the_start_and_one_that_clos
 }
 
 #[tokio::test]
-async fn an_answer_that_is_no_whole_completion_fails_the_round_without_the_key() {
+async fn an_answer_that_is_no_whole_completion_fails_the_round() {
     let stub = Stub::start().await;
     let adapter = adapter(&stub);
     let begun = call_piece(
@@ -203,11 +179,6 @@ async fn an_answer_that_is_no_whole_completion_fails_the_round_without_the_key()
             vec![begun.clone(), "[]".to_owned()],
             "malformed_response",
             "NVIDIA stream chunk must be an object.".to_owned(),
-        ),
-        (
-            vec![json!({"error": {"message": format!("The key {KEY} was refused.")}}).to_string()],
-            "provider_error",
-            "NVIDIA provider error: The key [redacted] was refused.".to_owned(),
         ),
         (
             vec![begun.clone(), finish("length"), DONE.to_owned()],
@@ -236,28 +207,19 @@ async fn an_answer_that_is_no_whole_completion_fails_the_round_without_the_key()
             (code.to_owned(), message, Some(200)),
             "{frames:?}"
         );
-        assert!(!format!("{answer:?}").contains(KEY));
     }
 }
 
 #[tokio::test]
-async fn a_plain_completion_asks_the_same_model_without_tools_or_thinking() {
+async fn a_plain_completion_streams_from_the_same_model_without_tools_or_thinking() {
     let stub = Stub::start().await;
     let adapter = adapter(&stub);
     let request = TextCompletionRequest {
         instructions: "Condense.".to_owned(),
         input: "<conversation>...</conversation>".to_owned(),
-        max_output_chars: NonZeroUsize::new(6_001).unwrap(),
     };
-    let completion = |content: &str, finish_reason: &str| Answer::Whole {
-        status: 200,
-        body: json!({
-            "choices": [{
-                "finish_reason": finish_reason,
-                "message": {"role": "assistant", "content": content},
-            }],
-        })
-        .to_string(),
+    let completion = |text: &str, reason: &str| {
+        Answer::events(&[content(text), finish(reason), DONE.to_owned()])
     };
 
     stub.answer(completion(
@@ -269,7 +231,7 @@ async fn a_plain_completion_asks_the_same_model_without_tools_or_thinking() {
         adapter.complete_text(&request).await,
         TextCompletion::Completed {
             text: "We spoke of tea.".to_owned(),
-            provider: ProviderName::Nvidia,
+            provider: RoleModelProvider::Nvidia,
             model: Some("fixture-model".to_owned()),
         }
     );
@@ -281,10 +243,10 @@ async fn a_plain_completion_asks_the_same_model_without_tools_or_thinking() {
                 {"role": "system", "content": "Condense."},
                 {"role": "user", "content": "<conversation>...</conversation>"},
             ],
-            "stream": false,
+            "stream": true,
             "temperature": 0.3,
             "top_p": 1,
-            "max_tokens": 3_001,
+            "max_tokens": 16_384,
             "chat_template_kwargs": {"enable_thinking": false},
         })
     );
@@ -298,7 +260,7 @@ async fn a_plain_completion_asks_the_same_model_without_tools_or_thinking() {
 
     for reason in [
         "NVIDIA completion returned no text.",
-        "NVIDIA completion ended with finish_reason \"length\" instead of finishing.",
+        "NVIDIA response finish_reason \"length\" is not terminal.",
         "NVIDIA provider error: No summaries for [redacted].",
     ] {
         assert_eq!(

@@ -7,7 +7,6 @@ rust-version.workspace = true
 [dependencies]
 async-trait.workspace = true
 futures-util.workspace = true
-jiff.workspace = true
 p02-characters.workspace = true
 p02-contracts.workspace = true
 p02-core.workspace = true
@@ -20,6 +19,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 
 [dev-dependencies]
+jiff.workspace = true
 p02-phone.workspace = true
 p02-shared = { workspace = true, features = ["http"] }
 p02-wire.workspace = true

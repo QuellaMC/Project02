@@ -45,7 +45,7 @@ const utc = {TZ: 'UTC'};
 const pinging = {...utc, PROJECT02_TEST_DURATIONS: 'ping=500'};
 /** Alarm a1's line in her note when it rings late: its ring was set for a long-gone morning. */
 const lateAlarm =
-  'Clock, Alarm: Wake Sam (set for Monday, January 5, at 07:00).';
+  'Clock, Alarm: Wake Sam (set for Monday, January 5, 2026, at 07:00).';
 /** Messages as a client reads it on her phone: the app she and the person write to each other in, which every phone comes with. */
 const messagesApp = {
   id: 'messages',
@@ -774,7 +774,7 @@ it("phone.not-waking: a ring an app keeps that does not say it wakes her is told
     frameOf('turn_completed', {status: 'completed'}),
   );
   expect(openingOf(model.requests.at(-1))).toEqual(
-    ringing('Notes, Note (set for Monday, January 5, at 08:00).'),
+    ringing('Notes, Note (set for Monday, January 5, 2026, at 08:00).'),
   );
 });
 

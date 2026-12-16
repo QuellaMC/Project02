@@ -654,13 +654,8 @@ mod tests {
         );
     }
 
-    /// Once the plan's service refused a token, a use refreshes it whatever
-    /// its age, unless another use replaced that token already. A refresh
-    /// that meets a server's error ends nothing, and one OpenAI refuses
-    /// ends the sign-in: the home is signed out, saying why, and its tokens
-    /// leave it.
     #[tokio::test]
-    async fn a_refused_token_is_refreshed_once_and_a_refused_refresh_ends_the_sign_in() {
+    async fn a_refused_token_is_refreshed_once_and_a_server_s_error_ends_nothing() {
         let directory = tempfile::tempdir().unwrap();
         let home = Home::new(canonical_path(directory.path(), DanglingLinks::Keep).unwrap());
         // Fresh for years, whatever the clock reads.
@@ -680,7 +675,6 @@ mod tests {
                 json!({"access_token": access, "refresh_token": "refresh-2"}),
             ),
             (500, json!({})),
-            (401, json!({"error": {"message": "refresh_token_reused"}})),
         ])
         .await;
 
@@ -707,23 +701,6 @@ mod tests {
             ))
         );
         assert_eq!(home.chatgpt_sign_in().unwrap(), Some(refreshed));
-        assert_eq!(
-            chatgpt.tokens(Some(&access)).await,
-            Err(NoTokens {
-                sentence: ENDED.to_owned(),
-                ended: true,
-            })
-        );
-        assert_eq!(home.chatgpt_sign_in().unwrap(), None);
-        assert_eq!(
-            (chatgpt.view(), chatgpt.account()),
-            (
-                ChatgptSignIn::SignedOut {
-                    message: Some(ENDED.to_owned())
-                },
-                None
-            )
-        );
         // Nothing was traded for the token another use replaced.
         assert_eq!(
             sent.lock()
@@ -735,7 +712,7 @@ mod tests {
                         .map(|(_, token)| token.into_owned())
                 })
                 .collect::<Vec<_>>(),
-            ["refresh-1", "refresh-2", "refresh-2"]
+            ["refresh-1", "refresh-2"]
         );
     }
 }

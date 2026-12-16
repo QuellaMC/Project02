@@ -8,7 +8,7 @@ use std::fmt;
 use std::time::Duration;
 
 use p02_contracts::{
-    ModelOutput, ProviderAnswer, ProviderFailure, ProviderName, TextCompletion, TokenUsage,
+    ModelOutput, ProviderAnswer, ProviderFailure, RoleModelProvider, TextCompletion, TokenUsage,
     WrittenCall, scrub_reasoning_blocks,
 };
 use p02_shared::credential_header;
@@ -130,7 +130,7 @@ pub(crate) fn completion_text(text: &str) -> Result<String, String> {
 }
 
 pub(crate) fn completed(
-    provider: ProviderName,
+    provider: RoleModelProvider,
     model: &str,
     text: Result<String, String>,
 ) -> TextCompletion {
@@ -317,7 +317,7 @@ pub(crate) enum Failure {
 impl Failure {
     /// The failure as the round and the person are told it, after the
     /// service's name.
-    pub(crate) fn message(self) -> String {
+    fn message(self) -> String {
         match self {
             Self::TimedOut(window) => {
                 format!("provider request timed out after {}ms.", window.as_millis())
@@ -482,10 +482,7 @@ pub(crate) async fn streamed<F: Fold>(
 }
 
 /// The whole body, each piece within the window.
-pub(crate) async fn read_all(
-    mut response: Response,
-    silence: &mut Silence,
-) -> Result<Vec<u8>, Failure> {
+async fn read_all(mut response: Response, silence: &mut Silence) -> Result<Vec<u8>, Failure> {
     let mut body = Vec::new();
 
     while let Some(chunk) = next_chunk(&mut response, silence).await? {

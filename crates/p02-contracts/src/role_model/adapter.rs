@@ -1,8 +1,7 @@
 use std::fmt;
-use std::num::NonZeroUsize;
 
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
+use p02_wire::RoleModelProvider;
 
 use crate::role_model::answer::ProviderAnswer;
 use crate::role_model::chat::{ChatCompletionTool, ChatMessage};
@@ -112,21 +111,11 @@ impl<'a> Invocation<'a> {
     }
 }
 
-/// A provider a model call can go to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProviderName {
-    Openai,
-    Anthropic,
-    Nvidia,
-}
-
 /// A plain completion request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextCompletionRequest {
     pub instructions: String,
     pub input: String,
-    pub max_output_chars: NonZeroUsize,
 }
 
 /// How a plain completion ended.
@@ -134,7 +123,7 @@ pub struct TextCompletionRequest {
 pub enum TextCompletion {
     Completed {
         text: String,
-        provider: ProviderName,
+        provider: RoleModelProvider,
         model: Option<String>,
     },
     /// The provider failed, and says why.

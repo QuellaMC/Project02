@@ -10,7 +10,6 @@ import {
 } from './harness/home.ts';
 import {
   calling,
-  completion,
   headed,
   messagesOf,
   reply,
@@ -271,7 +270,7 @@ it('model.continued-session-summary: once a session continues, its summary is a 
     reply('One.'),
     reply('Two.'),
     reply('Three.'),
-    completion('We spoke of one and two.'),
+    reply('We spoke of one and two.'),
     reply('Four.'),
   );
 

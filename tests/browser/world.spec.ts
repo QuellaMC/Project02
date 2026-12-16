@@ -10,7 +10,6 @@ import {
 } from '../conformance/harness/home.ts';
 import {
   calling,
-  completion,
   reply,
   startModelServer,
   type ModelServer,
@@ -55,7 +54,7 @@ const minato = {
 };
 
 /** Minato's names in English, in the order her translator is asked for them: the world's, then each place's and its things'. */
-const inEnglish = completion(
+const inEnglish = reply(
   JSON.stringify(['The Harbour Town', 'Her Room', 'Bed', 'The Café']),
 );
 
@@ -475,7 +474,7 @@ test("page.world-both-forms: for a character who speaks another language than th
   const head = page.locator('.world-place-top');
 
   model.answer(
-    completion(JSON.stringify(['ハチミツの瓶', 'トーストにどうぞ。'])),
+    reply(JSON.stringify(['ハチミツの瓶', 'トーストにどうぞ。'])),
     inEnglish,
   );
   await wireOf(daemon).leaveThing('kana', {
@@ -609,7 +608,7 @@ test('page.world-kept: a line of the journal her world keeper wrote from her wor
     calling(['world_go', {place: 'studio'}]),
     reply('At the studio.'),
     reply('Making tea.'),
-    completion(JSON.stringify([{do: 'make', name: 'Tea', kind: 'drink'}])),
+    reply(JSON.stringify([{do: 'make', name: 'Tea', kind: 'drink'}])),
   );
   await say('Where are you?', 'where');
   await say('What are you up to?', 'up');

@@ -1,8 +1,5 @@
-//! Every sentence the runtime itself says to the model, said to the
-//! character about her own situation, in the second person: the model is
-//! the character, never an assistant narrating one. Where the sentences go
-//! is the renderer's to decide; the words are here alone, so tuning them is
-//! one edit.
+//! What is said to her here is said about her own situation, in the second
+//! person: the model is the character, never an assistant narrating one.
 
 use std::num::NonZeroUsize;
 use std::time::Duration;
@@ -47,9 +44,19 @@ impl<'a> Person<'a> {
         }
     }
 
-    fn name(self) -> String {
+    #[must_use]
+    pub fn name(self) -> String {
         match self {
             Self::Unnamed => "they".to_owned(),
+            Self::Named(name) => name.to_string(),
+        }
+    }
+
+    /// What a request to another model calls them, where "they" names no one.
+    #[must_use]
+    pub fn called(self) -> String {
+        match self {
+            Self::Unnamed => "the person".to_owned(),
             Self::Named(name) => name.to_string(),
         }
     }
@@ -237,7 +244,7 @@ fn rang_lines(rang: &[(Rang, Told)], at: &Told) -> String {
             let when = if set_for.wall.date() == at.wall.date() {
                 set_for.wall.strftime("%H:%M").to_string()
             } else {
-                set_for.wall.strftime("%A, %B %-d, at %H:%M").to_string()
+                day_and_time(set_for)
             };
 
             match &ring.body {
@@ -268,7 +275,8 @@ pub(crate) fn past_ringing_note(at: &Told, rang: &[(Rang, Told)]) -> String {
 
 /// The day of `at` in words, as she is told it: Friday, November 6, 2026,
 /// its year the plain number, and no year where her world counts none.
-fn date(at: &Told) -> String {
+#[must_use]
+pub fn date(at: &Told) -> String {
     let day = at.wall.strftime("%A, %B %-d");
 
     match at.year {
@@ -330,10 +338,7 @@ pub fn summarizer_instructions(
     max_output_chars: NonZeroUsize,
     recollection: Recollection,
 ) -> String {
-    let user = match person {
-        Person::Unnamed => "the person".to_owned(),
-        Person::Named(name) => name.to_string(),
-    };
+    let user = person.called();
     let mut sentences = vec![
         format!(
             "Condense the earlier part of a conversation between {user} and {character} into \

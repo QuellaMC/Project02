@@ -1,14 +1,19 @@
 //! The world the tests build: a turn's event and context, Mira, and the
 //! pieces of a streamed answer.
 
+use std::sync::Arc;
+
 use p02_characters::{Persona, discover};
 use p02_contracts::{
     ChatCompletionTool, ChatMessage, ChatToolFunction, ConversationTurn, DecisionContext,
-    PluginToolDefinition, ProvidedTool, ToolInputContract,
+    Invocation, PluginToolDefinition, ProvidedTool, ProviderAnswer, RoleModelAdapter,
+    ToolInputContract,
 };
 use p02_core::{AppNames, EventId, EventIdentity, SpeakerName, Timestamp, TraceId};
 use p02_shared::Identifier;
 use serde_json::json;
+
+pub(crate) type Adapter = Arc<dyn RoleModelAdapter>;
 
 pub(crate) fn id(text: &str) -> Identifier {
     Identifier::new(text).unwrap()
@@ -81,6 +86,23 @@ pub(crate) fn wire(tools: &[&str]) -> (Vec<ChatMessage>, Vec<ChatCompletionTool>
         .collect();
 
     (messages, tools)
+}
+
+pub(crate) async fn invoke(adapter: &Adapter, tools: &[&str]) -> ProviderAnswer {
+    let (messages, tools) = wire(tools);
+
+    adapter.invoke(&Invocation::new(&messages, &tools)).await
+}
+
+pub(crate) fn failure(answer: &ProviderAnswer) -> (String, String, Option<u16>) {
+    match answer {
+        ProviderAnswer::Failed(failure) => (
+            failure.code.clone(),
+            failure.message.clone(),
+            failure.status,
+        ),
+        ProviderAnswer::Answered { .. } => panic!("the round was answered: {answer:?}"),
+    }
 }
 
 /// An earlier turn: the person's line and Mira's reply.

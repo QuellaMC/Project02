@@ -24,7 +24,7 @@ import {
   erred,
   inputOf,
   planResponded,
-  respondedWhole,
+  responded,
   saying,
 } from './harness/responses.ts';
 import {converse, saveConfig, wireOf, type Wire} from './harness/wire.ts';
@@ -188,7 +188,7 @@ it("connections.asked: her app's question is asked through the connection the pe
   ).toEqual({status: 'ok'});
   model.answer(
     calling(asking('And then?')),
-    respondedWhole(saying('Open the curtains.')),
+    responded(saying('Open the curtains.')),
     reply('Curtains.'),
   );
   await say('Ask again.', 'api');

@@ -5,7 +5,6 @@ import {frameOf, openEvents, type Events} from './harness/events.ts';
 import {characterJson, configJson, createHome} from './harness/home.ts';
 import {
   calling,
-  completion,
   finish,
   reply,
   startModelServer,
@@ -323,9 +322,9 @@ it('connectors.telegram-translated: a message of hers that has a translation is 
 
   await run.printed('Telegram: @kana_bot answers for Kana.');
   model.answer(
-    completion('お茶はいかが？'),
+    reply('お茶はいかが？'),
     reply('いただきます。'),
-    completion('I would love some.'),
+    reply('I would love some.'),
   );
   telegram.push(kanaBot.token, messageFrom(alice, 1, 'Some tea?'));
   await telegram.shows(kanaBot.token, alice.id, posted);

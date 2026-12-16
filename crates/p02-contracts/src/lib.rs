@@ -31,7 +31,7 @@ pub use output::{
     CuratedSectionError, HookReport, HookStatus, PluginContextItem, PluginCuratedSection,
     SourceReference, SourceReferenceError, contains_forbidden_control_character, within_limits,
 };
-pub use p02_wire::{AccessLevel, AccessName};
+pub use p02_wire::{AccessLevel, AccessName, RoleModelProvider};
 pub use plugin::{
     FactoryInput, Hook, PluginError, PluginFactory, Registration, RegistrationError, RuntimePlugin,
     SetupCheck,
@@ -42,9 +42,9 @@ pub use role_model::{
     DecisionContext, DecisionRejection, DecisionRejectionReason, DecisionResult,
     DuplicateToolError, Invocation, ModelOutput, ModelToolCall, ModelToolDefinition, Occasion,
     PLUGIN_LIST_TOOL, ParseModelToolCallError, PluginToolDefinition, PluginToolDefinitions,
-    ProviderAnswer, ProviderFailure, ProviderName, Rang, RoleModelAdapter, RuntimeNote,
-    SEND_MESSAGE, TextCompletion, TextCompletionRequest, TokenUsage, ToolCallResult, ToolRound,
-    WrittenCall, scrub_reasoning_blocks,
+    ProviderAnswer, ProviderFailure, Rang, RoleModelAdapter, RuntimeNote, SEND_MESSAGE,
+    TextCompletion, TextCompletionRequest, TokenUsage, ToolCallResult, ToolRound, WrittenCall,
+    scrub_reasoning_blocks,
 };
 pub use schema::{InputContractError, ToolInputContract, ToolInputRejection};
 pub use tool::{

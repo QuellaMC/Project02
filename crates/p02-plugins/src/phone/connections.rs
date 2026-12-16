@@ -8,7 +8,6 @@
 //! reaches the app.
 
 use std::fmt;
-use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -27,7 +26,7 @@ const QUESTION: Duration = Duration::from_secs(90);
 
 /// The most characters of an answer an app is handed: at four bytes each
 /// at most, they keep within a string of the phone's JSON limits, 16 KiB.
-const ANSWER_CHARS: NonZeroUsize = NonZeroUsize::new(4_096).expect("4,096 is not zero");
+const ANSWER_CHARS: usize = 4_096;
 
 const STOPPED: &str = "The question was stopped before it was answered.";
 
@@ -88,7 +87,6 @@ pub(super) async fn answered(
     let request = TextCompletionRequest {
         instructions: instructions(question),
         input: question.input().to_owned(),
-        max_output_chars: ANSWER_CHARS,
     };
     let asked = tokio::time::timeout(
         QUESTION,
@@ -106,7 +104,7 @@ pub(super) async fn answered(
 
     match answered {
         Ok(Ok(text)) => Ok(Answer {
-            text: p02_shared::within(&text, ANSWER_CHARS.get()),
+            text: p02_shared::within(&text, ANSWER_CHARS),
         }),
         Ok(Err(Unanswered::NotConnected(connection))) => Err(format!(
             "This app is signed in with {} {connection}, which is no longer connected. Ask {} \
