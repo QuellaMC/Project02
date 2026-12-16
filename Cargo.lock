@@ -2994,7 +2994,6 @@ dependencies = [
  "form_urlencoded",
  "hyper",
  "hyper-util",
- "jsonschema",
  "p02-app",
  "p02-characters",
  "p02-config",
