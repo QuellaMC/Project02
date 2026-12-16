@@ -1,6 +1,3 @@
-//! The daemon and the connector, each on a thread of its own in this
-//! process, and the one order that stops them.
-
 use std::convert::Infallible;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,53 +12,38 @@ use tokio_util::sync::CancellationToken;
 
 use crate::lines::{Log, daemon_console};
 
-/// The daemon's log, in the logs folder.
 pub const DAEMON_LOG: &str = "daemon.log";
 
-/// The connector's log, beside the daemon's.
 pub const CONNECTOR_LOG: &str = "telegram.log";
 
-/// How long the connector is given once its stop is cancelled. It drops
-/// every call in flight, so it ends at once; one that hangs must not keep
-/// the daemon from its own stop.
+/// The connector drops every call in flight, so it ends at once; one that
+/// hangs must not keep the daemon from its own stop.
 pub const CONNECTOR_GRACE: Duration = Duration::from_secs(5);
 
-/// How long the daemon is given once its stop is cancelled, to finish what
-/// is in flight. A reply being written commits within seconds; a turn
-/// parked on a confirmation can wait minutes, which nobody quitting an app
-/// will, and the process's end is the crash the runtime recovers from.
+/// A reply being written commits within seconds; a turn parked on a
+/// confirmation can wait minutes, which nobody quitting an app will, and the
+/// process's end is the crash the runtime recovers from.
 pub const DAEMON_GRACE: Duration = Duration::from_secs(20);
 
-/// The daemon and the connector, until [`Running::stop`].
 #[derive(Debug)]
 pub struct Running {
     daemon: Service,
     connector: Service,
 }
 
-/// One of the two on its thread: the stop it listens for, and a channel
-/// that disconnects when the thread ends, however it ends.
 #[derive(Debug)]
 struct Service {
     stop: CancellationToken,
     ended: Receiver<Infallible>,
 }
 
-/// Starts the daemon on `home`, making a store there as `serve --init`
-/// does, the person having consented by installing, and the connector
-/// beside it, which finds the daemon by the home's record; their lines go
-/// to [`DAEMON_LOG`] and [`CONNECTOR_LOG`] in `logs`. Answers the two
-/// running, and the address the daemon says, its own or that of the daemon
-/// already holding the home, on a channel that disconnects without one when
-/// the daemon ends before it serves.
-///
-/// A daemon already started is stopped before an error is answered.
 pub fn start(home: PathBuf, logs: &Path) -> io::Result<(Running, Receiver<String>)> {
     let daemon_log = Log::begin(logs.join(DAEMON_LOG));
     let connector_log = Log::begin(logs.join(CONNECTOR_LOG));
     let (said, address) = mpsc::channel();
     let flags = ServeFlags {
         store: Some(home.clone()),
+        // Installing the app was the person's consent to a store.
         init: true,
     };
     let daemon = Service::spawn("daemon", move |stop| {
@@ -81,9 +63,8 @@ pub fn start(home: PathBuf, logs: &Path) -> io::Result<(Running, Receiver<String
 }
 
 impl Running {
-    /// Stops the two in the order that loses nothing: the connector first,
-    /// while the daemon still answers it, then the daemon, each given its
-    /// grace. One past its grace is left to the process's end.
+    /// The connector first, while the daemon still answers it: the order
+    /// that loses nothing.
     pub fn stop(self) {
         self.connector.stop_within(CONNECTOR_GRACE);
         self.daemon.stop_within(DAEMON_GRACE);
@@ -91,7 +72,6 @@ impl Running {
 }
 
 impl Service {
-    /// Runs `work` on a thread named `name`, with the stop it listens for.
     fn spawn(
         name: &str,
         work: impl FnOnce(CancellationToken) + Send + 'static,
@@ -117,8 +97,6 @@ impl Service {
     }
 }
 
-/// The connector of `home`, its lines in `log`, on a thread and a runtime
-/// of its own until its stop.
 fn connector(home: PathBuf, log: Log) -> io::Result<Service> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

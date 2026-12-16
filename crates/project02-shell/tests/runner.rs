@@ -1,6 +1,3 @@
-//! The runner on a temporary home, with no window and the test provider
-//! off: the daemon and the connector started and stopped in their order, a
-//! home the store refuses, and a home another daemon holds.
 #![expect(
     clippy::unwrap_used,
     reason = "a test, and the world it builds, fail by panicking, as in the unit tests"
@@ -18,11 +15,8 @@ use p02_shared::{
 use project02_shell::run::{CONNECTOR_GRACE, CONNECTOR_LOG, DAEMON_LOG, start};
 use tempfile::TempDir;
 
-/// How long a test waits for what it expects before it fails.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// A folder of the test's own, spelled canonically as the daemon spells its
-/// home, for the home and the logs; it goes with the test.
 struct World {
     _directory: TempDir,
     root: PathBuf,
@@ -43,20 +37,17 @@ impl World {
         self.root.join("home")
     }
 
-    /// The logs folder `name`, one for each start.
     fn logs(&self, name: &str) -> PathBuf {
         self.root.join(name)
     }
 }
 
-/// The origin and the token of the address a daemon says.
 fn parts(address: &str) -> (&str, &str) {
     address
         .split_once("/#token=")
         .expect("an address holds its token in the fragment")
 }
 
-/// The status `GET /api/health` answers with the address's token.
 fn health(address: &str) -> u16 {
     let (origin, token) = parts(address);
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -78,7 +69,6 @@ fn health(address: &str) -> u16 {
     })
 }
 
-/// Waits until the log at `path` holds `line`.
 fn wait_for_line(path: &Path, line: &str) {
     let deadline = Instant::now() + PATIENCE;
 
