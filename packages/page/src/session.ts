@@ -11,8 +11,10 @@
 import type {
   Answer,
   GatewayEvent,
+  NotificationsOutcome,
   PendingConfirmation,
   PhoneOutcome,
+  StartOutcome,
   WorldOutcome,
 } from '@project02/wire/contract';
 import {
@@ -89,6 +91,10 @@ export type Session = SettingsVerbs & {
   /** Answers a pairing request: whether the daemon took the answer, which the stream then settles. */
   readonly settlePairing: (code: string, decision: Answer) => Promise<boolean>;
   readonly start: (characterId: string) => Promise<void>;
+  readonly setNotifications: (
+    conversationId: string,
+    on: boolean,
+  ) => Promise<void>;
   /** Opens her phone or her world in its window, or closes that window while it shows hers. */
   readonly toggleWindow: (herWindow: HerWindow, characterId: string) => void;
   /** Half a second after the ask with this key ended in front of the dock. */
@@ -377,19 +383,10 @@ export function createSession(address: string): Session {
         return false;
       }
     },
-    async start(characterId) {
-      apply(noticeSpent);
-
-      try {
-        const outcome = await client.startCharacter(characterId);
-
-        if (outcome.status === 'refused') {
-          apply(current => noticed(current, outcome.message));
-        }
-      } catch (error: unknown) {
-        apply(current => noticed(current, problem(error)));
-      }
-    },
+    start: characterId =>
+      noticeWhatFails(apply, () => client.startCharacter(characterId)),
+    setNotifications: (conversationId, on) =>
+      noticeWhatFails(apply, () => client.setNotifications(conversationId, on)),
     toggleWindow: windows.toggle,
     dockStepped(key) {
       apply(current => dockStepped(current, key));
@@ -398,6 +395,24 @@ export function createSession(address: string): Session {
       apply(current => dockWaited(current, key));
     },
   };
+}
+
+/** A verb whose answer the stream then shows. */
+async function noticeWhatFails(
+  apply: Sending['apply'],
+  call: () => Promise<StartOutcome | NotificationsOutcome>,
+): Promise<void> {
+  apply(noticeSpent);
+
+  try {
+    const outcome = await call();
+
+    if (outcome.status === 'refused' || outcome.status === 'failed') {
+      apply(current => noticed(current, outcome.message));
+    }
+  } catch (error: unknown) {
+    apply(current => noticed(current, problem(error)));
+  }
 }
 
 /**
@@ -851,6 +866,7 @@ function refusedSession(message: string): Session {
     answer: () => Promise.resolve(false),
     settlePairing: () => Promise.resolve(false),
     start: nothing,
+    setNotifications: nothing,
     toggleWindow: () => undefined,
     dockStepped: () => undefined,
     dockWaited: () => undefined,

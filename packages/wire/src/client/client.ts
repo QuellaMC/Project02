@@ -28,6 +28,8 @@ import {
   type LeaveThingBody,
   type LeaveThingOutcome,
   type NeedsOutcome,
+  type NotificationsBody,
+  type NotificationsOutcome,
   type OpenConversationBody,
   type OpenOutcome,
   type PairingRequest,
@@ -303,6 +305,11 @@ export type GatewayClient = {
     messageId: string,
     options?: GatewayCallOptions,
   ): Promise<ReadOutcome>;
+  setNotifications(
+    conversationId: string,
+    on: boolean,
+    options?: GatewayCallOptions,
+  ): Promise<NotificationsOutcome>;
   pendingConfirmations(
     options?: GatewayCallOptions,
   ): Promise<readonly PendingConfirmation[]>;
@@ -517,6 +524,12 @@ export function createGatewayClient(
       route.post<ReadOutcome>(
         `/api/conversations/${segment(conversationId)}/read`,
         {messageId} satisfies ReadBody,
+        callOptions,
+      ),
+    setNotifications: (conversationId, on, callOptions) =>
+      route.post<NotificationsOutcome>(
+        `/api/conversations/${segment(conversationId)}/notifications`,
+        {on} satisfies NotificationsBody,
         callOptions,
       ),
     pendingConfirmations: callOptions =>

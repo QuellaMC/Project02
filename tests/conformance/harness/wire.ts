@@ -261,6 +261,13 @@ export function wireOf(daemon: Address) {
         'ReadOutcome',
         {messageId},
       ),
+    notifications: (conversationId: string, on: boolean) =>
+      call(
+        'POST',
+        `/api/conversations/${segment(conversationId)}/notifications`,
+        'NotificationsOutcome',
+        {on},
+      ),
     pending: () =>
       call('GET', '/api/confirmations', {listOf: 'PendingConfirmation'}),
     answer: (confirmationId: string, decision: Decision) =>

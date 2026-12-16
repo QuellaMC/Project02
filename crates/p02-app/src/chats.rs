@@ -1,9 +1,10 @@
 //! The home's chats while the daemon runs: every chat loaded at its start,
 //! its log under its writer behind one lock, which a post holds from its
 //! first step to its last, so posts to one chat never interleave and its
-//! lines keep the order they came in, and a read mark while it appends; a
-//! chat that cannot be used is left out, and said to the characters it may
-//! be theirs. Every message, the person's and hers, goes through one post.
+//! lines keep the order they came in, and a read mark or a change of
+//! notifications while it appends; a chat that cannot be used is left out,
+//! and said to the characters it may be theirs. Every message, the
+//! person's and hers, goes through one post.
 //! The person reads her messages from their client, and she reads theirs
 //! as her turn takes one; a history page, her phone's Messages and her
 //! rings read each chat as its last append left it, never waiting on a
@@ -21,8 +22,8 @@ use p02_runtime::Taken;
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
 use p02_store::{ChatState, ChatView, ChatWriter, Home, NewMessage, StorageError, StoredMessage};
 use p02_wire::{
-    ChatSummary, Event, HistoryOutcome, HistoryRefusal, OpenOutcome, OpenRefusal, ReadOutcome,
-    ReadRefusal, SubmitOutcome, TurnRefusal,
+    ChatSummary, Event, HistoryOutcome, HistoryRefusal, NotificationsOutcome, NotificationsRefusal,
+    OpenOutcome, OpenRefusal, ReadOutcome, ReadRefusal, SubmitOutcome, TurnRefusal,
 };
 
 use crate::daemon::{Daemon, World, blocking};
@@ -195,11 +196,13 @@ impl Chat {
     }
 
     fn summary(&self) -> ChatSummary {
+        let person = Member::local_user();
+
         self.view.read(|state| ChatSummary {
             conversation_id: self.conversation.id().clone(),
             members: self.conversation.members().to_vec(),
-            unread: u32::try_from(state.unread_by(&Member::local_user()).count())
-                .unwrap_or(u32::MAX),
+            unread: u32::try_from(state.unread_by(&person).count()).unwrap_or(u32::MAX),
+            notifications: state.notifications_on(&person),
             newest: state
                 .messages()
                 .last()
@@ -208,13 +211,11 @@ impl Chat {
     }
 
     fn message_event(&self, message: &StoredMessage) -> Event {
-        Event::ChatMessage {
+        self.view.read(|state| Event::ChatMessage {
             conversation_id: self.conversation.id().clone(),
-            message: self
-                .view
-                .read(|state| history::shown(&self.conversation, state, message)),
-            notify: notifies(message),
-        }
+            message: history::shown(&self.conversation, state, message),
+            notify: notifies(state, message),
+        })
     }
 }
 
@@ -350,6 +351,35 @@ impl Daemon {
                     ReadOutcome::Ok
                 }
                 Err(error) => ReadOutcome::Failed {
+                    message: error_sentence(&error),
+                },
+            },
+        )
+        .await
+    }
+
+    pub async fn set_notifications(&self, conversation: &str, on: bool) -> NotificationsOutcome {
+        let Some((chat, _)) = self.person_chat(conversation) else {
+            return NotificationsOutcome::Refused {
+                reason: NotificationsRefusal::UnknownConversation,
+                message: no_conversation(conversation),
+            };
+        };
+        let mut log = Arc::clone(&chat.log).lock_owned().await;
+        let daemon = self.clone();
+
+        blocking(
+            move || match log.set_notifications(&Member::local_user(), on, Timestamp::now()) {
+                Ok(changed) => {
+                    if changed {
+                        daemon.appended(&chat, None);
+                    }
+
+                    NotificationsOutcome::Ok {
+                        chat: Box::new(chat.summary()),
+                    }
+                }
+                Err(error) => NotificationsOutcome::Failed {
                     message: error_sentence(&error),
                 },
             },
@@ -645,7 +675,7 @@ impl Daemon {
         // A caller who stops waiting cannot part the append from its telling.
         blocking(move || match log.append_message(new) {
             Ok(message) => {
-                daemon.appended(&chat, chat.message_event(&message));
+                daemon.appended(&chat, Some(chat.message_event(&message)));
                 daemon.told(&chat.conversation, Some(&from));
                 PostOutcome::Posted(message)
             }
@@ -667,23 +697,26 @@ impl Daemon {
         if advanced {
             self.appended(
                 chat,
-                Event::ChatRead {
+                Some(Event::ChatRead {
                     conversation_id: chat.conversation.id().clone(),
                     reader: reader.clone(),
                     message_id: MessageId::new(chat.conversation.id().clone(), n),
                     read_at,
-                },
+                }),
             );
         }
 
         Ok(advanced)
     }
 
-    fn appended(&self, chat: &Chat, line: Event) {
+    fn appended(&self, chat: &Chat, line: Option<Event>) {
         if chat.conversation.members().contains(&Member::local_user()) {
             let events = &self.world().events;
 
-            events.emit(line);
+            if let Some(line) = line {
+                events.emit(line);
+            }
+
             events.emit(Event::ChatChanged {
                 chat: chat.summary(),
             });
@@ -740,8 +773,10 @@ impl Speakers {
 }
 
 /// What came in Telegram is Telegram's to announce.
-fn notifies(message: &StoredMessage) -> bool {
-    !message.from.is_local_user() && message.app == MESSAGES
+fn notifies(state: &ChatState, message: &StoredMessage) -> bool {
+    !message.from.is_local_user()
+        && message.app == MESSAGES
+        && state.notifications_on(&Member::local_user())
 }
 
 /// What a chat the home does not hold is said to be.

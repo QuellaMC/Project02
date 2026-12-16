@@ -270,9 +270,10 @@ readAt?: Timestamp,
 app: string, source?: ClientStamp, clientMessageId?: ClientStamp, };
 
 /**
- * `unread` counts the messages from its other members past the person's read mark.
+ * `unread` counts the messages from its other members past the person's
+ * read mark, and `notifications` is false while the person has muted it.
  */
-export type ChatSummary = { conversationId: ConversationId, members: ReadonlyArray<Member>, unread: number, newest?: ChatMessage, };
+export type ChatSummary = { conversationId: ConversationId, members: ReadonlyArray<Member>, unread: number, notifications: boolean, newest?: ChatMessage, };
 
 /**
  * What came of starting a sign-in, calling off its wait or signing out:
@@ -681,6 +682,19 @@ export type NeedsRefusal = "unknown_character" | "no_needs" | "unknown_need" | "
  * can grow at, each in order, from the weakest and the slowest.
  */
 export type NeedsView = { on: boolean, her: WorldCharacter, where: WorldWords, needs: ReadonlyArray<Need>, steps: ReadonlyArray<NeedStep>, speeds: ReadonlyArray<NeedSpeed>, };
+
+/**
+ * The person's switch for a chat's notifications: off, it is muted.
+ */
+export type NotificationsBody = { on: boolean, };
+
+/**
+ * What came of the person turning a chat's notifications on or off: kept,
+ * with the chat as it now stands; or why it is not.
+ */
+export type NotificationsOutcome = { "status": "ok", chat: ChatSummary, } | { "status": "refused", reason: NotificationsRefusal, message: string, } | { "status": "failed", message: string, };
+
+export type NotificationsRefusal = "unknown_conversation";
 
 /**
  * The character whose chat with the person to open.

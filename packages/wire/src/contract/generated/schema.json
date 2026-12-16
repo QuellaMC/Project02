@@ -1148,6 +1148,9 @@
           "format": "uint32",
           "minimum": 0
         },
+        "notifications": {
+          "type": "boolean"
+        },
         "newest": {
           "$ref": "#/$defs/ChatMessage"
         }
@@ -1155,9 +1158,10 @@
       "required": [
         "conversationId",
         "members",
-        "unread"
+        "unread",
+        "notifications"
       ],
-      "description": "`unread` counts the messages from its other members past the person's read mark."
+      "description": "`unread` counts the messages from its other members past the person's\nread mark, and `notifications` is false while the person has muted it."
     },
     "ChatgptOutcome": {
       "oneOf": [
@@ -1926,7 +1930,7 @@
             "kind",
             "chat"
           ],
-          "description": "Follows each `chat_message` and `chat_read`."
+          "description": "Follows each `chat_message` and `chat_read`, and each change of the\nperson's notifications."
         },
         {
           "type": "object",
@@ -2997,6 +3001,83 @@
         "speeds"
       ],
       "description": "Her needs as the person reads them: whether they are on; she, as her\nworld's window has her, and the name of the place she is in; each need\nshe has, the hunger and tiredness every character with needs has and\nthen her own; and the steps a need's strength reads as and the speeds it\ncan grow at, each in order, from the weakest and the slowest."
+    },
+    "NotificationsBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "description": "The person's switch for a chat's notifications: off, it is muted."
+    },
+    "NotificationsOutcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "$ref": "#/$defs/ChatSummary"
+            },
+            "status": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "status",
+            "chat"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/NotificationsRefusal"
+            },
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "status",
+            "reason",
+            "message"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "status",
+            "message"
+          ],
+          "description": "The chat could not be written."
+        }
+      ],
+      "description": "What came of the person turning a chat's notifications on or off: kept,\nwith the chat as it now stands; or why it is not."
+    },
+    "NotificationsRefusal": {
+      "type": "string",
+      "enum": [
+        "unknown_conversation"
+      ]
     },
     "OpenConversationBody": {
       "type": "object",

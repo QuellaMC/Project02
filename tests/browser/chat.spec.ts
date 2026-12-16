@@ -557,6 +557,51 @@ test("page.notification: in the desktop app, a message of hers while the window 
     ]);
 });
 
+test("page.chat-mute: with two characters, the person mutes Mira's chat in Chat Info, and the switch turns on; with Nova's chat open and the window out of focus, Mira's next message brings her row the bell and the unread dot, with no number, and asks the app for no notification", async ({
+  page,
+}) => {
+  const {model, daemon, wire} = await miraHome({
+    characters: {
+      nova: {'project02.character.json': characterJson('nova', 'Nova')},
+    },
+  });
+  const chatWith = (name: string) =>
+    page
+      .getByRole('complementary', {name: 'Chats'})
+      .getByRole('button', {name: new RegExp(`^${name}\\b`, 'u')});
+  const mute = page
+    .getByRole('complementary', {name: 'Chat Info'})
+    .getByRole('switch', {name: 'Mute'});
+  const hers = chatWith('Mira');
+
+  await page.addInitScript(desktopApp);
+  model.answer(reply('I found the tea you like.'));
+  await page.goto(daemon.url);
+  await hers.click();
+  await page
+    .locator('.thread-header')
+    .getByRole('button', {name: 'Mira', exact: true})
+    .click();
+  await mute.click();
+  await expect(mute).toBeChecked();
+  await chatWith('Nova').click();
+  await expect(page.getByRole('textbox', {name: 'Message Nova'})).toBeVisible();
+  await page.evaluate("window.dispatchEvent(new Event('blur'))");
+
+  const say = await converse(wire, 'mira');
+
+  await say('Any news?', 'news');
+  await expect(hers).toContainText('I found the tea you like.');
+  await expect(
+    hers.getByRole('img', {name: 'Unread', exact: true}),
+  ).toBeVisible();
+  await expect(
+    hers.getByRole('img', {name: 'Muted', exact: true}),
+  ).toBeVisible();
+  await expect(hers.getByRole('img', {name: /^\d+ unread$/u})).toHaveCount(0);
+  expect(await page.evaluate<unknown>('window.asked')).toEqual([]);
+});
+
 test('page.reconnect-same-address: once the daemon stops the page says Connecting… and keeps the thread; once another starts on the home it is back on the same address by itself, and the next line is answered without a click', async ({
   page,
 }) => {

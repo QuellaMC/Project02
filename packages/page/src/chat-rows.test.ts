@@ -75,6 +75,7 @@ function chat(
       {kind: 'character', id: characterId},
     ],
     unread,
+    notifications: true,
     ...(newest === undefined ? {} : {newest}),
   };
 }
@@ -185,27 +186,45 @@ describe("the person's list of chats", () => {
     ]);
   });
 
-  it('counts what the daemon says is unread, except in the chat being read: the open chat counts while it is not being read, and a row with a count has its time fresh', () => {
+  it('counts what the daemon says is unread, except in the chat being read: the open chat counts while it is not being read, and a row with a count has its time fresh; a muted chat has its bell, and a dot in place of its count while something is unread', () => {
     const newest = message('wren', 'Hi.', '2026-12-07T09:00:00.000Z');
-    const reading = threadOpened(
-      home([mira, wren], [chat('mira', 3, newest), chat('wren', 2, newest)]),
-      {status: 'opened', conversationId: 'dm-mira', characterId: 'mira'},
-    );
+    const chats = [
+      chat('mira', 3, newest),
+      {...chat('nova', 1, newest), notifications: false},
+      chat('wren', 2, newest),
+    ];
+    const reading = (characterId: string) =>
+      threadOpened(home([mira, nova, wren], chats), {
+        status: 'opened',
+        conversationId: `dm-${characterId}`,
+        characterId,
+      });
     const counts = (state: WebState) =>
-      rowsOf(state, london).map(({character, count, fresh, open}) => [
-        character.id,
-        count,
-        fresh,
-        open,
-      ]);
+      rowsOf(state, london).map(
+        ({character, count, fresh, muted, dot, open}) => [
+          character.id,
+          count,
+          fresh,
+          muted,
+          dot,
+          open,
+        ],
+      );
 
-    expect(counts(reading)).toEqual([
-      ['mira', 0, false, true],
-      ['wren', 2, true, false],
+    expect(counts(reading('mira'))).toEqual([
+      ['mira', 0, false, false, false, true],
+      ['nova', 0, false, true, true, false],
+      ['wren', 2, true, false, false, false],
     ]);
-    expect(counts(endInViewChanged(reading, false))).toEqual([
-      ['mira', 3, true, true],
-      ['wren', 2, true, false],
+    expect(counts(endInViewChanged(reading('mira'), false))).toEqual([
+      ['mira', 3, true, false, false, true],
+      ['nova', 0, false, true, true, false],
+      ['wren', 2, true, false, false, false],
+    ]);
+    expect(counts(reading('nova'))).toEqual([
+      ['mira', 3, true, false, false, false],
+      ['nova', 0, false, true, false, true],
+      ['wren', 2, true, false, false, false],
     ]);
   });
 });

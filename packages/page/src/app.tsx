@@ -3,6 +3,7 @@ import {flushSync} from 'react-dom';
 
 import {ChatInfo} from './chat-info.tsx';
 import {ChatList} from './chat-list.tsx';
+import {notificationsOn} from './chats.ts';
 import {Bottom} from './dock-view.tsx';
 import {Pictures} from './faces.tsx';
 import {picturesIn} from './portraits.ts';
@@ -145,9 +146,13 @@ function Chat({
             request is the home's, and waits among them. */}
         <Bottom state={state} session={session} />
       </main>
-      {shown === undefined ? null : (
+      {shown === undefined || thread === undefined ? null : (
         <ChatInfo
           character={shown}
+          conversationId={thread.conversationId}
+          notifications={notificationsOn(
+            state.chats.get(thread.conversationId),
+          )}
           session={session}
           onClose={() => {
             // Drawn first, so her name is there to take the focus.

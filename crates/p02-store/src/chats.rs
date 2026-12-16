@@ -83,21 +83,31 @@ struct ChatRead {
     at: Timestamp,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct ChatNotifications {
+    member: Member,
+    on: bool,
+    at: Timestamp,
+}
+
 /// A line of a chat's log.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Line {
     Message(StoredMessage),
     Read(ChatRead),
+    Notifications(ChatNotifications),
 }
 
 /// A chat as its log has it: its messages, oldest first, numbered from 1
 /// without a gap; its reads, in the order they came, each member's past
-/// the one before it; and the lines the read skipped.
+/// the one before it; its members' notifications turned on and off, in the
+/// order they came; and the lines the read skipped.
 #[derive(Debug, Default, Serialize)]
 pub struct ChatState {
     messages: Vec<StoredMessage>,
     reads: Vec<ChatRead>,
+    notifications: Vec<ChatNotifications>,
     #[serde(skip)]
     skipped: SkippedLines,
 }
@@ -187,6 +197,15 @@ impl ChatState {
             .map(|read| &read.at)
     }
 
+    #[must_use]
+    pub fn notifications_on(&self, member: &Member) -> bool {
+        self.notifications
+            .iter()
+            .rev()
+            .find(|notifications| notifications.member == *member)
+            .is_none_or(|notifications| notifications.on)
+    }
+
     /// The message the person's client posted under `client_message_id`,
     /// when the chat holds one.
     #[must_use]
@@ -221,6 +240,7 @@ impl ChatState {
         match line {
             Line::Message(message) if message.n == self.next() => self.messages.push(message),
             Line::Read(read) if self.advances(&read.by, read.n) => self.reads.push(read),
+            Line::Notifications(notifications) => self.notifications.push(notifications),
             Line::Message(_) | Line::Read(_) => return false,
         }
 
@@ -310,6 +330,27 @@ impl ChatWriter {
         self.append(Line::Read(ChatRead {
             by: by.clone(),
             n,
+            at,
+        }))?;
+        Ok(true)
+    }
+
+    /// # Errors
+    ///
+    /// As [`ChatWriter::append_message`].
+    pub fn set_notifications(
+        &mut self,
+        member: &Member,
+        on: bool,
+        at: Timestamp,
+    ) -> Result<bool, StorageError> {
+        if self.view.read(|state| state.notifications_on(member)) == on {
+            return Ok(false);
+        }
+
+        self.append(Line::Notifications(ChatNotifications {
+            member: member.clone(),
+            on,
             at,
         }))?;
         Ok(true)

@@ -76,6 +76,7 @@ function chat(unread: number, newest?: ChatMessage): ChatSummary {
       {kind: 'character', id: 'mira'},
     ],
     unread,
+    notifications: true,
     ...(newest === undefined ? {} : {newest}),
   };
 }

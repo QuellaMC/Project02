@@ -1,7 +1,3 @@
-//! A conversation as a client reaches it: a character's chat with the
-//! person opened, a line posted into it, a page of its scrollback, and a
-//! message of hers the person read.
-
 use p02_core::{
     ClientStamp, ConversationId, Member, MessageId, SpeakerName, Timestamp, VisibleMessageRole,
     VisibleText,
@@ -162,7 +158,8 @@ pub struct ChatMessage {
     pub client_message_id: Option<ClientStamp>,
 }
 
-/// `unread` counts the messages from its other members past the person's read mark.
+/// `unread` counts the messages from its other members past the person's
+/// read mark, and `notifications` is false while the person has muted it.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
@@ -170,6 +167,7 @@ pub struct ChatSummary {
     pub conversation_id: ConversationId,
     pub members: Vec<Member>,
     pub unread: u32,
+    pub notifications: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub newest: Option<ChatMessage>,
 }
@@ -208,4 +206,39 @@ pub enum ReadRefusal {
     UnknownConversation,
     /// The conversation holds no message of hers by that id.
     UnknownMessage,
+}
+
+/// The person's switch for a chat's notifications: off, it is muted.
+#[derive(Debug, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationsBody {
+    pub on: bool,
+}
+
+/// What came of the person turning a chat's notifications on or off: kept,
+/// with the chat as it now stands; or why it is not.
+#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum NotificationsOutcome {
+    Ok {
+        chat: Box<ChatSummary>,
+    },
+    Refused {
+        reason: NotificationsRefusal,
+        message: String,
+    },
+    /// The chat could not be written.
+    Failed {
+        message: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationsRefusal {
+    UnknownConversation,
 }

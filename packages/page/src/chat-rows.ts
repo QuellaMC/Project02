@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   ChatSummary,
 } from '@project02/wire/contract';
+import {notificationsOn} from './chats.ts';
 import {askersOf} from './dock.ts';
 import {chatBeingRead} from './reads.ts';
 import type {WebState} from './store.ts';
@@ -19,6 +20,8 @@ export type ChatRow = {
   readonly fresh: boolean;
   readonly line: RowLine;
   readonly count: number;
+  readonly muted: boolean;
+  readonly dot: boolean;
   readonly open: boolean;
 };
 
@@ -36,7 +39,9 @@ export function rowsOf(state: WebState, clock: Clock): readonly ChatRow[] {
   return chats
     .toSorted((one, other) => sentAt(other) - sentAt(one))
     .map(({character, chat}) => {
-      const count = character.id === read ? 0 : (chat?.unread ?? 0);
+      const unread = character.id === read ? 0 : (chat?.unread ?? 0);
+      const muted = !notificationsOn(chat);
+      const count = muted ? 0 : unread;
 
       return {
         character,
@@ -44,6 +49,8 @@ export function rowsOf(state: WebState, clock: Clock): readonly ChatRow[] {
         fresh: count > 0,
         line: lineOf(character, chat?.newest, askers.has(character.id)),
         count,
+        muted,
+        dot: muted && unread > 0,
         open: state.thread?.characterId === character.id,
       };
     });

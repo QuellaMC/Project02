@@ -24,6 +24,11 @@ export function chatChanged<State extends ChatList>(
   return {...state, chats: new Map(state.chats).set(chat.conversationId, chat)};
 }
 
+/** A chat with no summary yet, which nothing was written in, is not muted. */
+export function notificationsOn(chat: ChatSummary | undefined): boolean {
+  return chat?.notifications ?? true;
+}
+
 /** A message the page already shows — from a page, or the same frame twice — is shown once. */
 function appendMessage(
   messages: readonly ChatMessage[],

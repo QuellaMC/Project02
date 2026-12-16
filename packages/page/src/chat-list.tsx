@@ -1,6 +1,7 @@
 import {rowsOf, type ChatRow} from './chat-rows.ts';
 import {Face, PersonFace} from './faces.tsx';
 import type {Session} from './session.ts';
+import {Icon} from './settings-controls.tsx';
 import type {WebState} from './store.ts';
 import {StatePill} from './thread.tsx';
 import type {Clock} from './thread-layout.ts';
@@ -97,6 +98,11 @@ function Row({
               {line.text}
             </span>
           )}
+          {row.muted ? (
+            <span className="chat-muted" role="img" aria-label="Muted">
+              <Icon name="bellslash" size={14} weight={2} />
+            </span>
+          ) : null}
           {row.count === 0 ? null : (
             <span
               className="chat-count"
@@ -106,6 +112,9 @@ function Row({
               {row.count}
             </span>
           )}
+          {row.dot ? (
+            <span className="chat-dot" role="img" aria-label="Unread" />
+          ) : null}
         </span>
       </span>
     </button>

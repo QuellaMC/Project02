@@ -38,7 +38,8 @@ pub enum Event {
         message_id: MessageId,
         read_at: Timestamp,
     },
-    /// Follows each `chat_message` and `chat_read`.
+    /// Follows each `chat_message` and `chat_read`, and each change of the
+    /// person's notifications.
     ChatChanged {
         chat: ChatSummary,
     },

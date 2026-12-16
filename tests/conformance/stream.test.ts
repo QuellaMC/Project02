@@ -64,12 +64,14 @@ it("stream.ready-snapshot: a stream without a Last-Event-ID opens with ready, th
         conversationId: hers.conversationId,
         members: herChat('mira'),
         unread: 1,
+        notifications: true,
         newest: messages.at(-1),
       },
       {
         conversationId: empty.conversationId,
         members: herChat('wren'),
         unread: 0,
+        notifications: true,
       },
     ],
   });
@@ -212,6 +214,7 @@ it("stream.chat-events: the person's line rides the stream as chat_message once 
     conversationId,
     members,
     unread: 1,
+    notifications: true,
     newest: {
       messageId: `${conversationId}:message-2`,
       role: 'character',
@@ -230,7 +233,13 @@ it("stream.chat-events: the person's line rides the stream as chat_message once 
     {kind: 'chat_message', conversationId, message: line, notify: false},
     {
       kind: 'chat_changed',
-      chat: {conversationId, members, unread: 0, newest: line},
+      chat: {
+        conversationId,
+        members,
+        unread: 0,
+        notifications: true,
+        newest: line,
+      },
     },
     {
       kind: 'chat_read',
@@ -241,7 +250,13 @@ it("stream.chat-events: the person's line rides the stream as chat_message once 
     },
     {
       kind: 'chat_changed',
-      chat: {conversationId, members, unread: 0, newest: {...line, readAt}},
+      chat: {
+        conversationId,
+        members,
+        unread: 0,
+        notifications: true,
+        newest: {...line, readAt},
+      },
     },
     {kind: 'chat_message', conversationId, message: chat.newest, notify: true},
     {kind: 'chat_changed', chat},

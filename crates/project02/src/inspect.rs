@@ -58,7 +58,8 @@ enum Asked {
     },
     Conversation {
         conversation: Conversation,
-        /// Its messages and its members' reads, as its log folds.
+        /// Its messages, its members' reads and their notifications, as its
+        /// log folds.
         log: ChatState,
     },
 }

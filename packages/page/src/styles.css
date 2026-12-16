@@ -372,6 +372,12 @@ code {
   font-size: inherit;
 }
 
+.chat-muted {
+  flex: none;
+  display: inline-flex;
+  color: var(--secondary);
+}
+
 .chat-count {
   flex: none;
   min-width: 20px;
@@ -385,6 +391,15 @@ code {
   font-weight: 600;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+.chat-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 5px;
+  border-radius: 50%;
+  background: var(--link);
 }
 
 .chats-foot {
@@ -470,9 +485,18 @@ code {
   margin-top: 22px;
 }
 
+.chat-info .ui-card + .ui-card {
+  margin-top: 16px;
+}
+
 .chat-info .ui-row {
   min-height: 44px;
   padding-block: 0;
+}
+
+/* Its track ends on the row's inset; the hit area around it runs on. */
+.chat-info .ui-row > .switch {
+  margin-right: -7px;
 }
 
 .chat-info-label {

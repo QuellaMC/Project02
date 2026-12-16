@@ -30,22 +30,23 @@ use p02_wire::{
     ConnectorConfigView, ConnectorPresence, ConnectorRefusal, ErrorBody, Event, GatewayMessage,
     Health, HistoryOutcome, HistoryRefusal, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal,
     LiveReading, MaintenanceFailure, Need, NeedSpeed, NeedStep, NeedsOutcome, NeedsRefusal,
-    NeedsView, OpenConversationBody, OpenOutcome, OpenRefusal, PackageReport, PackagesHealth,
-    PairingAnswer, PairingDecision, PairingOutcome, PairingRefusal, PairingRequest,
-    PairingRequestBody, PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid,
-    PhoneFront, PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview, PlanAccount,
-    PluginAddOutcome, PluginAddRefusal, PluginPreview, PluginPreviewOutcome, PluginRemoveOutcome,
-    PluginRemoveRefusal, PluginWakeBody, PluginWakeOutcome, PluginWakeRefusal, Portrait,
-    PortraitOutcome, PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready,
-    Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal, RemovePlaceOutcome,
-    RemovePlaceRefusal, RemoveThingOutcome, RemoveThingRefusal, RoleModelProvider, RosterState,
-    RunningTurn, Screen, ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal,
-    ScreenRow, ScreenTile, ScreenTime, SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal,
-    StorageFailure, StoreApp, StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody,
-    ToolCallStatus, TurnProgress, TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter,
-    WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
-    WorldPassage, WorldPlace, WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing,
-    WorldView, WorldWords,
+    NeedsView, NotificationsBody, NotificationsOutcome, NotificationsRefusal, OpenConversationBody,
+    OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer, PairingDecision,
+    PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody, PairingSubject,
+    PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront, PhoneOutcome, PhoneRead,
+    PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, PluginAddOutcome, PluginAddRefusal,
+    PluginPreview, PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeBody,
+    PluginWakeOutcome, PluginWakeRefusal, Portrait, PortraitOutcome, PortraitRefusal,
+    ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready, Refusal, RemoveCharacterOutcome,
+    RemoveCharacterRefusal, RemovePlaceOutcome, RemovePlaceRefusal, RemoveThingOutcome,
+    RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell,
+    ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime,
+    SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
+    StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
+    TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
+    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPassage,
+    WorldPlace, WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView,
+    WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -74,6 +75,7 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<SubmitOutcome>();
     wire.written::<HistoryOutcome>();
     wire.written::<ReadOutcome>();
+    wire.written::<NotificationsOutcome>();
     wire.written::<PendingConfirmation>();
     wire.written::<ConfirmationAnswer>();
     wire.written::<ConfigView>();
@@ -110,6 +112,7 @@ fn walk(wire: &mut impl Wire) {
     wire.read::<OpenConversationBody>();
     wire.read::<GatewayMessage>();
     wire.read::<ReadBody>();
+    wire.read::<NotificationsBody>();
     wire.read::<AnswerBody>();
     wire.read::<PairingRequestBody>();
     wire.read::<ConnectorBotsBody>();
@@ -356,6 +359,7 @@ fn read() -> Vec<(&'static str, Value)> {
             }),
         ),
         reads::<ReadBody>("ReadBody", json!({"messageId": "conv_1:message-2"})),
+        reads::<NotificationsBody>("NotificationsBody", json!({"on": false})),
         reads::<AnswerBody>("AnswerBody", json!({"decision": "approved"})),
         reads::<PairingRequestBody>(
             "PairingRequestBody",
@@ -620,12 +624,14 @@ fn written() -> Vec<(&'static str, Value)> {
         conversation_id: conversation.clone(),
         members: members.clone(),
         unread: 1,
+        notifications: true,
         newest: Some(hers.clone()),
     };
     let empty = ChatSummary {
         conversation_id: ConversationId::new("conv_2").unwrap(),
         members: vec![Member::character(id("nova")), Member::local_user()],
         unread: 0,
+        notifications: true,
         newest: None,
     };
     let events = [
@@ -871,6 +877,22 @@ fn written() -> Vec<(&'static str, Value)> {
                 message: "There is no message \"conv_1:message-1\" of hers in conversation \
                           \"conv_1\"."
                     .to_owned(),
+            },
+        ),
+        value(
+            "NotificationsOutcome",
+            &NotificationsOutcome::Ok {
+                chat: Box::new(ChatSummary {
+                    notifications: false,
+                    ..chat.clone()
+                }),
+            },
+        ),
+        value(
+            "NotificationsOutcome",
+            &NotificationsOutcome::Refused {
+                reason: NotificationsRefusal::UnknownConversation,
+                message: "Conversation \"conv_x\" does not exist.".to_owned(),
             },
         ),
         read_back("PendingConfirmation", &pending),
