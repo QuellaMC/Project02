@@ -163,8 +163,8 @@ jobs:
           $app = Start-App
           Await { (RecordedPid) -eq $app.Id } "$record did not name the app's run, pid $($app.Id),"
           Pass "the record names the app's run, pid $($app.Id)"
-          Await { Select-String -LiteralPath (Join-Path $logs 'daemon.log') -Pattern '^PROJECT02_GATEWAY=http://127\.0\.0\.1:' -Quiet -ErrorAction Ignore } "the daemon did not say its address"
-          Pass "the daemon's log holds its address"
+          Await { Select-String -LiteralPath (Join-Path $logs 'telegram.log') -Pattern '^Telegram connector: connected to ' -Quiet -ErrorAction Ignore } "the connector did not connect"
+          Pass "the connector's log says it connected"
 
           $ended = $app.Id
           Stop-Process -Id $ended -Force

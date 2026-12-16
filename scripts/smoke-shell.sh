@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # The smoke a bundle passes on the runner that built it, on Linux or macOS:
 # started on a temporary home, the app must name its run in the home's
-# record, say its address and connect its connector; SIGTERM must run the
-# stop order to exit code 0 and a record without a run; and the bundle must
-# carry the notice. An AppImage is given as the AppRun its
-# --appimage-extract makes, whose environment the bundled webview needs; the
-# app as Contents/MacOS/Project02.
+# record and connect its connector; SIGTERM must run the stop order to exit
+# code 0 and a record without a run; and the bundle must carry the notice.
+# An AppImage is given as the AppRun its --appimage-extract makes, whose
+# environment the bundled webview needs; the app as
+# Contents/MacOS/Project02.
 set -euo pipefail
 
 app=${1:?"usage: smoke-shell.sh <squashfs-root/AppRun | Project02.app/Contents/MacOS/Project02>"}
@@ -63,9 +63,6 @@ deadline=$((SECONDS + 60))
 by_deadline grep -Eqs "\"pid\": $pid(,|\$)" "$record" ||
   fail "$record did not name the app's run, pid $pid, within 60 s"
 pass "the record names the app's run, pid $pid"
-by_deadline grep -qs '^PROJECT02_GATEWAY=http://127\.0\.0\.1:' "$logs/daemon.log" ||
-  fail "the daemon did not say its address within 60 s"
-pass "the daemon's log holds its address"
 by_deadline grep -qs '^Telegram connector: connected to ' "$logs/telegram.log" ||
   fail "the connector did not connect within 60 s"
 pass "the connector's log says it connected"

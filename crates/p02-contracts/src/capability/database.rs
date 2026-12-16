@@ -11,20 +11,33 @@ use tokio_util::sync::CancellationToken;
 /// store crate implements it: nothing else in the daemon opens a database.
 pub trait DatabaseOpener: Send + Sync + fmt::Debug {
     /// Opens `name` at `schema_version`, running `initialize` in one
-    /// transaction when the file is new. A database is a view the plugin
-    /// can rebuild, so a file at another version, or a damaged one, is
-    /// rebuilt rather than migrated.
+    /// transaction when the file is new. A file at another version, or a
+    /// damaged one, is made anew rather than migrated: a view, which its
+    /// plugin builds again, is deleted, and a record, which holds what
+    /// nothing else does, is set aside beside it under the name answered.
     ///
     /// # Errors
     ///
-    /// [`DatabaseError::Open`] when the database cannot be opened even
-    /// fresh.
+    /// [`DatabaseError::Open`] with the failure that stopped it.
     fn open(
         &self,
         name: &Identifier,
+        kind: DatabaseKind,
         schema_version: NonZeroU32,
         initialize: &dyn Fn(&Connection) -> rusqlite::Result<()>,
-    ) -> Result<Connection, DatabaseError>;
+    ) -> Result<OpenedDatabase, DatabaseError>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DatabaseKind {
+    View,
+    Record,
+}
+
+#[derive(Debug)]
+pub struct OpenedDatabase {
+    pub connection: Connection,
+    pub set_aside: Option<String>,
 }
 
 /// The databases a hook may open: the plugin's own, through the store.
@@ -64,13 +77,14 @@ impl PluginDatabase {
     pub fn open(
         &self,
         name: &Identifier,
+        kind: DatabaseKind,
         schema_version: NonZeroU32,
         initialize: impl Fn(&Connection) -> rusqlite::Result<()>,
-    ) -> Result<Connection, DatabaseError> {
+    ) -> Result<OpenedDatabase, DatabaseError> {
         if self.cancellation.is_cancelled() {
             return Err(DatabaseError::Cancelled);
         }
 
-        self.opener.open(name, schema_version, &initialize)
+        self.opener.open(name, kind, schema_version, &initialize)
     }
 }

@@ -176,8 +176,8 @@ mod tests {
 
     use super::*;
     use crate::capability::{
-        DatabaseError, LeasedFiles, MessageBatch, ReadMessages, SessionHistoryError,
-        SessionListing, StoreError,
+        DatabaseError, DatabaseKind, LeasedFiles, MessageBatch, OpenedDatabase, ReadMessages,
+        SessionHistoryError, SessionListing, StoreError,
     };
 
     #[derive(Debug, Default)]
@@ -244,9 +244,10 @@ mod tests {
         fn open(
             &self,
             _name: &Identifier,
+            _kind: DatabaseKind,
             _schema_version: NonZeroU32,
             _initialize: &dyn Fn(&Connection) -> rusqlite::Result<()>,
-        ) -> Result<Connection, DatabaseError> {
+        ) -> Result<OpenedDatabase, DatabaseError> {
             self.opened.fetch_add(1, Ordering::SeqCst);
             Err(DatabaseError::Open("this test opens no database".into()))
         }
@@ -345,6 +346,7 @@ mod tests {
         assert!(matches!(
             granted.plugin_database().unwrap().open(
                 &Identifier::new("session-index").unwrap(),
+                DatabaseKind::View,
                 NonZeroU32::MIN,
                 |_| Ok(())
             ),

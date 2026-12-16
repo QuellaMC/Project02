@@ -14,6 +14,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {inspect, serve, startDaemon, type Daemon} from './harness/daemon.ts';
+import {startEngineServer} from './harness/engine-server.ts';
 import {frameOf, openEvents} from './harness/events.ts';
 import {
   configJson,
@@ -637,6 +638,60 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
     reason: 'handler_failed',
   });
   expect(readFileSync(memory, 'utf8')).toBe('{"notes": [');
+});
+
+it('storage.memory-set-aside: her long-term memory that is no database is set aside whole under a name of its own, never deleted, and she goes on with an empty one, the person told once what became of it', async () => {
+  const engine = await startEngineServer('Sam likes tea.');
+  const home = createHome({
+    'config.json': configJson({
+      plugins: {
+        mem0: {
+          enabled: true,
+          config: {
+            backend: 'oss',
+            ossLlmBaseUrl: `${engine.baseUrl}/v1`,
+            ossLlmModel: 'extractor',
+            ossEmbedderModel: 'embedder',
+          },
+        },
+      },
+    }),
+    'character-data': {
+      mira: {'plugin-data': {mem0: {'memory.sqlite': 'This is no database.'}}},
+    },
+  });
+  const daemon = await startDaemon(home, fixedReplies);
+  const events = await openEvents(daemon);
+  const say = await converse(wireOf(daemon), 'mira');
+
+  expect(await say('I like tea.', 'tea')).toMatchObject({status: 'completed'});
+
+  const noted = await events.next(
+    frameOf('maintenance_failed', {characterId: 'mira'}),
+  );
+
+  expect(await say('And coffee?', 'coffee')).toMatchObject({
+    status: 'completed',
+  });
+  await events.next(frameOf('turn_completed', {clientMessageId: 'coffee'}));
+  expect(JSON.parse(noted.data ?? '')).toMatchObject({
+    message:
+      'Her long-term memory could not be read, so it was set aside and she starts with an empty one; the old file is kept as memory.set-aside-1.sqlite.',
+  });
+  expect(events.frames.filter(frameOf('maintenance_failed'))).toHaveLength(1);
+  expect(
+    readFileSync(
+      join(
+        home,
+        'character-data',
+        'mira',
+        'plugin-data',
+        'mem0',
+        'memory.set-aside-1.sqlite',
+      ),
+      'utf8',
+    ),
+  ).toBe('This is no database.');
 });
 
 it("storage.symlink-guards: storage behind a symbolic link is refused, never followed: the character-data, chats, character data and turn-log directories, a session or chat directory, a chat's log, the catalog, the overlay and a plugin store, nothing written where the link points; a chat refused so is left out, and said to her as she starts", async () => {

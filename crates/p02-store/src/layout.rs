@@ -18,6 +18,7 @@ pub(crate) const DATABASE_SUFFIX: &str = ".sqlite";
 /// What SQLite keeps beside a database in write-ahead-log mode, each named
 /// by the database's name and this.
 pub(crate) const DATABASE_COMPANIONS: [&str; 2] = ["-wal", "-shm"];
+pub(crate) const SET_ASIDE: &str = ".set-aside-";
 
 /// What Finder leaves in every folder it shows: never evidence, and never
 /// in the way.

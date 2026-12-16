@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
-use p02_contracts::{CharacterStorage, DatabaseError};
+use p02_contracts::{CharacterStorage, DatabaseError, DatabaseKind, OpenedDatabase};
 use rusqlite::Connection;
 use rusqlite::types::Value;
 
@@ -23,8 +23,23 @@ fn index_path(world: &World) -> PathBuf {
 /// Session-history's index at version `version`; `made` counts the times
 /// it was made.
 fn open(world: &World, version: u32, made: &Cell<u32>) -> Result<Connection, DatabaseError> {
-    world.data.databases(&id("session-history")).open(
-        &id("session-index"),
+    open_as(world, DatabaseKind::View, version, made).map(|opened| opened.connection)
+}
+
+fn open_as(
+    world: &World,
+    kind: DatabaseKind,
+    version: u32,
+    made: &Cell<u32>,
+) -> Result<OpenedDatabase, DatabaseError> {
+    let (plugin, name) = match kind {
+        DatabaseKind::View => ("session-history", "session-index"),
+        DatabaseKind::Record => ("mem0", "memory"),
+    };
+
+    world.data.databases(&id(plugin)).open(
+        &id(name),
+        kind,
         NonZeroU32::new(version).unwrap(),
         &|connection| {
             made.set(made.get() + 1);
@@ -90,4 +105,75 @@ fn a_database_opens_owner_only_in_its_plugins_data_at_its_version_and_is_made_on
     let again = open(&world, 2, &made).unwrap();
 
     assert_eq!((made.get(), rows(&again)), (1, 1));
+}
+
+#[test]
+fn a_record_it_cannot_use_is_set_aside_whole_under_a_new_name_and_made_anew() {
+    let world = World::new();
+    let made = Cell::new(0);
+    let folder = world.data.root().join("plugin-data").join("mem0");
+    let read = |name: &str| std::fs::read(folder.join(name)).unwrap();
+    let record = |version| open_as(&world, DatabaseKind::Record, version, &made).unwrap();
+    let newer = record(2);
+
+    newer
+        .connection
+        .execute("INSERT INTO messages (text) VALUES ('Tea, always.')", [])
+        .unwrap();
+    drop(newer);
+
+    let newer_file = read("memory.sqlite");
+    let fresh = record(1);
+
+    assert_eq!(
+        fresh.set_aside.as_deref(),
+        Some("memory.set-aside-1.sqlite")
+    );
+    assert_eq!((made.get(), rows(&fresh.connection)), (2, 0));
+    assert_eq!(read("memory.set-aside-1.sqlite"), newer_file);
+    drop(fresh);
+    assert_eq!((record(1).set_aside, made.get()), (None, 2));
+
+    std::fs::write(folder.join("memory.sqlite"), "This is no database.").unwrap();
+
+    let fresh = record(1);
+
+    assert_eq!(
+        fresh.set_aside.as_deref(),
+        Some("memory.set-aside-2.sqlite")
+    );
+    assert_eq!((made.get(), rows(&fresh.connection)), (3, 0));
+    assert_eq!(
+        [
+            read("memory.set-aside-2.sqlite"),
+            read("memory.set-aside-1.sqlite"),
+        ],
+        [b"This is no database.".to_vec(), newer_file]
+    );
+    drop(fresh);
+
+    // A kill stopped a third after its database's rename.
+    let stopped = read("memory.sqlite");
+
+    std::fs::rename(
+        folder.join("memory.sqlite"),
+        folder.join("memory.set-aside-3.sqlite"),
+    )
+    .unwrap();
+    std::fs::write(folder.join("memory.sqlite-wal"), "Its log.").unwrap();
+
+    let fresh = record(1);
+
+    assert_eq!(
+        fresh.set_aside.as_deref(),
+        Some("memory.set-aside-3.sqlite")
+    );
+    assert_eq!((made.get(), rows(&fresh.connection)), (4, 0));
+    assert_eq!(
+        [
+            read("memory.set-aside-3.sqlite"),
+            read("memory.set-aside-3.sqlite-wal"),
+        ],
+        [stopped, b"Its log.".to_vec()]
+    );
 }
