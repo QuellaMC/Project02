@@ -8,8 +8,8 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use std::sync::LazyLock;
 
 use p02_contracts::{
-    DatabaseError, HistoryCursor, HistoryMessage, PluginDatabase, ReadMessages, SessionHistory,
-    SessionHistoryError, SessionListing,
+    DatabaseError, DatabaseKind, HistoryCursor, HistoryMessage, PluginDatabase, ReadMessages,
+    SessionHistory, SessionHistoryError, SessionListing,
 };
 use p02_core::{MessageId, SessionId, VisibleMessageRole};
 use p02_shared::Identifier;
@@ -155,9 +155,11 @@ struct Hit {
 impl SessionIndex {
     pub(super) fn open(databases: &PluginDatabase) -> Result<Self, IndexError> {
         Ok(Self {
-            connection: databases.open(&NAME, VERSION, |connection| {
-                connection.execute_batch(SCHEMA)
-            })?,
+            connection: databases
+                .open(&NAME, DatabaseKind::View, VERSION, |connection| {
+                    connection.execute_batch(SCHEMA)
+                })?
+                .connection,
         })
     }
 

@@ -13,9 +13,8 @@ use uuid::Uuid;
 
 use crate::record::{Hit, Memory, MemoryId, Message, Role, Scope};
 
-/// The version the opener holds the database to. Raising it empties the
-/// store, the person's memories with it: the opener rebuilds a database at
-/// another version, and nothing rebuilds a memory.
+/// The version the opener holds the database to. Raising it sets the store
+/// aside, the person's memories with it, for an empty one.
 pub const SCHEMA_VERSION: NonZeroU32 = NonZeroU32::MIN;
 
 /// How many messages of each session the extraction model is shown again.

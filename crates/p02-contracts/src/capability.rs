@@ -3,7 +3,7 @@ mod file_store;
 mod session_history;
 mod storage;
 
-pub use database::{DatabaseError, DatabaseOpener, PluginDatabase};
+pub use database::{DatabaseError, DatabaseKind, DatabaseOpener, OpenedDatabase, PluginDatabase};
 pub use file_store::{
     FileStore, FileStoreBackend, LeasedFiles, LeasedStore, StoreAccess, StoreError, TEXT_FILE_KIB,
     WriteHold,

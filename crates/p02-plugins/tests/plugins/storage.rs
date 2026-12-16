@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use p02_contracts::{
-    CharacterStorage, DatabaseError, DatabaseOpener, FileStoreBackend, HistoryCursor,
-    HistoryMessage, LeasedFiles, MessageBatch, ReadMessages, SessionHistoryError,
+    CharacterStorage, DatabaseError, DatabaseKind, DatabaseOpener, FileStoreBackend, HistoryCursor,
+    HistoryMessage, LeasedFiles, MessageBatch, OpenedDatabase, ReadMessages, SessionHistoryError,
     SessionHistoryFeed, SessionListing, SessionSummary, StoreError,
 };
 use p02_core::{
@@ -149,9 +149,9 @@ impl LeasedFiles for Leased<'_> {
     }
 }
 
-/// A plugin's databases, one SQLite file each, opened as the store crate
-/// will: at the plugin's version, and rebuilt empty when the file holds
-/// another version or is no database at all.
+/// A plugin's databases, one SQLite file each, opened at the plugin's
+/// version, and rebuilt empty when the file holds another version or is no
+/// database at all.
 #[derive(Debug)]
 pub(crate) struct Opener {
     directory: PathBuf,
@@ -189,21 +189,27 @@ impl DatabaseOpener for Opener {
     fn open(
         &self,
         name: &Identifier,
+        _kind: DatabaseKind,
         schema_version: NonZeroU32,
         initialize: &dyn Fn(&Connection) -> rusqlite::Result<()>,
-    ) -> Result<Connection, DatabaseError> {
+    ) -> Result<OpenedDatabase, DatabaseError> {
         let path = self.path(name.as_str());
         let failed = |error: rusqlite::Error| DatabaseError::Open(Box::new(error));
+        let opened = |connection| OpenedDatabase {
+            connection,
+            set_aside: None,
+        };
 
         self.opened.fetch_add(1, Ordering::SeqCst);
 
         if let Ok(Some(connection)) = at_version(&path, schema_version, initialize) {
-            return Ok(connection);
+            return Ok(opened(connection));
         }
 
         write_file_atomically(&path, b"").map_err(|error| DatabaseError::Open(Box::new(error)))?;
         at_version(&path, schema_version, initialize)
             .map_err(failed)?
+            .map(opened)
             .ok_or_else(|| DatabaseError::Open("a rebuilt database kept another version".into()))
     }
 }

@@ -87,6 +87,13 @@ impl Backend {
         }
     }
 
+    pub(super) fn take_set_aside(&self) -> Option<String> {
+        match self {
+            Self::Rest(_) => None,
+            Self::Embedded(embedded) => embedded.take_set_aside(),
+        }
+    }
+
     pub(super) async fn search(
         &self,
         scope: &Scope,

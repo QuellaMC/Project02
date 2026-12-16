@@ -944,13 +944,16 @@ impl Actor {
     /// failed of that noted as maintenance, and boots her again, unless her
     /// stop came meanwhile.
     async fn restart(&mut self) {
-        if let Some(parts) = self.parts.take() {
-            self.her.noted(&parts.release().await);
-        }
+        let failures = match self.parts.take() {
+            Some(parts) => parts.release().await,
+            None => Vec::new(),
+        };
 
         if !self.her.stop.is_cancelled() {
             self.boot().await;
         }
+
+        self.her.noted(&failures);
     }
 
     /// Her stop: what is still asked of her is answered as stopping, her

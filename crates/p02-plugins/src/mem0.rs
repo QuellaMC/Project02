@@ -119,16 +119,22 @@ impl RuntimePlugin for Mem0Plugin {
         let Some(messages) = captured(committed) else {
             return Ok(HookReport {
                 status: HookStatus::Completed,
-                evidence: Vec::new(),
+                evidence: self
+                    .setup
+                    .set_aside_note(EvidenceKind::AfterTurnCommitted)
+                    .into_iter()
+                    .collect(),
             });
         };
         let identity = context.turn()?;
         let report = |status, summary: &str, source| HookReport {
             status: HookStatus::Completed,
-            evidence: vec![
+            evidence: std::iter::once(
                 EvidenceNote::new(EvidenceKind::AfterTurnCommitted, status, summary)
                     .with_source(source),
-            ],
+            )
+            .chain(self.setup.set_aside_note(EvidenceKind::AfterTurnCommitted))
+            .collect(),
         };
         let setup = Arc::clone(&self.setup);
         let observed_on = ObservedOn::parse(
@@ -241,7 +247,9 @@ impl RuntimePlugin for Mem0Plugin {
 
         Ok(HookReport {
             status: HookStatus::Completed,
-            evidence: vec![EvidenceNote::new(EvidenceKind::Shutdown, status, summary)],
+            evidence: std::iter::once(EvidenceNote::new(EvidenceKind::Shutdown, status, summary))
+                .chain(self.setup.set_aside_note(EvidenceKind::Shutdown))
+                .collect(),
         })
     }
 }
@@ -250,6 +258,20 @@ impl Setup {
     /// The person's and the turn's character's memories.
     fn scope(&self, turn: &TurnIdentity) -> Scope {
         Scope::new(&self.user, turn.character.id.as_str())
+    }
+
+    // Only a failed note of its phase's own kind reaches the person.
+    fn set_aside_note(&self, kind: EvidenceKind) -> Option<EvidenceNote> {
+        self.backend.take_set_aside().map(|file| {
+            EvidenceNote::new(
+                kind,
+                EvidenceStatus::Failed,
+                format!(
+                    "Her long-term memory could not be read, so it was set aside and she starts \
+                     with an empty one; the old file is kept as {file}."
+                ),
+            )
+        })
     }
 }
 

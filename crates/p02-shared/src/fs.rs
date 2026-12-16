@@ -82,7 +82,6 @@ pub fn write_file_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
         return Err(error);
     }
 
-    sync_directory_of(path);
     Ok(())
 }
 
@@ -257,6 +256,16 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         removed => removed,
     }
+}
+
+/// # Errors
+///
+/// The `io::Error` the rename failed with, `NotFound` when nothing is at
+/// `from`.
+pub fn rename_file(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)?;
+    sync_directory_of(to);
+    Ok(())
 }
 
 /// Removes the directory at `path`, which must be empty.
@@ -513,7 +522,7 @@ fn write_then_rename(
     file.sync_all()?;
     drop(file);
 
-    fs::rename(temporary, path)
+    rename_file(temporary, path)
 }
 
 /// The failure being cleaned up after is the one worth reporting, so a

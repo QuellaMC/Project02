@@ -2,7 +2,7 @@
 
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use p02_contracts::PluginDatabase;
+use p02_contracts::{DatabaseKind, PluginDatabase};
 use p02_memory::{Engine, EngineError, SCHEMA_VERSION, Scope, Settings, initialize};
 use p02_shared::{Identifier, error_chain};
 use tokio::sync::OnceCell;
@@ -19,6 +19,7 @@ pub(super) struct Embedded {
     /// Opened by the first hook that needs it, and kept beyond it: the
     /// connection is the plugin's.
     engine: OnceCell<Engine>,
+    set_aside: Mutex<Option<String>>,
     /// Re-embedding, running or as it last ended, which ends with the
     /// backend.
     reembedding: Mutex<Option<JoinHandle<()>>>,
@@ -29,8 +30,16 @@ impl Embedded {
         Self {
             settings,
             engine: OnceCell::new(),
+            set_aside: Mutex::new(None),
             reembedding: Mutex::new(None),
         }
+    }
+
+    pub(super) fn take_set_aside(&self) -> Option<String> {
+        self.set_aside
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// The engine, opened in the plugin's database when no hook has yet;
@@ -55,15 +64,23 @@ impl Embedded {
         let engine = self
             .engine
             .get_or_try_init(|| async move {
-                tokio::task::spawn_blocking(move || {
-                    let connection = databases
-                        .open(&DATABASE, SCHEMA_VERSION, initialize)
+                let (engine, set_aside) = tokio::task::spawn_blocking(move || {
+                    let opened = databases
+                        .open(&DATABASE, DatabaseKind::Record, SCHEMA_VERSION, initialize)
+                        .map_err(|error| error_chain(&error))?;
+                    let engine = Engine::open(opened.connection, settings)
                         .map_err(|error| error_chain(&error))?;
 
-                    Engine::open(connection, settings).map_err(|error| error_chain(&error))
+                    Ok::<_, String>((engine, opened.set_aside))
                 })
                 .await
-                .map_err(|_| "its opening job stopped".to_owned())?
+                .map_err(|_| "its opening job stopped".to_owned())??;
+
+                *self
+                    .set_aside
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = set_aside;
+                Ok(engine)
             })
             .await
             .map_err(unopened)?;
