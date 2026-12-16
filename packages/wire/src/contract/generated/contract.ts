@@ -415,7 +415,7 @@ export type ConversationId = string;
 /**
  * The value in effect: authored in a document, `config`; the declared
  * default, `default`; or none, `missing`. A refused value is in effect
- * unresolved, its value shown unless it is a secret's.
+ * unresolved, with no value.
  */
 export type EffectiveView = { name: Identifier, secret: boolean, source: ValueSource, resolved: boolean, value?: JsonValue, };
 

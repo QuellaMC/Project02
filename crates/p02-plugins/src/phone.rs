@@ -30,7 +30,7 @@ use async_trait::async_trait;
 use p02_contracts::{
     BeforeRoleModelCallOutput, ContextItem, ContextItemKind, EvidenceKind, EvidenceNote,
     EvidenceStatus, FactoryInput, FileStore, HookContext, LeasedFiles, LeasedStore, PluginError,
-    ProvidedTool, RuntimePlugin, StoreError, ToolCall, ToolCallOutcome, ToolPreparation,
+    ProvidedTool, RuntimePlugin, StoreError, ToolCall, ToolCallOutcome, ToolPreparation, text,
 };
 use p02_core::{Calendar, SleepTimes, SpeakerName};
 use p02_phone::{
@@ -177,12 +177,9 @@ fn keys<'v>(value_of: impl Fn(&str) -> Option<&'v Value>) -> Vec<(&'static Accou
         .iter()
         .filter(|account| matches!(account.kind(), AccountKind::Key { .. }))
         .filter_map(|account| {
-            let text = value_of(&key_field(account))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|text| !text.is_empty())?;
+            let key = text(value_of(&key_field(account)))?;
 
-            Some((account, Key::new(text)?))
+            Some((account, Key::new(key)?))
         })
         .collect()
 }

@@ -76,7 +76,7 @@ impl NvidiaAdapter {
         });
         // NVIDIA's cloud answers nothing without a key; a server of the
         // person's own may ask for none.
-        let access = match settings.api_key.as_deref().filter(|key| !key.is_empty()) {
+        let access = match settings.api_key.as_deref() {
             Some(key) => Access::bearer(NVIDIA, key)?,
             None if settings.base_url.is_some() => Access::open(),
             None => return Err(BuildAdapterError::MissingKey(NVIDIA)),

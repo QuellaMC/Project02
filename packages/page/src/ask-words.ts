@@ -79,9 +79,7 @@ type SignInAsk = {
   readonly connection: keyof typeof signInWith;
 };
 
-/** A field's value as her own settings hold it: set, or not. */
-type Setting =
-  {readonly set: false} | {readonly set: true; readonly value: JsonValue};
+type Setting = {readonly value?: JsonValue};
 
 /** Her ask to change one field of one of her plugins, from what it was to what it would be. */
 export type SettingAsk = {
@@ -294,12 +292,10 @@ function toolSaid(name: string, {request}: PendingConfirmation): Said {
 }
 
 /** A value as her settings page shows it: a choice in its words, anything else as its box holds it. */
-function settingWords(setting: Setting, field: Field | undefined): string {
-  if (!setting.set) {
+function settingWords({value}: Setting, field: Field | undefined): string {
+  if (value === undefined) {
     return 'not set';
   }
-
-  const {value} = setting;
 
   return field !== undefined && typeof value === 'string'
     ? choiceWords(field, value)
@@ -394,21 +390,14 @@ function tiledOf(
     : undefined;
 }
 
-/** A field's value before or after the change, as the preview says it: `configured`, and its value when it is. */
-function settingOf(authored: JsonValue | undefined): Setting | undefined {
-  if (!isFields(authored)) {
+function settingOf(side: JsonValue | undefined): Setting | undefined {
+  if (!isFields(side)) {
     return undefined;
   }
 
-  const {configured, value} = authored;
+  const {value} = side;
 
-  if (configured === false) {
-    return {set: false};
-  }
-
-  return configured === true && value !== undefined
-    ? {set: true, value}
-    : undefined;
+  return value === undefined ? {} : {value};
 }
 
 function isFields(

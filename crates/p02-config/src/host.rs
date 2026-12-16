@@ -9,11 +9,10 @@ use std::sync::LazyLock;
 
 use p02_contracts::{ConfigField, ConfigScope, ConfigSection};
 use p02_core::{LanguageTag, Member, SpeakerName};
-use p02_shared::{BASE_URL_RULE, BaseUrl, Identifier};
+use p02_shared::{BaseUrl, Identifier};
 use p02_wire::{
     AppConnection, AppModel, FieldView, ModelService, PlanAccount, RoleModelProvider, ValueSource,
 };
-use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::declaration::{Layer, expectation, outside_scope};
@@ -48,11 +47,7 @@ const USER_DISPLAY_NAME: HostSetting<SpeakerName> = HostSetting {
             "redactionLabels": [],
         })
     },
-    read: |value| {
-        value
-            .as_str()
-            .and_then(|text| SpeakerName::new(text.trim()).ok())
-    },
+    read: |value| text(value).and_then(|name| SpeakerName::new(&name).ok()),
     must_be: Some("a non-empty single-line string of at most 128 characters"),
 };
 
@@ -341,7 +336,7 @@ const NVIDIA_BASE_URL: HostSetting<BaseUrl> = HostSetting {
         })
     },
     read: |value| value.as_str().and_then(|text| BaseUrl::parse(text).ok()),
-    must_be: Some(BASE_URL_RULE),
+    must_be: None,
 };
 
 const TRANSLATOR_PROVIDER: HostSetting<RoleModelProvider> = HostSetting {
@@ -535,7 +530,7 @@ const LANGUAGE: HostSetting<LanguageTag> = HostSetting {
 
 /// One of her words and how it is put for the person: what she writes, and
 /// how they read it, or what it means.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TranslationWord {
     pub hers: String,
     pub shown: String,
@@ -609,22 +604,12 @@ const TRANSLATION_TONE: HostSetting<String> = HostSetting {
             "redactionLabels": [],
         })
     },
-    read: |value| {
-        value
-            .as_str()
-            .filter(|tone| {
-                (1..=MAX_TONE_CHARS).contains(&tone.chars().count()) && tone.trim() == *tone
-            })
-            .map(str::to_owned)
-    },
-    must_be: Some("text of 1 to 1,000 characters with no blank space at either end"),
+    read: |value| text(value).filter(|tone| tone.chars().count() <= MAX_TONE_CHARS),
+    must_be: Some("text of 1 to 1,000 characters"),
 };
 
 fn text(value: &Value) -> Option<String> {
-    value
-        .as_str()
-        .filter(|text| !text.trim().is_empty())
-        .map(str::to_owned)
+    p02_contracts::text(Some(value)).map(str::to_owned)
 }
 
 /// The host's settings in the order the settings page shows them: what a

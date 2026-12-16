@@ -33,8 +33,8 @@ impl Default for JsonLimits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Credentials {
     Keep,
-    /// Each such value, whatever its kind, becomes `"[redacted]"`, after it
-    /// has counted against the limits.
+    /// Each such value but `true`, `false` and `null` becomes
+    /// `"[redacted]"`, after it has counted against the limits.
     Redact,
 }
 
@@ -177,7 +177,7 @@ impl Tally<'_> {
 }
 
 /// Makes the value of every credential-named key in `value`, however deep,
-/// `"[redacted]"`, whatever its kind.
+/// `"[redacted]"`, but `true`, `false` and `null`, which hold no credential.
 pub fn redact_credentials(value: &mut Value) {
     match value {
         Value::Array(items) => items.iter_mut().for_each(redact_credentials),
@@ -189,7 +189,7 @@ pub fn redact_credentials(value: &mut Value) {
 /// [`redact_credentials`] for the entries of an object.
 pub fn redact_object_credentials(entries: &mut Map<String, Value>) {
     for (key, item) in entries.iter_mut() {
-        if is_credential_key(key) {
+        if is_credential_key(key) && !matches!(item, Value::Null | Value::Bool(_)) {
             *item = Value::from("[redacted]");
         } else {
             redact_credentials(item);
@@ -294,11 +294,13 @@ mod tests {
     }
 
     #[test]
-    fn credential_named_values_are_redacted_at_any_depth_when_asked() {
+    fn credential_named_values_but_flags_are_redacted_at_any_depth_when_asked() {
         let output = json!({
             "api_key": "super-secret",
-            "nested": {"password": {"hint": "open-sesame"}, "safe": "kept"},
-            "list": [{"access_token": 7, "label": "kept"}],
+            "nested": {"password": {"hint": "open-sesame"}, "safe": "kept", "secret": true},
+            "list": [{"access_token": 7, "label": "kept", "refresh_token": null}],
+            "credentials": ["open", "sesame"],
+            "bot_token": false,
             "prompt_tokens": 12,
         });
 
@@ -306,8 +308,10 @@ mod tests {
             redacted(output.clone()),
             Ok(json!({
                 "api_key": "[redacted]",
-                "nested": {"password": "[redacted]", "safe": "kept"},
-                "list": [{"access_token": "[redacted]", "label": "kept"}],
+                "nested": {"password": "[redacted]", "safe": "kept", "secret": true},
+                "list": [{"access_token": "[redacted]", "label": "kept", "refresh_token": null}],
+                "credentials": "[redacted]",
+                "bot_token": false,
                 "prompt_tokens": 12,
             }))
         );

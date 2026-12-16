@@ -14,7 +14,6 @@ use p02_wire::{
     ActivationStatus, ChangeOutcome, ChangeRefusal, ConfigChange, ConfigTarget, Namespace,
     Operation,
 };
-use serde_json::Value;
 
 use crate::character::unresolved;
 use crate::daemon::{WeakDaemon, World};
@@ -78,17 +77,16 @@ impl ConfigControl for CharacterConfig {
         self.read(|resolution| {
             let section = resolution
                 .section_view(Namespace::Plugins, plugin.as_str())
-                .map(|section| serde_json::to_value(&section));
+                .ok_or_else(|| {
+                    unreadable(format!(
+                        "Her settings show no section of plugin \"{plugin}\"."
+                    ))
+                })?;
 
-            match section {
-                Some(Ok(Value::Object(section))) => Ok(PluginSettings {
-                    fingerprint: resolution.fingerprint().clone(),
-                    section,
-                }),
-                _ => Err(unreadable(format!(
-                    "Her settings show no section of plugin \"{plugin}\"."
-                ))),
-            }
+            Ok(PluginSettings {
+                fingerprint: resolution.fingerprint().clone(),
+                section,
+            })
         })?
     }
 

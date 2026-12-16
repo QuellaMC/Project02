@@ -12,6 +12,7 @@ use p02_contracts::{
     PreparedEffect, ToolCall, ToolCallOutcome, ToolPreparation,
 };
 use p02_shared::{Identifier, error_chain};
+use p02_wire::{Diagnostic, SectionView};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -43,7 +44,7 @@ pub(super) async fn inspect(
     let settings = settings(control, plugin.clone()).await?;
 
     Ok(ToolCallOutcome::Accepted {
-        output: Value::Object(shown(settings)),
+        output: shown(&settings),
         evidence: vec![accepted(format!(
             "Inspected the settings of plugin \"{plugin}\"."
         ))],
@@ -89,12 +90,19 @@ pub(super) async fn prepare(
     }
 
     let field = request.field.name();
-    let before = authored(&settings.section, field.as_str())
-        .cloned()
-        .unwrap_or_else(|| json!({"configured": false}));
+    let before = settings
+        .section
+        .fields
+        .iter()
+        .find(|shown| shown.name == *field)
+        .map_or_else(
+            || side(false, None),
+            |shown| side(shown.authored.configured, shown.effective.value.as_ref()),
+        );
+    // Every field she may change is hers alone, so an unset leaves its default.
     let after = match &request.value {
-        Some(value) => json!({"configured": true, "value": value}),
-        None => json!({"configured": false}),
+        Some(value) => side(true, Some(value)),
+        None => side(false, request.field.default_value()),
     };
     let summary = format!(
         "Prepared a change of plugin \"{}\" field \"{field}\" for approval.",
@@ -313,63 +321,31 @@ fn installed(text: &str) -> Result<Option<&'static Manifest>, PluginError> {
 }
 
 /// The settings as the model reads them: under the fingerprint a change
-/// presents, and each `secret` flag named `sensitive`, since the output
-/// boundary redacts whatever a credential-named key holds, a flag too.
-fn shown(settings: PluginSettings) -> Map<String, Value> {
-    let PluginSettings {
-        fingerprint,
-        section,
-    } = settings;
-    let mut shown: Map<String, Value> = section
-        .into_iter()
-        .map(|(key, value)| match (key.as_str(), value) {
-            ("fields", Value::Array(fields)) => (
-                key,
-                Value::Array(fields.into_iter().map(sensitive).collect()),
-            ),
-            (_, value) => (key, value),
-        })
-        .collect();
+/// presents.
+fn shown(settings: &PluginSettings) -> Value {
+    let mut shown = json!(settings.section);
 
-    shown.insert("fingerprint".to_owned(), Value::from(fingerprint.as_str()));
+    shown["fingerprint"] = Value::from(settings.fingerprint.as_str());
     shown
 }
 
-fn sensitive(view: Value) -> Value {
-    match view {
-        Value::Object(entries) => Value::Object(
-            entries
-                .into_iter()
-                .map(|(key, value)| match key.as_str() {
-                    "secret" => ("sensitive".to_owned(), value),
-                    "effective" => (key, sensitive(value)),
-                    _ => (key, value),
-                })
-                .collect(),
-        ),
-        view => view,
-    }
-}
-
 /// The sentence of the first error among the section's findings.
-fn first_error(section: &Map<String, Value>) -> Option<&str> {
+fn first_error(section: &SectionView) -> Option<&str> {
     section
-        .get("diagnostics")?
-        .as_array()?
+        .diagnostics
         .iter()
-        .find(|finding| finding.get("severity").and_then(Value::as_str) == Some("error"))?
-        .get("message")?
-        .as_str()
+        .find(|finding| finding.is_error())
+        .map(Diagnostic::message)
 }
 
-/// What her own settings hold for field `name`, as the section shows it.
-fn authored<'a>(section: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
-    section
-        .get("fields")?
-        .as_array()?
-        .iter()
-        .find(|field| field.get("name").and_then(Value::as_str) == Some(name))?
-        .get("authored")
+fn side(configured: bool, value: Option<&Value>) -> Value {
+    let mut side = json!({"configured": configured});
+
+    if let Some(value) = value {
+        side["value"] = value.clone();
+    }
+
+    side
 }
 
 fn unknown(plugin: &str) -> String {

@@ -802,7 +802,7 @@ describe('settings model', () => {
     expect(serviceArt('elsewhere')).toEqual({icon: 'grid', tint: 'gray'});
   });
 
-  it('offers a model from the list its service suggests, in their words, and one typed in among them as it is; a choice offers what it allows, and a value kept that it no longer takes among them as it is', () => {
+  it('offers a model from the list its service suggests, in their words, and one typed in among them as it is; a choice offers what it allows', () => {
     const model = field('openaiModel', openaiModel, 'gpt-6-luna');
     const listed = Object.entries(openaiModels).map(([value, label]) => ({
       value,
@@ -819,10 +819,9 @@ describe('settings model', () => {
       ...listed,
       {value: 'gpt-7-preview', label: 'gpt-7-preview'},
     ]);
-    expect(menuChoices(pace, '2h')).toEqual([
+    expect(menuChoices(pace, '5m')).toEqual([
       {value: 'off', label: 'Off'},
       {value: '5m', label: '5 min'},
-      {value: '2h', label: '2h'},
     ]);
   });
 

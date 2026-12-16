@@ -13,12 +13,6 @@ use serde::{Deserialize, Serialize};
 /// The OpenAI cloud, which an endpoint left unset means.
 pub const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 
-/// The extraction model mem0 uses when none is named.
-pub const DEFAULT_MODEL: &str = "gpt-5-mini";
-
-/// The embedding model mem0 uses when none is named.
-pub const DEFAULT_EMBEDDER_MODEL: &str = "text-embedding-3-small";
-
 /// No request may outlast the capture it serves, nor hold re-embedding up
 /// longer.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);

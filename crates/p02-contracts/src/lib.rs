@@ -21,7 +21,7 @@ pub use capability::{
     PluginDatabase, ReadMessages, SessionHistory, SessionHistoryError, SessionHistoryFeed,
     SessionListing, SessionSummary, StoreAccess, StoreError, TEXT_FILE_KIB, WriteHold,
 };
-pub use config::{ConfigField, ConfigSection, ResolvedConfig};
+pub use config::{ConfigField, ConfigSection, ResolvedConfig, text};
 pub use context::{HookContext, TurnIdentity, TurnText};
 pub use evidence::{Evidence, EvidenceError, EvidenceNote};
 pub use label::{ParseRedactionLabelError, RedactionLabel};

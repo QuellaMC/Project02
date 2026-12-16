@@ -2,27 +2,21 @@
 //! a connector's read, and the report of `inspect`. Only a connector's
 //! read carries a secret, since a token is what a connector exists to use.
 
-use std::num::{NonZeroU32, NonZeroU64};
-
 use p02_characters::Discovery;
 use p02_contracts::{AccessMap, Manifest, PluginKind};
-use p02_core::SpeakerName;
 use p02_shared::{Fingerprint, Identifier, error_sentence, sentence};
 use p02_store::Home;
 use p02_wire::{
     ActivationStatus, Authored, CharacterConnectorEntry, ConfigTarget, ConfigView,
     ConnectorConfigView, ConnectorEntry, ConnectorRefusal, Diagnostic, EffectiveView, FieldView,
-    LayoutCard, Namespace, PlanAccount, RoleModelProvider, SectionActivation, SectionView,
-    ValueSource, ViewRefusal,
+    LayoutCard, Namespace, PlanAccount, SectionActivation, SectionView, ValueSource, ViewRefusal,
 };
 use serde::{Serialize, Serializer};
-use serde_json::{Map, Value};
+use serde_json::Map;
 
 use crate::conceal::conceal;
 use crate::declaration::{Declared, Sections, Target, connector};
-use crate::host::{
-    HostSettings, TranslationWord, host_fields, plan_shaped, services, world_shaped,
-};
+use crate::host::{HostSettings, host_fields, plan_shaped, services, world_shaped};
 use crate::resolve::{
     Effective, Field, ReadSettingsError, Resolution, Section, Status, values_in_effect,
 };
@@ -208,30 +202,23 @@ fn field_view(field: &Field<'_>) -> FieldView {
 
 fn effective_view(field: &Field<'_>) -> EffectiveView {
     let declaration = field.declaration;
-    let name = declaration.name().as_str();
+    let name = declaration.name();
     let secret = declaration.secret();
-    let shown = |value: &Value| Some(conceal(name, secret, value));
-    let (source, resolved, value) = match &field.effective {
-        Effective::Authored {
-            value,
-            accepted: true,
-            ..
-        } => (ValueSource::Config, true, shown(value)),
-        Effective::Authored { value, .. } => (
-            ValueSource::Config,
-            false,
-            (!secret).then(|| shown(value)).flatten(),
-        ),
-        Effective::Default(value) => (ValueSource::Default, true, shown(value)),
-        Effective::Missing => (ValueSource::Missing, true, None),
+    let (source, resolved) = match &field.effective {
+        Effective::Authored { accepted, .. } => (ValueSource::Config, *accepted),
+        Effective::Default(_) => (ValueSource::Default, true),
+        Effective::Missing => (ValueSource::Missing, true),
     };
 
     EffectiveView {
-        name: declaration.name().clone(),
+        name: name.clone(),
         secret,
         source,
         resolved,
-        value,
+        value: field
+            .effective
+            .value()
+            .map(|value| conceal(name.as_str(), secret, value)),
     }
 }
 
@@ -360,45 +347,8 @@ pub struct HostReport {
     store_root: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     character: Option<Identifier>,
-    enabled: bool,
-    user_display_name: SpeakerName,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    user_language: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    role_model_provider: Option<RoleModelProvider>,
-    /// Absent until one is set: the plan's first is the sign-in's to say.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    chatgpt_model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    openai_api_key: Option<&'static str>,
-    openai_model: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    anthropic_api_key: Option<&'static str>,
-    anthropic_model: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    nvidia_api_key: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    nvidia_model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    nvidia_base_url: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    translator_provider: Option<RoleModelProvider>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    translator_model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    keeper_provider: Option<RoleModelProvider>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    keeper_model: Option<String>,
-    context_window_tokens: NonZeroU64,
-    /// Absent while her heartbeat is off.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    heartbeat_minutes: Option<NonZeroU32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    language: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    translation_words: Vec<TranslationWord>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    translation_tone: Option<String>,
+    #[serde(serialize_with = "by_name")]
+    config: Vec<EffectiveView>,
 }
 
 /// A plugin as `inspect` reports it: its kind, whether her settings run it
@@ -433,7 +383,6 @@ pub struct ConnectorReport {
     config: Vec<EffectiveView>,
 }
 
-/// A section's fields by name, in the order they are declared.
 fn by_name<S: Serializer>(fields: &[EffectiveView], serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_map(fields.iter().map(|field| (&field.name, field)))
 }
@@ -443,8 +392,6 @@ impl Resolution<'_> {
     /// settings of `home`.
     #[must_use]
     pub fn report(&self, home: &Home) -> ConfigReport {
-        let settings = self.settings();
-        let host = settings.host();
         let layers = self.layers();
 
         ConfigReport {
@@ -457,33 +404,7 @@ impl Resolution<'_> {
                         Target::Home => None,
                         Target::Character(character) => Some(character.clone()),
                     },
-                    enabled: host.enabled,
-                    user_display_name: host.user_display_name.clone(),
-                    user_language: host
-                        .user_language
-                        .as_ref()
-                        .map(|tag| tag.as_str().to_owned()),
-                    role_model_provider: host.role_model_provider,
-                    chatgpt_model: host.chatgpt_model.clone(),
-                    openai_api_key: host.openai_api_key.as_ref().map(|_| "[redacted]"),
-                    openai_model: host.openai_model.clone(),
-                    anthropic_api_key: host.anthropic_api_key.as_ref().map(|_| "[redacted]"),
-                    anthropic_model: host.anthropic_model.clone(),
-                    nvidia_api_key: host.nvidia_api_key.as_ref().map(|_| "[redacted]"),
-                    nvidia_model: host.nvidia_model.clone(),
-                    nvidia_base_url: host
-                        .nvidia_base_url
-                        .as_ref()
-                        .map(|base| base.as_str().to_owned()),
-                    translator_provider: host.translator_provider,
-                    translator_model: host.translator_model.clone(),
-                    keeper_provider: host.keeper_provider,
-                    keeper_model: host.keeper_model.clone(),
-                    context_window_tokens: host.context_window_tokens,
-                    heartbeat_minutes: host.heartbeat,
-                    language: host.language.as_ref().map(|tag| tag.as_str().to_owned()),
-                    translation_words: host.translation_words.clone(),
-                    translation_tone: host.translation_tone.clone(),
+                    config: self.host().iter().map(effective_view).collect(),
                 },
                 fingerprint: self.fingerprint().clone(),
             },

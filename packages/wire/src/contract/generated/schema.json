@@ -1753,7 +1753,7 @@
         "source",
         "resolved"
       ],
-      "description": "The value in effect: authored in a document, `config`; the declared\ndefault, `default`; or none, `missing`. A refused value is in effect\nunresolved, its value shown unless it is a secret's."
+      "description": "The value in effect: authored in a document, `config`; the declared\ndefault, `default`; or none, `missing`. A refused value is in effect\nunresolved, with no value."
     },
     "Fingerprint": {
       "type": "string",

@@ -11,7 +11,4 @@ pub use record::{
     Hit, Memory, MemoryId, Message, ObservedOn, ParseObservedOnError, Role, Scope, Turn,
 };
 pub use store::{SCHEMA_VERSION, initialize};
-pub use wire::{
-    BuildClientError, DEFAULT_EMBEDDER_MODEL, DEFAULT_MODEL, Endpoint, EndpointError,
-    OPENAI_BASE_URL,
-};
+pub use wire::{BuildClientError, Endpoint, EndpointError, OPENAI_BASE_URL};

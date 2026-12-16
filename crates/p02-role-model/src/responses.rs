@@ -84,7 +84,6 @@ impl ResponsesService {
         let key = settings
             .api_key
             .as_deref()
-            .filter(|key| !key.is_empty())
             .ok_or(BuildAdapterError::MissingKey(name))?;
         let base = settings.base_url.clone().unwrap_or_else(|| {
             BaseUrl::parse(OPENAI_API).expect("the OpenAI API's address is a base URL")

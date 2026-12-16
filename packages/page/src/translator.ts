@@ -132,7 +132,7 @@ export function notesHeld(
   const view = viewOf(settings, row.target);
 
   return notesOf(
-    view === undefined ? undefined : fieldAt(view, row.place)?.effective.value,
+    view === undefined ? undefined : fieldAt(view, row.place)?.authored.value,
   );
 }
 

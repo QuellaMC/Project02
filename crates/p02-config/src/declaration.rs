@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use p02_contracts::{
     AccessMap, ConfigField, ConfigScope, ConfigSection, Manifest, ResolvedConfig, SetupCheck,
 };
-use p02_shared::{Identifier, joined};
+use p02_shared::{BASE_URL_RULE, BaseUrl, Identifier, joined};
 use p02_wire::{ConfigValueType, Namespace, PluginPage, Source};
 use serde_json::{Map, Value, json};
 
@@ -100,6 +100,22 @@ pub(crate) fn outside_scope(id: &str, field: Option<&str>, layer: Layer) -> Stri
     }
 }
 
+pub(crate) fn takes(field: &ConfigField, value: &Value) -> bool {
+    field.accepts(value)
+        && (field.value_type() != Some(ConfigValueType::Url)
+            || value
+                .as_str()
+                .is_some_and(|text| BaseUrl::parse(text).is_ok()))
+}
+
+pub(crate) fn invalid_value(id: &str, field: &ConfigField) -> String {
+    format!(
+        "Config field \"{}\" of \"{id}\" must be {}.",
+        field.name(),
+        expectation(field)
+    )
+}
+
 /// What a value of `field` must be, as a sentence says it after "must be".
 pub(crate) fn expectation(field: &ConfigField) -> String {
     if let Some(allowed) = field.allowed_values() {
@@ -116,12 +132,8 @@ pub(crate) fn expectation(field: &ConfigField) -> String {
     }
 
     match field.value_type() {
-        Some(
-            ConfigValueType::String
-            | ConfigValueType::Path
-            | ConfigValueType::Url
-            | ConfigValueType::Enum,
-        ) => "a string",
+        Some(ConfigValueType::Url) => BASE_URL_RULE,
+        Some(ConfigValueType::String | ConfigValueType::Path | ConfigValueType::Enum) => "a string",
         Some(ConfigValueType::Number) => "a number",
         Some(ConfigValueType::Boolean) => "a boolean",
         Some(ConfigValueType::Object) => "an object",

@@ -126,7 +126,6 @@ impl AnthropicAdapter {
         let key = settings
             .api_key
             .as_deref()
-            .filter(|key| !key.is_empty())
             .ok_or(BuildAdapterError::MissingKey(CLAUDE))?;
         let base = settings.base_url.clone().unwrap_or_else(|| {
             BaseUrl::parse(CLAUDE_API).expect("the Claude API's address is a base URL")

@@ -78,11 +78,11 @@
         {
           "name": "ossLlmModel",
           "label": "Remembering Model",
-          "description": "Embedded engine only: extraction model name; unset uses the engine default (gpt-5-mini). Some models return empty extractions for the engine's prompt even though the API works; test yours, and prefer small instruction-following models.",
-          "placeholder": "gpt-5-mini",
+          "description": "Embedded engine only: extraction model name. Some models return empty extractions for the engine's prompt even though the API works; test yours, and prefer small instruction-following models.",
           "secret": false,
           "scope": "global_only",
           "valueType": "string",
+          "defaultValue": "gpt-5-mini",
           "agentMutable": false,
           "redactionLabels": []
         },
@@ -111,11 +111,11 @@
         {
           "name": "ossEmbedderModel",
           "label": "Searching Model",
-          "description": "Embedded engine only: embedding model name; unset uses the engine default (text-embedding-3-small).",
-          "placeholder": "text-embedding-3-small",
+          "description": "Embedded engine only: embedding model name.",
           "secret": false,
           "scope": "global_only",
           "valueType": "string",
+          "defaultValue": "text-embedding-3-small",
           "agentMutable": false,
           "redactionLabels": []
         },
