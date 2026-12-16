@@ -1,5 +1,4 @@
 use std::io::{self, BufRead as _, IsTerminal as _};
-use std::time::Duration;
 
 use p02_config::create_home_document;
 use p02_shared::{left_by_another_program, list_directory};
@@ -18,7 +17,6 @@ pub(crate) enum Unconsented {
 pub(crate) async fn ensure_store(
     home: &Home,
     init: bool,
-    settings_wait: Duration,
     stop: &CancellationToken,
     console: &mut Console,
 ) -> Result<(), Unconsented> {
@@ -43,7 +41,7 @@ pub(crate) async fn ensure_store(
     }
 
     home.ensure().map_err(Unconsented::Unmade)?;
-    create_home_document(home, settings_wait).map_err(Unconsented::Unmade)
+    create_home_document(home).map_err(Unconsented::Unmade)
 }
 
 fn holds_nothing(home: &Home) -> bool {

@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod continuation;
 mod turn;
 mod turn_log;

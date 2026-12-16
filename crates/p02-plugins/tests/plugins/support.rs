@@ -855,7 +855,6 @@ impl Gate {
 
 pub(crate) fn bundled(id: &str) -> &'static (Manifest, SetupCheck, PluginFactory) {
     list::plugins()
-        .unwrap()
         .iter()
         .find(|(manifest, ..)| manifest.id().as_str() == id)
         .unwrap()

@@ -8,7 +8,6 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use p02_characters::{
     DESCRIPTION_FOLDER, HOME_PACKAGES, HOME_WORLDS, OfferedPackage, OfferedWorld,
@@ -35,40 +34,28 @@ pub struct HeldPackage {
 }
 
 impl Home {
-    /// Runs `work` on `character`'s package in the home, holding the locks
-    /// a settings write for her takes, the home's document's and her
-    /// overlay's, and releases them whatever `work` comes to: two windows,
-    /// or an add and a removal, take turns, and what `work` reads of the
-    /// home's packages stays so while it writes. A lock another holds is
-    /// waited for as [`Home::lock_settings`] waits for it.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError`] when the home is refused or a lock is not had.
+    /// Holds the locks a settings write for her takes, so two windows, or an
+    /// add and a removal, take turns, and what `work` reads of the home's
+    /// packages stays so while it writes.
     pub fn with_package<T>(
         &self,
         character: &Identifier,
-        wait: Duration,
         work: impl FnOnce(&HeldPackage) -> T,
     ) -> Result<T, StorageError> {
-        self.check()?;
-
-        let lease = self.lock_settings(
-            &[SettingsDocument::Home, SettingsDocument::Overlay(character)],
-            wait,
-        )?;
         let packages = self.root().join(HOME_PACKAGES);
         let folder = packages.join(character.as_str());
-        let done = work(&HeldPackage {
+        let held = HeldPackage {
             description: folder.join(DESCRIPTION_FOLDER),
             descriptor: folder.join(PACKAGE_DESCRIPTOR),
             folder,
             packages,
             worlds: self.root().join(HOME_WORLDS),
-        });
+        };
 
-        lease.release();
-        Ok(done)
+        self.with_settings(
+            &[SettingsDocument::Home, SettingsDocument::Overlay(character)],
+            || work(&held),
+        )
     }
 }
 

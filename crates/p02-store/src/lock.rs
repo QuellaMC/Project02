@@ -40,9 +40,8 @@ pub(crate) enum Resource<'a> {
     /// one lessee reads and writes at a time.
     PluginFiles(&'a Path),
     /// A settings document, at its path, which its writer holds while it
-    /// reads and replaces it; how long a waiter waits is its caller's to
-    /// say, since a person saving a setting is waiting on the answer.
-    SettingsDocument { path: &'a Path, wait: Duration },
+    /// reads and replaces it.
+    SettingsDocument(&'a Path),
 }
 
 impl Resource<'_> {
@@ -55,9 +54,7 @@ impl Resource<'_> {
             Self::ChatWriter(id) => format!("chat-writer:{id}"),
             Self::SessionWriter(id) => format!("session-writer:{id}"),
             Self::PluginFiles(root) => format!("plugin:{}", root.display()),
-            Self::SettingsDocument { path, .. } => {
-                format!("runtime-control-file:{}", path.display())
-            }
+            Self::SettingsDocument(path) => format!("runtime-control-file:{}", path.display()),
         }
     }
 
@@ -69,11 +66,11 @@ impl Resource<'_> {
     fn stall_budget(&self) -> Duration {
         match self {
             Self::Daemon | Self::ChatWriter(_) | Self::SessionWriter(_) => Duration::ZERO,
-            Self::ChatsCatalog | Self::StorageSchema | Self::SessionCatalog => {
-                Duration::from_secs(10)
-            }
+            Self::ChatsCatalog
+            | Self::StorageSchema
+            | Self::SessionCatalog
+            | Self::SettingsDocument(_) => Duration::from_secs(10),
             Self::PluginFiles(_) => Duration::from_secs(2),
-            Self::SettingsDocument { wait, .. } => *wait,
         }
     }
 }
@@ -83,7 +80,7 @@ impl Resource<'_> {
 /// as a crash would, but leaves its holders' stamps behind.
 #[derive(Debug)]
 #[must_use = "a lease holds its locks until it is released"]
-pub struct Lease {
+pub(crate) struct Lease {
     held: Vec<Held>,
 }
 
@@ -96,7 +93,7 @@ struct Held {
 impl Lease {
     /// Releases every lock, each holder's stamp going first, so a stamp
     /// never outlives its lock into the next holder's.
-    pub fn release(self) {
+    pub(crate) fn release(self) {
         for held in self.held.into_iter().rev() {
             // The stamp only says who held the lock; one a failed removal
             // leaves behind misleads as a crash's would, until the next

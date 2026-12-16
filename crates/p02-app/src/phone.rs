@@ -156,7 +156,7 @@ impl HerPhone {
                     definition.profile.display_name
                 ))
             })?;
-        let phone = Phone::bundled().map_err(|error| Unread::Failed(unread(error)))?;
+        let phone = Phone::bundled();
         let data = CharacterData::ensure(&world.home, &definition.profile.id)
             .map_err(|error| Unread::Failed(unread(&error)))?;
         let calendar = calendar_of(world, settings.as_ref()).map_err(Unread::Failed)?;

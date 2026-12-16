@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod added;
 mod body;
 mod calendar;

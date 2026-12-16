@@ -4,7 +4,8 @@
 
 use std::sync::LazyLock;
 
-use p02_contracts::{Manifest, ManifestError, PluginFactory, ResolvedConfig, SetupCheck};
+use p02_contracts::{Manifest, PluginFactory, ResolvedConfig, SetupCheck};
+use p02_shared::error_chain;
 use serde_json::Value;
 
 use crate::{
@@ -76,49 +77,34 @@ fn needs_nothing(_config: &ResolvedConfig) -> Result<(), String> {
 
 type Listed = Vec<(Manifest, SetupCheck, PluginFactory)>;
 
-static LISTED: LazyLock<Result<Listed, BundledManifestError>> = LazyLock::new(|| {
+static LISTED: LazyLock<Listed> = LazyLock::new(|| {
     PLUGINS
         .iter()
-        .map(|&(plugin, descriptor, check, factory)| {
-            Ok((manifest(plugin, descriptor)?, check, factory))
-        })
+        .map(|&(plugin, descriptor, check, factory)| (manifest(plugin, descriptor), check, factory))
         .collect()
 });
-
-/// Why a plugin compiled into the daemon has no manifest it can run: a
-/// build that must not ship.
-#[derive(Debug, thiserror::Error)]
-pub enum BundledManifestError {
-    #[error("the descriptor of plugin \"{plugin}\" is no JSON")]
-    Descriptor {
-        plugin: &'static str,
-        #[source]
-        source: serde_json::Error,
-    },
-    #[error("the manifest of plugin \"{plugin}\" is refused")]
-    Manifest {
-        plugin: &'static str,
-        #[source]
-        source: ManifestError,
-    },
-}
 
 /// The plugins compiled into the daemon, the host's own first and then the
 /// packages in id order, each with its check and its factory: what a
 /// home's settings are judged against, and what a character's plugins are
 /// built from.
-pub fn plugins()
--> Result<&'static [(Manifest, SetupCheck, PluginFactory)], &'static BundledManifestError> {
-    LISTED.as_deref()
+#[must_use]
+pub fn plugins() -> &'static [(Manifest, SetupCheck, PluginFactory)] {
+    &LISTED
 }
 
 /// The manifest a descriptor carries in its `manifest` member.
-fn manifest(plugin: &'static str, descriptor: &str) -> Result<Manifest, BundledManifestError> {
-    let descriptor: Value = serde_json::from_str(descriptor)
-        .map_err(|source| BundledManifestError::Descriptor { plugin, source })?;
+fn manifest(plugin: &str, descriptor: &str) -> Manifest {
+    let descriptor: Value = serde_json::from_str(descriptor).unwrap_or_else(|error| {
+        panic!("the descriptor of plugin \"{plugin}\" is no JSON: {error}")
+    });
 
-    Manifest::from_value(&descriptor["manifest"])
-        .map_err(|source| BundledManifestError::Manifest { plugin, source })
+    Manifest::from_value(&descriptor["manifest"]).unwrap_or_else(|error| {
+        panic!(
+            "the manifest of plugin \"{plugin}\" is refused: {}",
+            error_chain(&error)
+        )
+    })
 }
 
 #[cfg(test)]
@@ -128,7 +114,6 @@ mod tests {
     #[test]
     fn the_list_holds_every_plugin_under_its_own_id_on_by_its_manifest() {
         let listed: Vec<(&str, bool)> = plugins()
-            .unwrap()
             .iter()
             .map(|(manifest, ..)| {
                 (

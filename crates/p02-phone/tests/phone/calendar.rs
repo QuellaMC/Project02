@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::support::{Files, at, millis, now, quiet, took};
 
 fn phone() -> &'static Phone {
-    Phone::bundled().unwrap()
+    Phone::bundled()
 }
 
 /// What the Calendar answers `action` on `given` at `now`, or the sentence

@@ -11,7 +11,7 @@ use p02_contracts::{
     ConfigField, EvidenceKind, EvidenceNote, EvidenceStatus, HookContext, Manifest, PluginError,
     PreparedEffect, ToolCall, ToolCallOutcome, ToolPreparation,
 };
-use p02_shared::{Identifier, error_chain};
+use p02_shared::Identifier;
 use p02_wire::{Diagnostic, SectionView};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -35,7 +35,7 @@ pub(super) async fn inspect(
     call: &ToolCall,
 ) -> Result<ToolCallOutcome, PluginError> {
     let Inspected { plugin_id } = admitted(call)?;
-    let Some(manifest) = installed(&plugin_id)? else {
+    let Some(manifest) = installed(&plugin_id) else {
         let message = unknown(&plugin_id);
 
         return Ok(rejected(UNKNOWN_PLUGIN, message.clone(), &message));
@@ -188,7 +188,7 @@ impl Request {
     fn of(call: &ToolCall) -> Result<Result<Self, Refusal>, PluginError> {
         let asked: Asked = admitted(call)?;
         let value = call.input().get("value");
-        let Some(manifest) = installed(&asked.plugin_id)? else {
+        let Some(manifest) = installed(&asked.plugin_id) else {
             return Ok(Err(Refusal {
                 reason: UNKNOWN_PLUGIN,
                 message: unknown(&asked.plugin_id),
@@ -312,12 +312,11 @@ async fn settings(
 }
 
 /// The plugin this build has under the id `text`.
-fn installed(text: &str) -> Result<Option<&'static Manifest>, PluginError> {
-    Ok(crate::list::plugins()
-        .map_err(|error| PluginError::new(error_chain(error)))?
+fn installed(text: &str) -> Option<&'static Manifest> {
+    crate::list::plugins()
         .iter()
         .map(|(manifest, ..)| manifest)
-        .find(|manifest| manifest.id().as_str() == text))
+        .find(|manifest| manifest.id().as_str() == text)
 }
 
 /// The settings as the model reads them: under the fingerprint a change

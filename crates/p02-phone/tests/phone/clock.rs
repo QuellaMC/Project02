@@ -11,7 +11,7 @@ use crate::support::{Files, in_zone, millis, quiet, took};
 const MORNING: &str = "2026-11-11T17:41:00.000Z";
 
 fn phone() -> &'static Phone {
-    Phone::bundled().unwrap()
+    Phone::bundled()
 }
 
 /// `moment` in Los Angeles.

@@ -96,7 +96,6 @@ async fn the_listed_plugins_activate_together() {
     }))
     .unwrap();
     let host = list::plugins()
-        .unwrap()
         .iter()
         .fold(
             builder(Storage::new()).world(

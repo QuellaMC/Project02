@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use futures_util::FutureExt;
@@ -21,7 +21,7 @@ use p02_contracts::{
 };
 use p02_core::{AppNames, Timestamp};
 use p02_plugins::{AppCatalog, AppInternet};
-use p02_shared::{BaseUrl, Identifier, error_sentence};
+use p02_shared::{BaseUrl, Identifier, error_sentence, lock, sentence};
 use p02_store::{Home, StorageError};
 use p02_wire::{
     Answer, BotState, ChangeOutcome, CharacterSummary, ConfigChange, ConfigHealth, ConfigTarget,
@@ -43,6 +43,8 @@ use crate::world::{lodged, moved_out};
 
 type Factory =
     dyn Fn(&FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> + Send + Sync;
+
+pub const CLOSING: &str = "the app is closing";
 
 /// A plugin the daemon can run for a character: its manifest, the check of
 /// whether her settings are enough to build it, and what builds an
@@ -105,12 +107,6 @@ pub struct Durations {
     /// How long the model may say nothing; the provider's own bound when
     /// none.
     pub model_silence: Option<Duration>,
-    /// How long a settings document's lock is waited for while its holder
-    /// makes no progress, the wait starting again whenever it changes
-    /// hands: as long as the store waits out a short guarded write, since
-    /// characters start together and one's first start on a loaded disk
-    /// holds the home's lock a while.
-    pub settings_lock: Duration,
     /// How long an event stream stays silent before it pings, to say it is
     /// alive, so that a client's own timeout never takes a quiet stream for
     /// a dead one.
@@ -131,7 +127,6 @@ impl Default for Durations {
             confirmation: Duration::from_mins(5),
             pairing: Duration::from_hours(1),
             model_silence: None,
-            settings_lock: Duration::from_secs(10),
             ping: Duration::from_secs(15),
             grace: Duration::from_secs(2),
             minute: Duration::from_mins(1),
@@ -219,7 +214,7 @@ pub(crate) struct Events {
 
 impl Events {
     pub(crate) fn emit(&self, event: Event) {
-        let mut subscribers = self.subscribers();
+        let mut subscribers = lock(&self.subscribers);
 
         // A subscriber that let go hears nothing more.
         subscribers.retain(|subscriber| !subscriber.is_closed());
@@ -236,14 +231,8 @@ impl Events {
     fn subscribe(&self) -> mpsc::UnboundedReceiver<Event> {
         let (subscriber, events) = mpsc::unbounded_channel();
 
-        self.subscribers().push(subscriber);
+        lock(&self.subscribers).push(subscriber);
         events
-    }
-
-    fn subscribers(&self) -> MutexGuard<'_, Vec<mpsc::UnboundedSender<Event>>> {
-        self.subscribers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -279,6 +268,10 @@ pub(crate) struct WeakDaemon(Weak<Inner>);
 impl WeakDaemon {
     pub(crate) fn upgrade(&self) -> Option<Daemon> {
         self.0.upgrade().map(|inner| Daemon { inner })
+    }
+
+    pub(crate) fn reached(&self) -> Result<Daemon, String> {
+        self.upgrade().ok_or_else(|| CLOSING.to_owned())
     }
 
     /// The apps that carry `character`'s messages now, as
@@ -323,7 +316,7 @@ impl Presence {
 impl Drop for Presence {
     fn drop(&mut self) {
         let last = {
-            let mut presence = self.daemon.inner.presence();
+            let mut presence = lock(&self.daemon.inner.presence);
             let connected = presence.entry(self.connector.clone()).or_default();
 
             connected.streams = connected.streams.saturating_sub(1);
@@ -338,18 +331,6 @@ impl Drop for Presence {
         if last {
             self.announce();
         }
-    }
-}
-
-impl Inner {
-    fn characters(&self) -> MutexGuard<'_, Characters> {
-        self.characters
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn presence(&self) -> MutexGuard<'_, BTreeMap<Identifier, Connected>> {
-        self.presence.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -463,7 +444,7 @@ impl Daemon {
                 .map(|(definition, settings)| self.summary(definition, settings))
                 .collect(),
             connectors: {
-                let presence = self.inner.presence();
+                let presence = lock(&self.inner.presence);
 
                 connectors()
                     .iter()
@@ -517,10 +498,10 @@ impl Daemon {
     pub async fn start_character(&self, character: &str) -> StartOutcome {
         let stopped = || StartOutcome::Refused {
             reason: StartRefusal::GatewayStopped,
-            message: "The daemon is stopped.".to_owned(),
+            message: sentence(CLOSING),
         };
 
-        if self.inner.characters().stopped {
+        if lock(&self.inner.characters).stopped {
             return stopped();
         }
 
@@ -588,7 +569,7 @@ impl Daemon {
     /// marks one more pass after it, so the newest roster has the last
     /// word; passes never overlap.
     pub fn reconcile(&self) -> impl Future<Output = ()> + Send + 'static {
-        if self.inner.characters().stopped {
+        if lock(&self.inner.characters).stopped {
             return std::future::ready(()).boxed();
         }
 
@@ -663,13 +644,11 @@ impl Daemon {
             &world.sections,
             &discover(world.home.root()),
             change,
-            world.durations.settings_lock,
         );
 
         if matches!(outcome, ChangeOutcome::Applied { .. }) {
             moved_out(self, &lodged);
-            self.announce_health();
-            tokio::spawn(self.reconcile());
+            self.home_changed();
         }
 
         outcome
@@ -685,7 +664,7 @@ impl Daemon {
             runtime: tokio::runtime::Handle::current(),
         };
         let first = {
-            let mut counts = self.inner.presence();
+            let mut counts = lock(&self.inner.presence);
             let connected = counts.entry(connector.id().clone()).or_default();
 
             connected.streams += 1;
@@ -719,7 +698,7 @@ impl Daemon {
             }
         };
         let changed = {
-            let mut presence = self.inner.presence();
+            let mut presence = lock(&self.inner.presence);
             let Some(connected) = presence
                 .get_mut(connector.id())
                 .filter(|connected| connected.streams > 0)
@@ -740,9 +719,7 @@ impl Daemon {
         };
 
         if changed {
-            let daemon = self.clone();
-
-            blocking(move || daemon.announce_health()).await;
+            self.announced().await;
         }
 
         ConnectorBotsOutcome::Kept
@@ -753,7 +730,7 @@ impl Daemon {
     /// and its declared name. Whether an account is paired with the bot is
     /// not asked.
     pub(crate) fn apps_of(&self, character: &Identifier) -> AppNames {
-        let presence = self.inner.presence();
+        let presence = lock(&self.inner.presence);
         let hers = ConfigTarget::Character {
             character_id: character.to_string(),
         };
@@ -784,7 +761,7 @@ impl Daemon {
         self.inner.world.chatgpt.stop();
 
         let handles: Vec<Arc<CharacterHandle>> = {
-            let mut characters = self.inner.characters();
+            let mut characters = lock(&self.inner.characters);
 
             characters.stopped = true;
             characters.handles.values().cloned().collect()
@@ -816,11 +793,15 @@ impl Daemon {
     }
 
     pub(crate) fn handle(&self, id: &Identifier) -> Option<Arc<CharacterHandle>> {
-        self.inner.characters().handles.get(id).cloned()
+        lock(&self.inner.characters).handles.get(id).cloned()
     }
 
     pub(crate) fn handles(&self) -> Vec<Arc<CharacterHandle>> {
-        self.inner.characters().handles.values().cloned().collect()
+        lock(&self.inner.characters)
+            .handles
+            .values()
+            .cloned()
+            .collect()
     }
 
     /// The roster as the disk says it is now.
@@ -848,7 +829,7 @@ impl Daemon {
     pub(crate) async fn actor(&self, id: &Identifier) -> Option<Actor> {
         loop {
             let stopping = {
-                let mut characters = self.inner.characters();
+                let mut characters = lock(&self.inner.characters);
 
                 if characters.stopped {
                     return None;
@@ -881,6 +862,21 @@ impl Daemon {
             .world
             .events
             .emit(Event::HealthChanged { health });
+    }
+
+    /// Health as it now stands, sent to every surface from the blocking
+    /// pool.
+    pub(crate) async fn announced(&self) {
+        let daemon = self.clone();
+
+        blocking(move || daemon.announce_health()).await;
+    }
+
+    /// Health as it now stands to every surface, and a reconcile pass
+    /// behind the answer. It waits on the disk.
+    pub(crate) fn home_changed(&self) {
+        self.announce_health();
+        tokio::spawn(self.reconcile());
     }
 
     /// Her summary as her package and her settings, where they can be

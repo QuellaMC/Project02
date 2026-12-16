@@ -9,7 +9,7 @@ use crate::support::{Files, actions, manifest, millis, now, quiet, text, took};
 const SCREEN: &str = "export function screen() { return { items: [] }; }";
 
 fn phone() -> &'static Phone {
-    Phone::bundled().unwrap()
+    Phone::bundled()
 }
 
 /// Notes at `version`, as its one file: it shows what she wrote down,

@@ -100,7 +100,7 @@ pub(crate) fn factory(
     calendar: Calendar,
 ) -> Box<Factory> {
     Box::new(move |input: &FactoryInput<'_>| {
-        let phone = Phone::bundled().map_err(|error| PluginError::new(error_chain(error)))?;
+        let phone = Phone::bundled();
         let keys = keys(|field| input.config().value(field));
         let mut tools = vec![
             tool(
@@ -756,7 +756,6 @@ mod tests {
     #[test]
     fn each_account_of_a_key_the_phone_knows_has_its_key_among_the_homes_secrets() {
         let (manifest, ..) = crate::list::plugins()
-            .unwrap()
             .iter()
             .find(|(manifest, ..)| manifest.id().as_str() == PHONE_PLUGIN)
             .unwrap();

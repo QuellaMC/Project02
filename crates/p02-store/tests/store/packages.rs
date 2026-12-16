@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write as _};
-use std::time::Duration;
 
 use p02_characters::OfferedPackage;
 use p02_store::{HeldPackage, Home};
@@ -38,11 +37,9 @@ fn offered(version: &str, files: &[(&str, &str)]) -> OfferedPackage {
 }
 
 fn write(home: &Home, package: &OfferedPackage) {
-    home.with_package(&id("nova"), Duration::from_secs(1), |held| {
-        held.write(package)
-    })
-    .unwrap()
-    .unwrap();
+    home.with_package(&id("nova"), |held| held.write(package))
+        .unwrap()
+        .unwrap();
 }
 
 /// What is in `characters/`, each file by its path there.
@@ -125,7 +122,7 @@ fn a_removal_takes_her_folder_unless_it_holds_something_of_the_persons() {
         )
         .unwrap();
         std::fs::write(home.root().join("characters/nova").join(extra), "x").unwrap();
-        home.with_package(&id("nova"), Duration::from_secs(1), HeldPackage::remove)
+        home.with_package(&id("nova"), HeldPackage::remove)
             .unwrap()
             .unwrap();
 

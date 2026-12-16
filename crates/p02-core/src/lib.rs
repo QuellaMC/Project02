@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod calendar;
 mod conversation;
 mod event;

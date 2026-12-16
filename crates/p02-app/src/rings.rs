@@ -311,10 +311,7 @@ fn look(store: &dyn FileStoreBackend, calendar: Calendar, told: &[SetRing]) -> L
             "her phone could not be read, and nothing on it rings until her next turn ends: {why}"
         ))],
     };
-    let phone = match Phone::bundled() {
-        Ok(phone) => phone,
-        Err(error) => return unread(error_chain(error)),
-    };
+    let phone = Phone::bundled();
     let mut files = match lease(store) {
         Ok(files) => files,
         Err(error) => return unread(error_chain(&error)),

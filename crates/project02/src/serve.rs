@@ -35,13 +35,10 @@ pub(crate) async fn run(
         Ok(stop) => stop,
         Err(error) => return failed(console, &error),
     };
-    let plugins = match p02_plugins::list::plugins() {
-        Ok(listed) => listed
-            .iter()
-            .map(|(manifest, check, factory)| Plugin::new(manifest.clone(), *check, *factory))
-            .collect(),
-        Err(error) => return failed(console, error),
-    };
+    let plugins = p02_plugins::list::plugins()
+        .iter()
+        .map(|(manifest, check, factory)| Plugin::new(manifest.clone(), *check, *factory))
+        .collect();
     let test_provider = match select_adapter(switches.test_provider, None, None) {
         Ok(adapter) => adapter,
         Err(error) => return failed(console, &error),
@@ -51,15 +48,7 @@ pub(crate) async fn run(
         Err(error) => return failed(console, &error),
     };
 
-    match consent::ensure_store(
-        &home,
-        flags.init,
-        switches.durations.settings_lock,
-        &stop,
-        console,
-    )
-    .await
-    {
+    match consent::ensure_store(&home, flags.init, &stop, console).await {
         Ok(()) => {}
         Err(Unconsented::Declined(refusal)) => return console.failed(&refusal),
         Err(Unconsented::Unmade(error)) => return failed(console, &error),

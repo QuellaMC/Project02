@@ -11,7 +11,7 @@
 use std::num::NonZeroU64;
 use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use p02_characters::discover;
@@ -31,7 +31,7 @@ use p02_role_model::{
     ServiceSettings, select_adapter,
 };
 use p02_runtime::{Character, CompletedTurn, Delivery, Mind, Progress, Taken, TurnLog};
-use p02_shared::{Identifier, error_sentence};
+use p02_shared::{Identifier, error_sentence, lock};
 use p02_store::{CharacterData, StorageError};
 use p02_wire::{
     CharacterState, Diagnostic, Event, MaintenanceFailure, PhoneRing, PlanAccount,
@@ -1013,13 +1013,6 @@ impl Her {
         self.health.borrow().state
     }
 
-    /// The daemon, while it lasts; otherwise what to say of it.
-    fn daemon(&self) -> Result<Daemon, String> {
-        self.daemon
-            .upgrade()
-            .ok_or_else(|| "the app is closing".to_owned())
-    }
-
     /// The messages in her chats she has not read, as the daemon says
     /// while it lasts.
     fn unread(&self) -> Vec<Taken> {
@@ -1038,7 +1031,8 @@ impl Her {
     /// Her chat with the person, made when there is none; or why it could
     /// not be, in a sentence.
     async fn direct_chat(&self) -> Result<ConversationId, String> {
-        self.daemon()?
+        self.daemon
+            .reached()?
             .direct_chat(&self.id)
             .await
             .map_err(|error| error_sentence(&error))
@@ -1230,13 +1224,18 @@ impl Mind for Current<'_> {
     }
 
     async fn read(&self, message: &MessageId) -> Result<(), String> {
-        self.her.daemon()?.read_by_her(&self.her.id, message).await
+        self.her
+            .daemon
+            .reached()?
+            .read_by_her(&self.her.id, message)
+            .await
     }
 
     async fn post(&self, text: &VisibleText, app: &str) -> Result<VisibleMessage, String> {
         let message = self
             .her
-            .daemon()?
+            .daemon
+            .reached()?
             .post_hers(&self.her.id, &self.chat, text, app)
             .await?;
 
@@ -1310,10 +1309,7 @@ async fn take_turn(
             acted.store(true, Ordering::Relaxed);
         }
 
-        let events = told(
-            &mut running.lock().unwrap_or_else(PoisonError::into_inner),
-            &progress,
-        );
+        let events = told(&mut lock(&running), &progress);
 
         for event in events {
             her.world.events.emit(event);
@@ -1332,12 +1328,9 @@ async fn take_turn(
         client_message_id: message.client_message_id.clone(),
     }));
     // Said as it begins, so every surface knows whose turn what follows is.
-    her.world.events.emit(Event::TurnRunning(
-        running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone(),
-    ));
+    her.world
+        .events
+        .emit(Event::TurnRunning(lock(&running).clone()));
 
     let delivery = if let Some(message) = message {
         log.take(message.clone(), &mut mind, &listener).await
@@ -1420,13 +1413,8 @@ fn assemble(
         ));
     }
 
-    let data = materialize(
-        &world.home,
-        &world.sections,
-        definition,
-        world.durations.settings_lock,
-    )
-    .map_err(|error| unmaterialized(id, error))?;
+    let data = materialize(&world.home, &world.sections, definition)
+        .map_err(|error| unmaterialized(id, error))?;
     let calendar = calendar_of(world, Some(&settings))?;
     let signed_in = plan_sign_in(world, settings.host());
     let keeper = settings.host().keeper().map(|own| {

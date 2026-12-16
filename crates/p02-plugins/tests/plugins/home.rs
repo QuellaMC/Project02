@@ -4,7 +4,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use async_trait::async_trait;
 
@@ -29,9 +28,6 @@ use tokio::sync::Notify;
 
 use crate::support::{Alone, Quiet, Unconnected, builder, bundled, id, nowhere, offline};
 
-/// How long a test waits for a settings document's lock.
-const SETTINGS_WAIT: Duration = Duration::from_secs(5);
-
 /// A canonical temporary home, the directory going with it, and the
 /// sections its settings are judged against: the listed plugins'.
 pub(crate) struct MiraHome {
@@ -44,7 +40,6 @@ impl MiraHome {
     pub(crate) fn new() -> Self {
         Self::judged_by(
             list::plugins()
-                .unwrap()
                 .iter()
                 .map(|(manifest, check, _)| (manifest.clone(), *check)),
         )
@@ -130,7 +125,7 @@ impl MiraHome {
     pub(crate) fn mira(&self, asking: Arc<dyn Confirmer>) -> PluginHost {
         let discovery = discover(self.home.root());
         let mira = discovery.find("mira").unwrap();
-        let data = materialize(&self.home, &self.sections, mira, SETTINGS_WAIT).unwrap();
+        let data = materialize(&self.home, &self.sections, mira).unwrap();
         let settings = Resolution::character(&self.home, &self.sections, mira)
             .unwrap()
             .settings();
@@ -199,7 +194,6 @@ impl MiraHome {
                     value,
                 },
             },
-            SETTINGS_WAIT,
         );
 
         assert!(
@@ -353,7 +347,6 @@ impl ConfigControl for MiraSettings {
             &self.sections,
             &discover(self.home.root()),
             &config_change(change),
-            SETTINGS_WAIT,
         );
 
         match outcome {
@@ -370,7 +363,6 @@ impl ConfigControl for MiraSettings {
     fn activations(&self) -> Result<Vec<(Identifier, ActivationStatus)>, ReadConfigError> {
         self.read(|resolution| {
             list::plugins()
-                .unwrap()
                 .iter()
                 .map(|(manifest, ..)| {
                     let view = resolution

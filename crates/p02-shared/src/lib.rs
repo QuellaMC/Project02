@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod canonical_json;
 mod daemon_record;
 mod fs;
@@ -11,6 +9,8 @@ mod redaction;
 mod sentence;
 mod sse;
 mod vocabulary;
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use canonical_json::{Fingerprint, ParseFingerprintError, sha256_hex};
 pub use daemon_record::{
@@ -37,3 +37,7 @@ pub use json_boundary::{
 pub use redaction::is_credential_key;
 pub use sentence::{error_chain, error_sentence, joined, sentence, within};
 pub use sse::{SseFrame, SseFrameSplitter};
+
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

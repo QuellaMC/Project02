@@ -9,7 +9,7 @@ use p02_config::{Resolution, check_change};
 use p02_plugins::{
     ConfigControl, FieldChange, FieldChangeOutcome, PluginSettings, ReadConfigError,
 };
-use p02_shared::{Identifier, error_sentence};
+use p02_shared::{Identifier, error_sentence, sentence};
 use p02_wire::{
     ActivationStatus, ChangeOutcome, ChangeRefusal, ConfigChange, ConfigTarget, Namespace,
     Operation,
@@ -104,10 +104,13 @@ impl ConfigControl for CharacterConfig {
     }
 
     fn change(&self, change: &FieldChange) -> FieldChangeOutcome {
-        let Some(daemon) = self.daemon.upgrade() else {
-            return FieldChangeOutcome::Failed {
-                message: "The daemon is stopped.".to_owned(),
-            };
+        let daemon = match self.daemon.reached() {
+            Ok(daemon) => daemon,
+            Err(closing) => {
+                return FieldChangeOutcome::Failed {
+                    message: sentence(&closing),
+                };
+            }
         };
 
         match daemon.change_settings(&self.config_change(change)) {

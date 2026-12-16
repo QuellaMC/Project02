@@ -4,7 +4,7 @@ use p02_config::create_home_document;
 use p02_wire::{ChangeOutcome, ChangeRefusal, Code, ConfigChange, Namespace, Operation};
 use serde_json::{Value, json};
 
-use crate::support::{WAIT, World, document, home, of, section, tree};
+use crate::support::{World, document, home, of, section, tree};
 
 fn fingerprint(view: &Value) -> String {
     view["fingerprint"].as_str().unwrap().to_owned()
@@ -59,7 +59,7 @@ fn a_switch_a_change_gives_is_a_boolean_and_absent_one_leaves_it_to_the_document
 fn a_new_home_is_given_a_document_naming_its_version_and_one_already_there_stays() {
     let world = World::new();
 
-    create_home_document(&world.home, WAIT).unwrap();
+    create_home_document(&world.home).unwrap();
 
     assert_eq!(
         std::fs::read_to_string(world.home_document()).unwrap(),
@@ -67,7 +67,7 @@ fn a_new_home_is_given_a_document_naming_its_version_and_one_already_there_stays
     );
 
     std::fs::write(world.home_document(), "{not json").unwrap();
-    create_home_document(&world.home, WAIT).unwrap();
+    create_home_document(&world.home).unwrap();
 
     assert_eq!(
         std::fs::read_to_string(world.home_document()).unwrap(),

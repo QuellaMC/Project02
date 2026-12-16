@@ -71,7 +71,6 @@ impl Gateway {
     pub(crate) async fn with(world: &World, durations: Durations) -> Self {
         let model = Arc::new(Model::default());
         let plugins = list::plugins()
-            .unwrap()
             .iter()
             .map(|(manifest, check, factory)| Plugin::new(manifest.clone(), *check, *factory))
             .collect();

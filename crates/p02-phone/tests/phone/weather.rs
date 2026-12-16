@@ -17,7 +17,7 @@ const WEATHER: &str = include_str!("../../catalog/weather.js");
 const MORNING: &str = "2026-11-11T17:41:00.000Z";
 
 fn phone() -> &'static Phone {
-    Phone::bundled().unwrap()
+    Phone::bundled()
 }
 
 /// Her phone's files, with Weather installed on it from the catalog.

@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod engine;
 mod host;
 mod kept;

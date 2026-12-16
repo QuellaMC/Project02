@@ -8,7 +8,7 @@ mod index;
 mod output;
 mod tools;
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use p02_contracts::{
@@ -18,7 +18,7 @@ use p02_contracts::{
     ToolCallOutcome,
 };
 use p02_core::{MessageId, SessionId};
-use p02_shared::Identifier;
+use p02_shared::{Identifier, lock};
 use serde_json::Value;
 
 use self::index::{IndexError, Scope, SessionIndex};
@@ -195,7 +195,7 @@ impl Reach {
         index: &Mutex<Option<SessionIndex>>,
         work: impl FnOnce(&mut SessionIndex, &SessionHistory) -> Result<T, IndexError>,
     ) -> Result<T, IndexError> {
-        let mut kept = index.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut kept = lock(index);
         let mut opened = match kept.take() {
             Some(opened) => opened,
             None => SessionIndex::open(&self.databases)?,

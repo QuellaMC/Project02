@@ -3,7 +3,6 @@
 use std::sync::LazyLock;
 
 use crate::app::App;
-use crate::error::PackageError;
 use crate::phone::Phone;
 
 /// Each app every phone comes with, by its file's name in `apps/`, and the
@@ -13,29 +12,25 @@ const BUNDLED: [(&str, &str); 2] = [
     ("calendar.js", include_str!("../apps/calendar.js")),
 ];
 
-static BUNDLED_PHONE: LazyLock<Result<Phone, BundledAppError>> = LazyLock::new(|| {
-    BUNDLED
-        .iter()
-        .map(|&(file, text)| App::new(text).map_err(|source| BundledAppError { file, source }))
-        .collect::<Result<_, _>>()
-        .map(Phone::new)
+static BUNDLED_PHONE: LazyLock<Phone> = LazyLock::new(|| {
+    Phone::new(
+        BUNDLED
+            .iter()
+            .map(|&(file, text)| {
+                App::new(text).unwrap_or_else(|error| {
+                    panic!("the bundled app in apps/{file} is refused: {error}")
+                })
+            })
+            .collect(),
+    )
 });
-
-/// Why an app compiled into the daemon is refused: a build that must not
-/// ship.
-#[derive(Debug, thiserror::Error)]
-#[error("the bundled app in apps/{file} is refused")]
-pub struct BundledAppError {
-    file: &'static str,
-    #[source]
-    source: PackageError,
-}
 
 impl Phone {
     /// The phone every character has: it comes with the apps compiled into
     /// the daemon, made once, and what is installed on it is hers, in the
     /// files each call is given.
-    pub fn bundled() -> Result<&'static Self, &'static BundledAppError> {
-        BUNDLED_PHONE.as_ref()
+    #[must_use]
+    pub fn bundled() -> &'static Self {
+        &BUNDLED_PHONE
     }
 }

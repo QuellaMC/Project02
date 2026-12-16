@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use p02_characters::{CharacterDefinition, CharacterVersion};
 use p02_contracts::ConfigField;
@@ -36,15 +35,13 @@ pub enum MaterializeError {
 /// lacks; otherwise not at all, so an edit of hers always stands. A change
 /// to her settings made before then merges them as this does, and leaves
 /// it nothing to merge. Her data directory is made only once both
-/// documents are known to be readable, and a lock another writer holds is
-/// waited for as long as `wait` while it changes hands.
+/// documents are known to be readable.
 pub fn materialize(
     home: &Home,
     sections: &Sections,
     character: &CharacterDefinition,
-    wait: Duration,
 ) -> Result<CharacterData, MaterializeError> {
-    with_character(home, &character.profile.id, wait, |written, overlay| {
+    with_character(home, &character.profile.id, |written, overlay| {
         Ok(start(home, sections, character, written, overlay))
     })?
 }

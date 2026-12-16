@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod apps;
 mod character;
 mod chatgpt;
@@ -20,6 +18,6 @@ mod translator;
 mod world;
 
 pub use chatgpt::kept_sign_in;
-pub use daemon::{Daemon, DaemonSettings, Durations, OpenDaemonError, Plugin, Presence};
+pub use daemon::{CLOSING, Daemon, DaemonSettings, Durations, OpenDaemonError, Plugin, Presence};
 pub use history::HistoryPage;
 pub use outcome::package_report;

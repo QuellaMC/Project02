@@ -1,13 +1,14 @@
 //! The reconciler: one rule for boot and for every settings change, which
 //! makes the characters running match the roster as the disk says it is.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared, join_all};
 use p02_characters::{CharacterDefinition, Discovery, discover};
 use p02_config::{CharacterSettings, ReadSettingsError, Resolution};
 use p02_core::{Member, SpeakerName};
+use p02_shared::lock;
 use p02_wire::Diagnostic;
 
 use crate::character::CharacterHandle;
@@ -117,7 +118,7 @@ impl Reconciler {
         pass: impl Fn() -> BoxFuture<'static, ()> + Send + Sync + 'static,
     ) -> Shared<BoxFuture<'static, ()>> {
         let first = pass();
-        let mut passes = self.passes();
+        let mut passes = lock(&self.passes);
 
         if let Some(running) = passes.running.clone() {
             passes.again = true;
@@ -137,7 +138,7 @@ impl Reconciler {
             if task.await.is_err() {
                 // A pass that broke ends the run, so the next request starts
                 // one afresh.
-                *reconciler.passes() = Passes::default();
+                *lock(&reconciler.passes) = Passes::default();
             }
         }
         .boxed()
@@ -151,7 +152,7 @@ impl Reconciler {
     /// answers; when none came the run ends, under the lock a request
     /// takes, so none falls between.
     fn more(&self) -> bool {
-        let mut passes = self.passes();
+        let mut passes = lock(&self.passes);
         let again = std::mem::take(&mut passes.again);
 
         if !again {
@@ -163,15 +164,11 @@ impl Reconciler {
 
     /// Answered once no pass runs.
     pub(crate) async fn settled(&self) {
-        let running = self.passes().running.clone();
+        let running = lock(&self.passes).running.clone();
 
         if let Some(running) = running {
             running.await;
         }
-    }
-
-    fn passes(&self) -> MutexGuard<'_, Passes> {
-        self.passes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

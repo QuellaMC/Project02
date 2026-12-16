@@ -11,11 +11,11 @@
 
 mod auth;
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use p02_role_model::{PlanAccess, PlanSignIn};
-use p02_shared::{BaseUrl, error_chain, sentence};
+use p02_shared::{BaseUrl, error_chain, lock, sentence};
 use p02_store::{ChatgptTokens, Home, StorageError};
 use p02_wire::{ChatgptOutcome, ChatgptSignIn, PlanAccount};
 use tokio::task::AbortHandle;
@@ -99,7 +99,7 @@ impl Chatgpt {
     /// The sign-in as a client is told it: a code waiting, else the
     /// account kept, else signed out.
     pub(crate) fn view(&self) -> ChatgptSignIn {
-        let state = self.state();
+        let state = lock(&self.state);
 
         match &state.waiting {
             Some(waiting) => self.waiting(&waiting.code),
@@ -119,7 +119,7 @@ impl Chatgpt {
     /// Whom the home is signed in as, while it holds tokens, a wait on or
     /// not.
     pub(crate) fn account(&self) -> Option<PlanAccount> {
-        self.state().tokens.as_ref().map(|tokens| PlanAccount {
+        lock(&self.state).tokens.as_ref().map(|tokens| PlanAccount {
             email: tokens.email.clone(),
             plan: tokens.plan.clone(),
         })
@@ -143,7 +143,7 @@ impl Chatgpt {
 
     /// The tokens the home holds now.
     fn held(&self) -> Result<ChatgptTokens, NoTokens> {
-        self.state()
+        lock(&self.state)
             .tokens
             .clone()
             .ok_or_else(|| NoTokens::because(SIGNED_OUT))
@@ -206,7 +206,7 @@ impl Chatgpt {
         current: &ChatgptTokens,
         change: impl FnOnce(&mut State) -> Result<ChatgptTokens, NoTokens>,
     ) -> Result<ChatgptTokens, NoTokens> {
-        let mut state = self.state();
+        let mut state = lock(&self.state);
 
         match &state.tokens {
             Some(kept) if kept == current => {}
@@ -222,7 +222,7 @@ impl Chatgpt {
     /// tells every surface of the code, then asks; what came of it goes to
     /// the daemon, while the daemon lasts.
     fn begin(&self, daemon: WeakDaemon, code: DeviceCode) -> ChatgptSignIn {
-        let mut state = self.state();
+        let mut state = lock(&self.state);
 
         if let Some(earlier) = state.waiting.take() {
             earlier.task.abort();
@@ -259,7 +259,7 @@ impl Chatgpt {
     /// its tokens kept, or why it failed. True when it waited. It waits on
     /// the disk.
     fn end(&self, number: u64, approved: Result<ChatgptTokens, String>) -> bool {
-        let mut state = self.state();
+        let mut state = lock(&self.state);
 
         if state
             .waiting
@@ -285,12 +285,12 @@ impl Chatgpt {
 
     /// Why a start found no code to wait on, kept to tell.
     fn failed(&self, message: String) {
-        self.state().failure = Some(message);
+        lock(&self.state).failure = Some(message);
     }
 
     /// Ends the wait, if one is on; true when one was.
     fn call_off(&self) -> bool {
-        let waiting = self.state().waiting.take();
+        let waiting = lock(&self.state).waiting.take();
 
         waiting.is_some_and(|waiting| {
             waiting.task.abort();
@@ -301,7 +301,7 @@ impl Chatgpt {
     /// Lets the tokens go, and any wait with them; the sentence saying why
     /// they could not be, when their file stays. It waits on the disk.
     fn sign_out(&self) -> Result<(), String> {
-        let mut state = self.state();
+        let mut state = lock(&self.state);
 
         self.home
             .forget_chatgpt_sign_in()
@@ -314,10 +314,6 @@ impl Chatgpt {
         state.tokens = None;
         state.failure = None;
         Ok(())
-    }
-
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -370,7 +366,7 @@ impl Daemon {
 
             match chatgpt.sign_out() {
                 Ok(()) => {
-                    daemon.sign_in_changed();
+                    daemon.home_changed();
                     ChatgptOutcome::Ok {
                         sign_in: chatgpt.view(),
                     }
@@ -386,7 +382,7 @@ impl Daemon {
     /// with the plan up to date. It waits on the disk.
     fn wait_ended(&self, number: u64, approved: Result<ChatgptTokens, String>) {
         if self.world().chatgpt.end(number, approved) {
-            self.sign_in_changed();
+            self.home_changed();
         }
     }
 
@@ -404,29 +400,12 @@ impl Daemon {
                 if ended {
                     let daemon = self.clone();
 
-                    blocking(move || daemon.sign_in_changed()).await;
+                    blocking(move || daemon.home_changed()).await;
                 }
 
                 Err(sentence)
             }
         }
-    }
-
-    /// The home's sign-in changed: health as it now stands goes to every
-    /// surface, and a reconcile pass brings each running character up to
-    /// date with it, built again when she thinks with the plan. It waits on
-    /// the disk.
-    fn sign_in_changed(&self) {
-        self.announce_health();
-        tokio::spawn(self.reconcile());
-    }
-
-    /// Health as it now stands, sent to every surface from the blocking
-    /// pool.
-    async fn announced(&self) {
-        let daemon = self.clone();
-
-        blocking(move || daemon.announce_health()).await;
     }
 }
 
@@ -439,18 +418,14 @@ impl PlanTokens {
     pub(crate) fn new(daemon: WeakDaemon) -> Self {
         Self(daemon)
     }
-
-    fn daemon(&self) -> Result<Daemon, String> {
-        self.0
-            .upgrade()
-            .ok_or_else(|| "The daemon is stopped.".to_owned())
-    }
 }
 
 #[async_trait]
 impl PlanSignIn for PlanTokens {
     async fn access(&self, refused: Option<&PlanAccess>) -> Result<PlanAccess, String> {
-        self.daemon()?
+        self.0
+            .reached()
+            .map_err(|closing| sentence(&closing))?
             .plan_access(refused.map(|refused| refused.access_token.as_str()))
             .await
     }
