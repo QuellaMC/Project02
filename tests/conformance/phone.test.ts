@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {fileOf, quiet} from './harness/apps.ts';
-import {connector, startDaemon, type Daemon} from './harness/daemon.ts';
+import {connector, startDaemon} from './harness/daemon.ts';
 import {
   frameOf,
   nextMoment,
@@ -68,11 +68,6 @@ const miraSleep = {
 };
 /** The Alarms view saying she has no alarms, under her sleep times. */
 const noOtherAlarms = {kind: 'text', header: 'Other', text: 'No Alarms'};
-
-async function stop(daemon: Daemon): Promise<void> {
-  daemon.signal('SIGINT');
-  await daemon.exit();
-}
 
 /** Where her phone keeps what its apps save, in Mira's data. */
 function phoneData(home: string): string {
@@ -381,7 +376,7 @@ it('phone.clock-alarm: she opens the Clock and is shown its views, its actions a
       {id: 'windDown'},
     ],
   });
-  await stop(first);
+  await first.stop();
 
   const again = await converse(wireOf(await startDaemon(home, utc)), 'mira');
 
@@ -491,7 +486,7 @@ it("phone.sleep-hers: she sets one of her sleep times by the Clock's action for 
   expect(await wire.phone('nova')).toMatchObject({
     did: {appId: 'clock', words: 'Set her sleep times'},
   });
-  await stop(first);
+  await first.stop();
   writeFileSync(
     join(home, 'characters', 'nova', 'project02.character.json'),
     nova('2.0.0', '21:00', '05:00'),
@@ -1179,8 +1174,7 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
     ['store', false],
   ]);
 
-  run.signal('SIGINT');
-  await run.exit();
+  await run.stop();
   await events.next(telegram(false, []));
   expect(await apps()).toEqual([
     ['messages', true],

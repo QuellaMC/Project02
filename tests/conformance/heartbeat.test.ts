@@ -632,8 +632,7 @@ it('heartbeat.not-before-met: a character whose chat was never opened has no mom
   await events.next(own('turn_completed'));
   expect(events.frames.filter(own('turn_running', 'nova'))).toEqual([]);
 
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   const second = await startDaemon(home, shortened);
   const started = performance.now();

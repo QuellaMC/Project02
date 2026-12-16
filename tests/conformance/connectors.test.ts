@@ -71,8 +71,7 @@ it("connectors.telegram-discovery: the connector finds the daemon by its home's 
   await run.printed(miraAnswers);
   expect(run.stdout().split('\n').slice(0, 2)).toEqual([waiting, connected]);
 
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
   await holdPort(Number(new URL(first.origin).port));
 
   const moved = await startDaemon(home);

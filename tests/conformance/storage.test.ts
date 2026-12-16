@@ -155,8 +155,7 @@ it("storage.per-character-isolation: each character's sessions and their writers
     writers.push(lockOf(join(data, '.locks'), writer).file);
   }
 
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
 
   for (const characterId of ['mira', 'zeta']) {
     expect(
@@ -189,8 +188,7 @@ it("storage.chat-record: a chat's record names its members, the character before
     ['character', 'mira'],
     ['user', 'local-user'],
   ]);
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
   writeFileSync(
     record,
     JSON.stringify({...written, members: [...written.members].reverse()}),
@@ -220,8 +218,7 @@ it('storage.session-segments: her turn log is sessions mira.1, mira.2, … made 
   expect(await say('Two.', 'two')).toMatchObject({status: 'completed'});
   expect(readFileSync(segmentLog(1), 'utf8')).toBe(closed);
   expect(catalogOf(home, 'mira')).toEqual(['mira.1', 'mira.2', 'mira.3']);
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   const catalog = join(turnLog, 'sessions.jsonl');
 
@@ -407,8 +404,7 @@ it("storage.old-shape-left: in a home an earlier build left, its conversation, h
   const first = await startDaemon(home);
 
   await wireOf(first).start('mira');
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   // Each file as the earlier build wrote it.
   const data = join(home, 'character-data', 'mira');
@@ -554,8 +550,7 @@ it("storage.old-shape-left: in a home an earlier build left, its conversation, h
         ),
     ),
   ).toBe(true);
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
   expect(model.requests).toHaveLength(1);
   expect(
     [...left.keys()].filter(
@@ -569,8 +564,7 @@ it("storage.schema-marker: the home and each character's data directory carry a 
   const first = await startDaemon(home, fixedReplies);
 
   await wireOf(first).start('mira');
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   const homeMarker = join(home, 'schema.json');
   const miraMarker = join(home, 'character-data', 'mira', 'schema.json');
@@ -626,8 +620,7 @@ it("storage.schema-marker: the home and each character's data directory carry a 
     expect(await wireOf(daemon).start('mira'), path).toMatchObject({
       character: {state: 'ready'},
     });
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
     expect(contentsOf(path), path).toBe(older);
     plant(path, JSON.stringify(marker));
   }
@@ -643,8 +636,7 @@ it("storage.schema-marker: the home and each character's data directory carry a 
         diagnostic: expect.stringContaining(says) as string,
       },
     });
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
     expect(contentsOf(miraMarker), says).toEqual(bytes ?? []);
   }
 
@@ -722,8 +714,7 @@ it("storage.temp-residue-cleanup: the temp file a writer that is gone left besid
 
   model.answer(calling(note('Likes tea.')), reply('Noted.'));
   await sayFirst('Remember tea.', 'one');
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   const memory = join(
     home,
@@ -794,8 +785,7 @@ it('storage.sqlite-views: a SQLite view another program holds locked is reported
 
   model.answer(reply('Tea, always.'));
   await say('Tea or coffee?', 'tea');
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   /** A copy of the stopped home, its session index the one the test puts there. */
   const withIndex = (bytes: string): {home: string; index: string} => {
@@ -822,8 +812,7 @@ it('storage.sqlite-views: a SQLite view another program holds locked is reported
     expect(await say('Did we talk about tea?', 'search')).toMatchObject({
       status: 'completed',
     });
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
 
     return toolResults(model.requests.at(-1)).at(-1);
   };

@@ -1,16 +1,11 @@
 import {expect, it} from 'vitest';
 
-import {fixedReplies, startDaemon, type Daemon} from './harness/daemon.ts';
+import {fixedReplies, startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents, type Frame} from './harness/events.ts';
 import {createHome} from './harness/home.ts';
 import {conversationOf, converse, wireOf} from './harness/wire.ts';
 
 const hers = frameOf('chat_message', {message: {role: 'character'}});
-
-async function stop(daemon: Daemon): Promise<void> {
-  daemon.signal('SIGINT');
-  await daemon.exit();
-}
 
 function dataOf(frame: Frame): unknown {
   return JSON.parse(frame.data ?? '');
@@ -43,7 +38,7 @@ it('chats.mute: while the person has muted her chat, her message comes with noti
 
   await wire.notifications(conversationId, false);
   await events.next(changed(false));
-  await stop(daemon);
+  await daemon.stop();
 
   const again = await openEvents(await startDaemon(home, fixedReplies));
 

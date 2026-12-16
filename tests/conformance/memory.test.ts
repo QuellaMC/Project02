@@ -3,7 +3,7 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {startDaemon, type Daemon} from './harness/daemon.ts';
+import {startDaemon} from './harness/daemon.ts';
 import {configJson, createHome} from './harness/home.ts';
 import {
   calling,
@@ -21,11 +21,6 @@ type ToolResult = {
   readonly message?: string;
   readonly output?: Record<string, unknown>;
 };
-
-async function stop(daemon: Daemon): Promise<void> {
-  daemon.signal('SIGINT');
-  await daemon.exit();
-}
 
 /** What each tool call of the round before told the model, in call order. */
 function toolResultsIn(request: ModelRequest | undefined): ToolResult[] {
@@ -113,7 +108,7 @@ it('memory.character-memory-snapshot: a memory she writes is in her system promp
     reply('Noted.'),
   );
   await say('I like tea.', 'tea');
-  await stop(first);
+  await first.stop();
 
   const again = await converse(wireOf(await startDaemon(home)), 'mira');
 

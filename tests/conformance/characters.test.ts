@@ -233,8 +233,7 @@ it('characters.package-version-upgrade: her first start and each new version of 
     field: 'tone',
     value: 'playful',
   });
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
   writeFileSync(
     descriptor(home, 'nova'),
     characterJson('nova', 'Nova', {

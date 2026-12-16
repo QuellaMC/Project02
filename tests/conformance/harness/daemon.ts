@@ -50,6 +50,7 @@ export type Run = {
   readonly signal: (name: NodeJS.Signals) => void;
   /** Its exit code; null when a signal ended it. */
   readonly exit: () => Promise<number | null>;
+  readonly stop: () => Promise<number | null>;
 };
 
 export type Serve = Run & {
@@ -254,6 +255,11 @@ function start(
     await groupGone(pid);
   });
 
+  const signal = (signalName: NodeJS.Signals): void => {
+    process.kill(-pid, signalName);
+  };
+  const exit = (): Promise<number | null> => within(`${name} to exit`, closed);
+
   /** An idle deadline: a daemon starting under load is slow, not silent. */
   const awaiting: Started['awaiting'] = (what, output, find) => {
     const failed = waitFailure(what);
@@ -303,10 +309,13 @@ function start(
           lineMatching(printed => printed === text),
         );
       },
-      signal: signalName => {
-        process.kill(-pid, signalName);
+      signal,
+      exit,
+      stop: () => {
+        signal('SIGINT');
+
+        return exit();
       },
-      exit: () => within(`${name} to exit`, closed),
     },
     child,
     awaiting,

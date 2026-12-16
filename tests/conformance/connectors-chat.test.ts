@@ -375,8 +375,7 @@ it('connectors.telegram-held-while-daemon-down: a line written while the daemon 
   model.answer(reply('Hello, Alice.'));
   telegram.push(miraBot.token, messageFrom(alice, 1, 'Hello.'));
   await telegram.shows(miraBot.token, alice.id, 'Hello, Alice.');
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
   await run.printed(`Telegram connector: waiting for the daemon on ${home}.`);
   telegram.push(miraBot.token, messageFrom(alice, 2, 'Anyone there?'));
 

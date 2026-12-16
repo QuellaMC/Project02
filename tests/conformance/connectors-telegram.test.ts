@@ -92,8 +92,7 @@ it('connectors.telegram-retry-after: a message Telegram answers 429 with a retry
 
   expect(sent.map(call => call.body['text'])).toEqual([hello, hello]);
   expect((sent[1]?.at ?? 0) - (sent[0]?.at ?? 0)).toBeGreaterThanOrEqual(990);
-  run.signal('SIGINT');
-  expect(await run.exit()).toBe(0);
+  expect(await run.stop()).toBe(0);
   expect(run.stderr()).not.toContain('could not write');
 });
 
@@ -191,8 +190,7 @@ it("connectors.telegram-bots-in-health: health says how each of the connector's 
     'connectors',
     presence(true, bots),
   );
-  run.signal('SIGINT');
-  await run.exit();
+  await run.stop();
   await heard(false, []);
   expect(await wire.connectorBots('telegram', {bots})).toMatchObject({
     status: 'refused',
@@ -210,8 +208,7 @@ it('connectors.telegram-bots-told-again: the connector tells a daemon started ag
 
   connector(['--store', home], telegram.env);
   await before.next(frameOf('health_changed', told));
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   const again = await openEvents(await startDaemon(home));
 

@@ -1,6 +1,6 @@
 import {expect, it} from 'vitest';
 
-import {startDaemon, type Daemon} from './harness/daemon.ts';
+import {startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
 import {
   characterJson,
@@ -18,11 +18,6 @@ import {
   type ModelRequest,
 } from './harness/model-server.ts';
 import {conversationOf, converse, sender, wireOf} from './harness/wire.ts';
-
-async function stop(daemon: Daemon): Promise<void> {
-  daemon.signal('SIGINT');
-  await daemon.exit();
-}
 
 /** The request's messages after its leading system frames. */
 function conversationIn(
@@ -73,7 +68,7 @@ it("model.prompt-frames: the model is shown her persona's sections and the perso
     reply('Noted.'),
   );
   await sayFirst('I like tea.', 'tea');
-  await stop(first);
+  await first.stop();
 
   const say = await converse(wireOf(await startDaemon(home)), 'nova');
 

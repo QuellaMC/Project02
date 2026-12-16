@@ -220,8 +220,7 @@ it('chatgpt.restart: the sign-in is kept in the home, readable by the person alo
 
   await signIn(wireOf(first), events, auth);
   expect(statSync(signInFile(home)).mode & 0o777).toBe(0o600);
-  first.signal('SIGINT');
-  expect(await first.exit()).toBe(0);
+  expect(await first.stop()).toBe(0);
   expect(await signInOf(wireOf(await startDaemon(home, auth.env)))).toEqual(
     samSignedIn,
   );
@@ -236,8 +235,7 @@ it('chatgpt.unreadable: a sign-in whose file does not read is no sign-in: health
   // made a home, and a file that does not read is one it kept and that
   // was damaged since.
   await signIn(wireOf(first), await openEvents(first), auth);
-  first.signal('SIGINT');
-  expect(await first.exit()).toBe(0);
+  expect(await first.stop()).toBe(0);
   writeFileSync(signInFile(home), '{"accessToken": "cut sho');
 
   const daemon = await startDaemon(home, auth.env);
@@ -556,8 +554,7 @@ it('chatgpt.refresh-refused: a renewal OpenAI refuses ends the sign-in: the turn
   // its tokens are planted over: run out long ago, on a refresh token
   // OpenAI never gave.
   await signIn(wireOf(first), await openEvents(first), auth);
-  first.signal('SIGINT');
-  expect(await first.exit()).toBe(0);
+  expect(await first.stop()).toBe(0);
   writeFileSync(
     signInFile(home),
     JSON.stringify({

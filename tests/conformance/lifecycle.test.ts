@@ -109,8 +109,7 @@ it('lifecycle.daemon-record: while serving, daemon.json at mode 0600 holds the p
     ...address,
     running: {pid: daemon.pid, startedAt: expect.any(String) as string},
   });
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
   expect(record(home)).toEqual(address);
 });
 
@@ -129,8 +128,7 @@ it("lifecycle.port-default-and-fallback: when another program holds the home's p
   expect(record(home)).toMatchObject({
     port: Number(new URL(moved.origin).port),
   });
-  moved.signal('SIGINT');
-  await moved.exit();
+  await moved.stop();
   const again = await startDaemon(home);
 
   expect(again.url).toBe(moved.url);
@@ -214,8 +212,7 @@ it('lifecycle.second-serve-hands-back: a second serve on a running home hands ba
   await expect(wireOf(first).health()).resolves.toMatchObject({
     homeRoot: home,
   });
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
   const again = await startDaemon(home);
 
   expect(again.url).toBe(first.url);

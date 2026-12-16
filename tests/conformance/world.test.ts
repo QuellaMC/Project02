@@ -3,7 +3,7 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {startDaemon, type Daemon} from './harness/daemon.ts';
+import {startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents, own} from './harness/events.ts';
 import {
   characterJson,
@@ -112,11 +112,6 @@ const yard = {
     },
   ],
 };
-
-async function stop(daemon: Daemon): Promise<void> {
-  daemon.signal('SIGINT');
-  await daemon.exit();
-}
 
 /** The yard's package, as a home's `worlds` folder holds it. */
 const yardPackage = {
@@ -791,7 +786,7 @@ it('world.restart: her world is as she left it after the daemon restarts: where 
     reply('Made you something.'),
   );
   await sayFirst('What are you doing?', 'doing');
-  await stop(first);
+  await first.stop();
 
   const say = await converse(wireOf(await startDaemon(home)), 'juno');
 

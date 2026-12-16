@@ -67,8 +67,7 @@ async function threeSegments(): Promise<{
 
   await say('One.', 'one');
   await say('Two.', 'two');
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
   writeFileSync(join(home, 'config.json'), configJson({}));
 
   return {
@@ -122,8 +121,7 @@ it("storage.torn-final-record: a log whose last line a crash cut short, her turn
     const outcome = await say(`Feeling ${mood}?`, mood);
     const history = await wire.history(conversationId);
 
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
 
     return {outcome, history};
   };
@@ -314,8 +312,7 @@ it('storage.catalog-torn-tail: a sessions catalog a crash cut off in its last ro
       id,
     ).resolves.toMatchObject({status: 'completed'});
     expect(committed(home, 'mira.2'), id).toContain(text);
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
   }
 });
 
@@ -351,8 +348,7 @@ it('storage.crash-residue-tolerated: residue an interrupted operation left is pa
   ).resolves.toMatchObject({status: 'completed'});
   expect(committed(home, 'mira.2')).toContain('Three.');
   expect(readFileSync(catalog, 'utf8')).not.toContain('mira.3');
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
   writeFileSync(join(home, 'config.json'), rotatingEveryTurn);
   mkdirSync(segment(3));
   writeFileSync(
@@ -419,8 +415,7 @@ it('storage.damaged-record: damage that would lose her turn log is reported, nev
       status: 'failed',
       message: expect.stringContaining(said) as string,
     });
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
     expect(catalogOf(), said).toBe(left);
   }
 });
@@ -511,8 +506,7 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
     const say = await converse(wireOf(daemon), 'mira');
     const outcome = await say(line, id);
 
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
 
     return outcome;
   };
@@ -726,8 +720,7 @@ it("storage.symlink-guards: storage behind a symbolic link is refused, never fol
         lineOn(wire, conversationId, 'Through the link?', 'link'),
         path,
       ).resolves.not.toMatchObject({status: 'completed'});
-      daemon.signal('SIGINT');
-      await daemon.exit();
+      await daemon.stop();
     }
 
     expect(snapshot(elsewhere), path).toEqual(moved);
@@ -760,15 +753,13 @@ it("storage.finder-metadata: what other programs leave in a home, Finder metadat
   await expect(
     lineOn(wire, conversationId, 'Three.', 'three'),
   ).resolves.toMatchObject({status: 'completed'});
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
 
   const fresh = createHome();
   const first = await startDaemon(fresh, fixedReplies);
 
   await wireOf(first).start('mira');
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   const interrupted = join(
     fresh,

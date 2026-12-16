@@ -54,8 +54,7 @@ it('plugins.character-state-patch: a state patch in her own words shows in her n
     message: expect.stringContaining('"mood"') as string,
   });
   expect(snapshot(state)).toEqual(kept);
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
 
   const again = await converse(wireOf(await startDaemon(home)), 'mira');
 

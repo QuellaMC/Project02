@@ -3,7 +3,7 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {fixedReplies, startDaemon, type Daemon} from './harness/daemon.ts';
+import {fixedReplies, startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents, type Frame} from './harness/events.ts';
 import {characterJson, chmod, configJson, createHome} from './harness/home.ts';
 import {
@@ -21,11 +21,6 @@ import {
   wireOf,
   type Wire,
 } from './harness/wire.ts';
-
-async function stop(daemon: Daemon): Promise<void> {
-  daemon.signal('SIGINT');
-  await daemon.exit();
-}
 
 function dataOf(frame: Frame): unknown {
   return JSON.parse(frame.data ?? '');
@@ -59,7 +54,7 @@ it('turns.open-direct: an open answers her chat with the person, the same one on
 
   expect(opened).toMatchObject({status: 'opened', characterId: 'mira'});
   await expect(wire.open('mira')).resolves.toEqual(opened);
-  await stop(first);
+  await first.stop();
 
   const again = wireOf(await startDaemon(home, fixedReplies));
 
@@ -185,7 +180,7 @@ it('turns.repeat-answers: a line sent again answers already_posted naming its me
     status: 'completed',
     messages: [{}, {text: 'Zeta here.'}],
   });
-  await stop(first);
+  await first.stop();
 
   const again = wireOf(await startDaemon(home));
   const sayAgain = await converse(again, 'mira');
@@ -572,7 +567,7 @@ it("turns.rename-from-now-on: a rename reaches the thread from the next line on,
     {role: 'assistant', content: 'Hello, Mike.'},
     {role: 'user', content: heard('Call me Michael.')},
   ]);
-  await stop(earlier);
+  await earlier.stop();
   writeFileSync(join(home, zeta), characterJson('zeta', 'Zed'));
 
   const wire = wireOf(await startDaemon(home));

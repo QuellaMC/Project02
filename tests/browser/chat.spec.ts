@@ -620,8 +620,7 @@ test('page.reconnect-same-address: once the daemon stops the page says Connectin
   await send(page, 'Hello.');
   await expect(replies).toHaveText(['Hello to you.']);
 
-  daemon.signal('SIGINT');
-  expect(await daemon.exit()).toBe(0);
+  expect(await daemon.stop()).toBe(0);
   await expect(page.getByText('Connecting…')).toBeVisible();
   await expect(replies).toHaveText(['Hello to you.']);
 
@@ -1051,8 +1050,7 @@ test("page.notices: another surface's turn that failed, a page of the thread tha
 
   // The daemon comes back on the address under another token.
   await composerFor(page).fill('Not sent yet.');
-  daemon.signal('SIGINT');
-  expect(await daemon.exit()).toBe(0);
+  expect(await daemon.stop()).toBe(0);
 
   const record = join(home, 'daemon.json');
 
