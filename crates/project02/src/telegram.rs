@@ -1,6 +1,3 @@
-//! The telegram command: the connector beside the daemon, a client of its
-//! socket, on a runtime of its own until the stop.
-
 use std::env;
 use std::io::{self, Write as _};
 use std::process::ExitCode;
@@ -14,8 +11,6 @@ use crate::stop::listen_for_stop;
 use crate::switches::{self, TEST_TELEGRAM_API};
 use crate::{Console, home_of, on_runtime};
 
-/// Runs the connector until the stop: exit code 0, or 1 when its switch
-/// refuses the start, or when it could not go on, which it says on stderr.
 #[expect(
     clippy::disallowed_methods,
     reason = "the binary reads the test switches"
@@ -51,7 +46,6 @@ pub(crate) fn run(flags: TelegramFlags, console: &mut Console) -> ExitCode {
     }
 }
 
-/// The connector's lines, on the terminal it runs in.
 #[derive(Debug)]
 struct Terminal;
 

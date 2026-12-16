@@ -1,15 +1,11 @@
-//! The one wait for a stop, which every command that runs until stopped
-//! listens with.
-
 use std::io;
 
 use tokio_util::sync::CancellationToken;
 
-/// The stop a person or a service manager asks for: the first SIGINT,
-/// SIGTERM or SIGHUP, or on Windows the first of the console's events. A
-/// second of any kind ends the process at once, exit code 1, with nothing
-/// more of the stop: the way out when stopping hangs, which a serve leaves
-/// as a crash does, the lease to the kernel and the record naming its run.
+/// A second signal of any kind ends the process at once, exit code 1, with
+/// nothing more of the stop: the way out when stopping hangs, which a serve
+/// leaves as a crash does, the lease to the kernel and the record naming
+/// its run.
 pub fn listen_for_stop() -> io::Result<CancellationToken> {
     let stop = CancellationToken::new();
     let mut signals = Signals::new()?;
@@ -49,7 +45,6 @@ impl Signals {
         })
     }
 
-    /// Answered at the next signal; false once none can come.
     async fn next(&mut self) -> bool {
         tokio::select! {
             Some(()) = self.interrupt.recv() => true,
@@ -85,7 +80,6 @@ impl Signals {
         })
     }
 
-    /// Answered at the next event; false once none can come.
     async fn next(&mut self) -> bool {
         tokio::select! {
             Some(()) = self.interrupt.recv() => true,
