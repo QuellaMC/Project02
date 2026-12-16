@@ -103,7 +103,6 @@ impl Kind {
     }
 }
 
-/// A thing kept before kinds were kept is of kind `other`.
 impl Default for Kind {
     fn default() -> Self {
         Self::OTHER
