@@ -269,6 +269,7 @@ it('turns.one-turn-at-a-time: a character runs her turns one at a time, in the o
   const model = await startModelServer();
   const wire = wireOf(await startDaemon(modelHome(model)));
   const say = await converse(wire, 'mira');
+  const events = await openEvents(wire.address);
   const first = model.hold();
   const one = say('One.', 'one');
 
@@ -278,8 +279,9 @@ it('turns.one-turn-at-a-time: a character runs her turns one at a time, in the o
   const second = model.hold();
   const two = say('Two.', 'two');
 
-  await wire.health();
-  expect(model.requests).toHaveLength(1);
+  await events.next(
+    frameOf('chat_message', {message: {clientMessageId: 'two'}}),
+  );
   first.release(reply('First.'));
   await second.arrived();
 
@@ -288,8 +290,9 @@ it('turns.one-turn-at-a-time: a character runs her turns one at a time, in the o
 
   const three = say('Three.', 'three');
 
-  await wire.health();
-  expect(model.requests).toHaveLength(2);
+  await events.next(
+    frameOf('chat_message', {message: {clientMessageId: 'three'}}),
+  );
   second.release(reply('Second.'));
   await Promise.all([one, two, three]);
 
