@@ -41,22 +41,17 @@ import {
   type Wire,
 } from './harness/wire.ts';
 
-/** How her note ends while she is awake, naming what she goes, makes, uses, starts something and sleeps with. */
 const how =
   'To go, world.go; to make something where you are, world.make; to use something that is here, world.use; to say what you start doing, world.do; to go to sleep, world.sleep.';
 
-/** How her note ends while she sleeps. */
 const howAsleep =
   'To go, world.go; to make something where you are, world.make; to use something that is here, world.use; to say what you start doing, world.do. Any of them wakes you.';
 
-/** Where else her note says she can go from the flat of Mira's world. */
 const fromTheFlat =
   'From here you can go to The Studio ("studio") or The Bakery ("bakery"), or somewhere else.';
 
-/** What is in the flat of Mira's world before anyone changes it, as her note says it. */
 const inTheFlat = 'Kitchen table; Tin of pencils; Teapot (drink); Bed; Bike';
 
-/** A world as a client reads it, as far as these tests look into it. */
 type Seen = {
   readonly name: Words;
   readonly places: readonly {
@@ -71,19 +66,16 @@ type Seen = {
   readonly journal: readonly unknown[];
 };
 
-/** A name or a note of a world as a client reads it: as the world has it, and the person's form beside it. */
 type Words = {
   readonly text: string;
   readonly written?: string;
   readonly translation?: string;
 };
 
-/** The world a character lives in, Mira unless another is named, as a client reads it. */
 async function worldOf(wire: Wire, characterId = 'mira'): Promise<Seen> {
   return (await wire.world(characterId)) as Seen;
 }
 
-/** What a place of a world holds, as a client reads it. */
 function thingsIn(
   world: Seen,
   place: string,
@@ -91,7 +83,6 @@ function thingsIn(
   return world.places.find(held => held.id === place)?.things ?? [];
 }
 
-/** The world Juno lives in, whose package is in the home: a kitchen with a kettle in it, and a garden. */
 const yard = {
   id: 'the-yard',
   name: 'The Yard',
@@ -110,12 +101,10 @@ const yard = {
   ],
 };
 
-/** The yard's package, as a home's `worlds` folder holds it. */
 const yardPackage = {
   'the-yard': {'project02.world.json': worldJson(yard)},
 };
 
-/** A plugin of the yard's that tells her it is raining, naming her and the place she is in. */
 const rain = pluginJs(
   'rain',
   'The Rain',
@@ -124,7 +113,6 @@ const rain = pluginJs(
     '}',
 );
 
-/** What is known about the yard: four passages, in the order of their files' names, the first of two paragraphs. */
 const yardLore = {
   'bench.md': passageMd(
     'The Bench',
@@ -148,7 +136,6 @@ const yardLore = {
   ),
 };
 
-/** A home where its characters answer through `model`, Juno among them, who lives in the yard, and Zeta, whose package names no world. */
 function yardHome(model: ModelServer): string {
   return modelHome(model, {
     characters: {
@@ -163,7 +150,6 @@ function yardHome(model: ModelServer): string {
   });
 }
 
-/** A home where its characters answer through `model`, Juno and Nell among them, whose packages both name the yard, and Zeta, whose package names no world. */
 function togetherHome(model: ModelServer): string {
   return modelHome(model, {
     characters: {
@@ -183,11 +169,9 @@ function togetherHome(model: ModelServer): string {
   });
 }
 
-/** What her note says of the yard's garden, before how she acts, to one there with nobody. */
 const aloneInTheGarden =
   '- You are in The Garden. Here: Bench; Apple tree. From here you can go to The Kitchen ("kitchen"), or somewhere else.';
 
-/** Who lives in the world `characterId` lives in, each with the place she is in, as a client reads it. */
 async function whoIsWhere(
   wire: Wire,
   characterId: string,
@@ -202,7 +186,6 @@ async function whoIsWhere(
   return world.characters.map(({id, place}) => `${id} in ${place}`);
 }
 
-/** A document of the world `world` keeps in the home. */
 function worldFile(home: string, world: string, path: string): unknown {
   return JSON.parse(
     readFileSync(join(home, 'world-data', world, path), 'utf8'),
@@ -872,7 +855,6 @@ it("world.sleep: she goes to sleep where she is: her next turn's note says she i
   ]);
 });
 
-/** A home where Juno answers through `model`, living in the yard, her package saying she has needs: hunger and tiredness, and a sweet tooth of her own. */
 function sweetHome(model: ModelServer): string {
   return modelHome(model, {
     characters: {
@@ -1716,7 +1698,6 @@ it('world.refused: what is not done in a world is refused in a sentence: a chara
   });
 });
 
-/** The world Kana lives in, in her language: a room with a bed and tofu in it, and a café. */
 const minato = {
   id: 'minato',
   name: '港町',
@@ -1732,7 +1713,6 @@ const minato = {
   ],
 };
 
-/** What is known about Minato, in Kana's language: its café, and its tofu, which the world calls by its name in Latin letters. */
 const minatoLore = {
   'kissa.md': passageMd(
     '喫茶店',
@@ -1746,12 +1726,11 @@ const minatoLore = {
   ),
 };
 
-/** The names of Kana's world in English, in the order a request lists the Japanese: the world's, then each place's and its things'. */
+/** In the order a request lists the Japanese: the world's, then each place's and its things'. */
 const inEnglish = reply(
   JSON.stringify(['The Harbour Town', 'The Room', 'Bed', 'Tofu', 'The Café']),
 );
 
-/** What the person leaves Kana, as they wrote it. */
 const honey = {
   name: 'A jar of honey',
   kind: 'food',
@@ -1759,7 +1738,6 @@ const honey = {
   note: 'For your toast.',
 };
 
-/** A home where Kana, whose package says she speaks Japanese, lives in Minato, which comes with its lore, and notes how one word of hers is put, answers through `model`, the person going by Sam and choosing no language of theirs; with the packages of `others`, by character id, and the yard's for them to live in. */
 function kanaHome(
   model: ModelServer,
   others: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
@@ -1785,7 +1763,6 @@ function kanaHome(
   });
 }
 
-/** What Kana's translator is told when it puts words of her world into another language as `into` says, with `notes` on how some of her words are put. */
 function wordsInstructions(into: string, notes: string): string {
   return [
     "You translate words of the world Kana lives in: names of places and of the things in them, notes left with things, and what Kana says she is doing. Sam and Kana write in different languages, and each reads the other's words through you. Neither of them sees you.",
@@ -1796,12 +1773,10 @@ function wordsInstructions(into: string, notes: string): string {
   ].join('\n\n');
 }
 
-/** What the translator reads: the words, as a JSON array a line each. */
 function wordsInput(words: readonly string[]): string {
   return `The words to translate:\n\n${JSON.stringify(words, null, 2)}`;
 }
 
-/** Whether a request was one of hers, which offers her tools, and not her translator's. */
 function isHers(request: ModelRequest): boolean {
   return (request.body as {readonly tools?: unknown}).tools !== undefined;
 }

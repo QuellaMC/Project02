@@ -24,7 +24,6 @@ import {
 } from './harness/telegram-server.ts';
 import {converse, wireOf} from './harness/wire.ts';
 
-/** The stamp of a bot this connector does not run, which a pairing request may name. */
 const otherBot = 'telegram:other_bot';
 
 type Parked = {
@@ -38,7 +37,6 @@ type Asked = {
   readonly source: string;
 };
 
-/** A home where Mira's bot answers, her reply style, whose fields the model may ask to change, is on with Ask to Change Settings, through which it asks, and these accounts are paired. */
 function cardsHome(
   model: {readonly settings: object},
   paired: readonly Account[],
@@ -76,14 +74,13 @@ async function nextParked(events: Events): Promise<Parked> {
   return dataOf(await events.next(frameOf('confirmation_requested'))) as Parked;
 }
 
-/** A card's words with what its deadline has left, which the wall clock decides as the card is written, shown as `…`. */
+/** The wall clock decides what a deadline has left as the card is written. */
 function timeless(words: unknown): unknown {
   return typeof words === 'string'
     ? words.replace(/(?<=xpires in )\d+ minutes?/u, '…')
     : words;
 }
 
-/** A confirmation as its card says it: who wants what, where it was raised when that is said, the preview, and until it ends that its deadline has time left. */
 function confirmationCard(
   pending: Parked,
   options: {readonly raisedOn?: string; readonly ended?: boolean} = {},
@@ -98,7 +95,6 @@ function confirmationCard(
   ].join('\n');
 }
 
-/** A pairing request as its card says it: who wants to pair, via the source they wrote to, the code, and until it ends that its deadline has time left. */
 function pairingCard(asked: Asked, ended = false): string {
   return (
     `${asked.subject.label} wants to pair via ${asked.source} · code ${asked.code}` +
@@ -106,7 +102,6 @@ function pairingCard(asked: Asked, ended = false): string {
   );
 }
 
-/** Approve and Deny for what a card asks about. */
 function buttons(letter: 'c' | 'p', key: string): object {
   return {
     inline_keyboard: [
@@ -118,12 +113,10 @@ function buttons(letter: 'c' | 'p', key: string): object {
   };
 }
 
-/** A card's body as these tests compare it: its words with the time left taken out. */
 function cardBody(card: TelegramCall | undefined): object {
   return {...card?.body, text: timeless(card?.body['text'])};
 }
 
-/** The cards a bot sent to one chat: its messages with buttons. */
 function cardsIn(
   calls: readonly TelegramCall[],
   account: Account,
@@ -136,7 +129,6 @@ function cardsIn(
   );
 }
 
-/** Settles once the bot has sent the account this many cards. */
 async function cardsSent(
   telegram: TelegramServer,
   bot: TelegramBot,
@@ -150,7 +142,6 @@ async function cardsSent(
   });
 }
 
-/** Settles on the bot's edit of one message in the account's chat to these words. */
 function edited(
   telegram: TelegramServer,
   bot: TelegramBot,
@@ -169,7 +160,6 @@ function edited(
   );
 }
 
-/** Settles on the bot's answer to a press, once it has given one. */
 function toast(
   telegram: TelegramServer,
   bot: TelegramBot,

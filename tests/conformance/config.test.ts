@@ -72,7 +72,6 @@ function homeDocument(home: string): string {
   return readFileSync(join(home, 'config.json'), 'utf8');
 }
 
-/** The line of the model's system messages where her reply style names the tone. */
 function toneIn(request: ModelRequest | undefined): string | undefined {
   return systemLines(request).find(line => line.includes(' tone'));
 }
@@ -89,7 +88,6 @@ it("config.view-global: the home's view lists the host fields the home may set i
     ),
   );
   const view = await viewOf(wire, {scope: 'global'});
-  /** A host field the home leaves unset and no default supplies. */
   const unset = (name: string) => ({
     name,
     authored: {configured: false},

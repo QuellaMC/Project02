@@ -26,14 +26,12 @@ type Decision = {
   readonly rejection?: {readonly details: string};
 };
 
-/** The verdict on each round, as the rounds were recorded. */
 function decisionsOf(home: string): Decision[] {
   return sessionRecords(home, 'mira', 'role_model_round').map(
     record => record['result'] as Decision,
   );
 }
 
-/** The system notes a request carries after the conversation began. */
 function notesIn(request: ModelRequest): string[] {
   return conversationIn(request)
     .filter(message => message.role === 'system')
@@ -49,7 +47,6 @@ function listing(index: number, argumentsText = '{}'): unknown[] {
   });
 }
 
-/** A home where Mira answers through `model` and has Ask to Change Settings, whose listing the rounds call. */
 function listingHome(model: {readonly settings: object}): string {
   return createHome({
     'config.json': configJson({

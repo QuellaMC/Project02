@@ -21,7 +21,6 @@ import {
 } from './harness/model-server.ts';
 import {conversationOf, converse, sender, wireOf} from './harness/wire.ts';
 
-/** The `<earlier>` fence of a request, when it has one. */
 function earlierConversation(request: ModelRequest | undefined): string {
   return (
     messagesOf(request).find(

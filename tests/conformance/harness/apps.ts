@@ -1,19 +1,8 @@
-/**
- * Apps as the App Store serves them, for a test to publish on the catalog
- * server: an app's one file, its entry in the catalog with that file's
- * SHA-256, and a catalog of apps published where its rule puts each file;
- * with the apps the tests publish, Reminders and quiet ones, Lookup, which
- * reaches the internet, Asker, which asks a model through a connection of
- * the person's and shows what it asked as a conversation, and Sampler,
- * which shows the pieces Weather and Web Search are drawn with; and
- * ChatGPT, as this repository keeps it to publish.
- */
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 
 import type {CatalogServer} from './catalog-server.ts';
 
-/** An app as its one file says it: its manifest, and its functions beside it. */
 export type App = {
   readonly manifest: {
     readonly id: string;
@@ -32,11 +21,6 @@ export type App = {
   readonly script: string;
 };
 
-/**
- * An app this repository keeps to publish, in `crates/p02-phone/catalog/`:
- * what its manifest says that the catalog lists, and its one file as kept
- * there.
- */
 export type Kept = {
   readonly manifest: Pick<
     App['manifest'],
@@ -53,7 +37,6 @@ export type Kept = {
   readonly file: string;
 };
 
-/** Reminders, which keeps what she adds and says it wakes her. */
 export const reminders: App = {
   manifest: {
     id: 'reminders',
@@ -95,13 +78,6 @@ export function add({title}) {
 }`,
 };
 
-/**
- * Lookup, which reaches Tavily's host on the person's Tavily account, and
- * Open-Meteo's, a host of no account. `fetch_all` makes the requests it is
- * given, in order, and answers what came of each, the answer or the
- * sentence of its failure, which it keeps; its screen shows what it kept,
- * and what its own try to reach the internet came to.
- */
 export const lookup: App = {
   manifest: {
     id: 'lookup',
@@ -164,14 +140,6 @@ export function fetch_all({requests}) {
 }`,
 };
 
-/**
- * Asker, which asks a model through the person's ChatGPT, a connection of
- * theirs, and reaches no host. `ask` asks its question, with instructions
- * of its own, and answers what came of it, the answer or the sentence of
- * its failure, which it keeps with the question, its last ten; its screen
- * shows them as a conversation, each question hers and what came of it
- * the other's.
- */
 export const asker: App = {
   manifest: {
     id: 'asker',
@@ -231,11 +199,6 @@ export function ask({question}) {
 }`,
 };
 
-/**
- * Sampler, whose one view shows, in the design's own words, a glance, a
- * strip, ranges with a note under them, a field, and a list whose rows
- * name the pages they are about.
- */
 export const sampler: App = {
   manifest: {
     id: 'sampler',
@@ -279,7 +242,6 @@ export const sampler: App = {
 }`,
 };
 
-/** ChatGPT, which she asks her questions through a connection of the person's. */
 export const chatgpt: Kept = {
   manifest: {
     id: 'chatgpt',
@@ -297,7 +259,6 @@ export const chatgpt: Kept = {
   ),
 };
 
-/** An app of `name` that shows a line and does nothing, at `version`. */
 export function quiet(id: string, name: string, version: string): App {
   return {
     manifest: {
@@ -320,14 +281,12 @@ export function at(app: App, version: string): App {
   return {...app, manifest: {...app.manifest, version}};
 }
 
-/** The app's one file: as kept to publish, or else its manifest, exported, then its functions. */
 export function fileOf(app: App | Kept): string {
   return 'file' in app
     ? app.file
     : `export const manifest = ${JSON.stringify({format: 'project02.app.v1', ...app.manifest})};\n\n${app.script}\n`;
 }
 
-/** The catalog's entry of `app`, listing the file whose text is `listed`, its own unless the test says otherwise. */
 export function entryOf(app: App | Kept, listed = fileOf(app)): object {
   const {id, name, summary, icon, tint, version, wakes, reaches, account} =
     app.manifest;
@@ -347,7 +306,6 @@ export function entryOf(app: App | Kept, listed = fileOf(app)): object {
   };
 }
 
-/** The catalog of `apps`, in their order, each beside its file where the catalog's rule puts it; an entry given with an app lists in its place. */
 export function publish(
   catalog: CatalogServer,
   ...apps: readonly (readonly [App | Kept, object?])[]

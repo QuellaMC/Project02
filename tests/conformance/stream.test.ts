@@ -24,7 +24,6 @@ const herChat = (id: string) => [
   {kind: 'character', id},
   {kind: 'user', id: 'local-user'},
 ];
-/** When a message was sent, by its shape. */
 const sentAt = expect.stringMatching(
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u,
 ) as string;
@@ -85,7 +84,6 @@ it('stream.resume-last-event-id: a stream that returns with a Last-Event-ID the 
         ...(lastEventId === undefined ? {} : {'last-event-id': lastEventId}),
       },
     });
-  /** The whole frames of a stream's text so far, each with its blank line. */
   const framesOf = (text: string) =>
     text
       .slice(0, text.lastIndexOf('\n\n') + 2)
@@ -195,7 +193,6 @@ it("stream.chat-events: the person's line rides the stream as chat_message once 
     readonly readAt: string;
   };
 
-  // While the model holds her turn, the line is already in the history.
   await expect(wire.history(conversationId)).resolves.toMatchObject({
     messages: [{...line, readAt}],
   });

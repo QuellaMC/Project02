@@ -42,35 +42,29 @@ import {
 } from './harness/responses.ts';
 import {converse, wireOf, type Wire} from './harness/wire.ts';
 
-/** Sam's sign-in, on the Plus plan, as a client is told it. */
 const samSignedIn = {
   state: 'signed_in',
   email: 'sam@example.com',
   plan: 'plus',
 };
 
-/** Where the home keeps its sign-in. */
 function signInFile(home: string): string {
   return join(home, 'chatgpt-sign-in.json');
 }
 
-/** A frame saying the home's sign-in now stands as `chatgpt` says, in the fields it names. */
 function told(chatgpt: object): (frame: Frame) => boolean {
   return frameOf('health_changed', {health: {chatgpt}});
 }
 
-/** The home's sign-in as a frame of health says it. */
 function signInIn(frame: Frame): unknown {
   return (dataOf(frame) as {readonly health: {readonly chatgpt: unknown}})
     .health.chatgpt;
 }
 
-/** The home's sign-in as health says it now. */
 async function signInOf(wire: Wire): Promise<unknown> {
   return ((await wire.health()) as {readonly chatgpt: unknown}).chatgpt;
 }
 
-/** Signs the home in as Sam, approving the code as he would on OpenAI's page, once the stream says it is done. */
 async function signIn(
   wire: Wire,
   events: Events,
@@ -282,14 +276,8 @@ it('chatgpt.tokens-never-shown: no token of the sign-in, nor the account it is m
   }
 });
 
-/** What a character on the plan needs while the home is signed out. */
 const signInNeeded = 'Sign in to your ChatGPT plan.';
 
-/**
- * A home whose characters think with a ChatGPT plan, beside the model
- * server as its service and the auth server as OpenAI's sign-in, signed in
- * as Sam on the Plus plan; `plugins` switches plugins in its settings.
- */
 async function onPlan(plugins: object = {}): Promise<{
   readonly auth: AuthServer;
   readonly model: ModelServer;
@@ -311,7 +299,6 @@ async function onPlan(plugins: object = {}): Promise<{
   return {auth, model, wire, events, home};
 }
 
-/** The headers a request to the plan's service carried that say who sends it, and its session. */
 function signedBy(request: ModelRequest | undefined): object {
   return {
     authorization: request?.authorization,

@@ -15,7 +15,6 @@ import {
 import {within} from './harness/wait.ts';
 import {saveConfig, wireOf} from './harness/wire.ts';
 
-/** A settings document's Telegram stanza holding these fields. */
 function telegramSettings(config: object): object {
   return {connectors: {telegram: {config}}};
 }
@@ -29,7 +28,6 @@ function unsetTelegram(field: string): object {
   };
 }
 
-/** Another program on the port until the test ends, one that drops every connection it takes. */
 async function holdPort(port: number): Promise<void> {
   const holder = createTcpServer(socket => {
     socket.destroy();
@@ -79,7 +77,6 @@ it("connectors.telegram-discovery: the connector finds the daemon by its home's 
   const moved = await startDaemon(home);
 
   await run.printed(`Telegram connector: connected to ${moved.origin}.`);
-  // Her bot answers through the daemon where it is now.
   telegram.push(miraBot.token, messageFrom(bob, 1, 'Hello?'));
   await telegram.called(miraBot.token, calls =>
     calls.find(call => call.body['chat_id'] === bob.id),
@@ -123,7 +120,6 @@ it("connectors.telegram-bot-table: the connector runs one bot per token, the hom
 
   run.signal('SIGINT');
   expect(await run.exit()).toBe(0);
-  // Nothing more was asked on its token once its bot stopped.
   expect(telegram.calls(homeBot.token)).toHaveLength(asked);
 });
 

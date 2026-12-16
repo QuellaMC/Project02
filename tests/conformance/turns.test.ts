@@ -29,12 +29,10 @@ import {
   type Wire,
 } from './harness/wire.ts';
 
-/** The person's line `text`, from the page, as the model reads it. */
 function heard(text: string): string {
   return expect.stringMatching(headed(text)) as string;
 }
 
-/** Lines from the local user on the web, into the character's chat with them. */
 async function linesTo(wire: Wire, characterId: string) {
   const {conversationId} = await conversationOf(wire, characterId);
 
@@ -186,7 +184,6 @@ it('turns.repeat-answers: a line sent again answers already_posted naming its me
   const sayAgain = await converse(again, 'mira');
 
   await expect(again.turn(line('Two.', 'two'))).resolves.toEqual(posted(2));
-  // The chat holds its messages in the order they were posted.
   await expect(again.history(conversationId)).resolves.toMatchObject({
     messages: [
       {clientMessageId: 'one'},

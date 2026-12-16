@@ -36,7 +36,6 @@ const mira = {scope: 'character', characterId: 'mira'} as const;
 const alice = {id: '381940562', label: 'Alice (@alice)'};
 const bob = {id: '987654321', label: 'Bob (@bob)'};
 
-/** Mira's own settings switching Ask to Change Settings on, for a test of her asking to change one. */
 const asking = {
   'character-data': {
     mira: {
@@ -45,7 +44,6 @@ const asking = {
   },
 };
 
-/** Mira on the model server. */
 async function miraHome(
   seed: Parameters<typeof modelHome>[1] = {},
   env: Readonly<Record<string, string>> = {},
@@ -66,7 +64,6 @@ async function send(page: Page, line: string): Promise<void> {
   await composerFor(page).press('Enter');
 }
 
-/** Allow, on the card that asks. */
 async function allowOn(card: Locator): Promise<void> {
   await card.getByRole('button', {name: 'Allow', exact: true}).click();
 }
@@ -74,11 +71,6 @@ async function allowOn(card: Locator): Promise<void> {
 /** Within half a pixel: where boxes meet. */
 const near = 0.5;
 
-/**
- * The desktop app as the page in its main window meets it, put on the page
- * before it loads: an `invoke` that keeps every call and is granted the
- * system's permission.
- */
 const desktopApp = `
   window.asked = [];
   window.__TAURI_INTERNALS__ = {
@@ -91,11 +83,6 @@ const desktopApp = `
   };
 `;
 
-/**
- * Where the card in front sits against her last line, the message box,
- * the dock that holds it and the window, and whether its end is under its
- * words; none while it is not there.
- */
 async function placeOf(
   page: Page,
 ): Promise<Readonly<Record<string, boolean>> | undefined> {
@@ -137,10 +124,6 @@ async function placeOf(
   };
 }
 
-/**
- * Every word the dock's cards say of how an ask ended, on every frame
- * from now until the card in front is the one titled `title`.
- */
 function saidUntil(page: Page, title: string): Promise<string[]> {
   return page.evaluate<string[]>(`new Promise(resolve => {
     const said = new Set();
@@ -162,10 +145,6 @@ function saidUntil(page: Page, title: string): Promise<string[]> {
   })`);
 }
 
-/**
- * On every frame from now until the dock has opened and closed again,
- * where the chat's first line sits in the window.
- */
 function firstLineWhileTheDockMoves(page: Page): Promise<number[]> {
   return page.evaluate<number[]>(`new Promise(resolve => {
     const first = document.querySelector('.messages .bubble');
@@ -261,7 +240,6 @@ test("page.chat-apps: a line from the page and her answer, then a line from Tele
   const time = page.locator('.divider', {has: named}).locator('time');
 
   await expect(named).toHaveText(['Telegram']);
-  // The time is the Telegram line's, as the daemon keeps it.
   expect(messages).toContainEqual(
     expect.objectContaining({
       clientMessageId: 'telegram-1',
@@ -280,7 +258,6 @@ test("page.chat-apps: a line from the page and her answer, then a line from Tele
   await expect(
     page.locator('.bubble-own').filter({hasText: 'Now from Telegram.'}),
   ).toHaveCSS('background-color', 'rgb(15, 127, 176)');
-  // Her name is said to a reader of the screen, and not drawn.
   await expect(page.locator('.bubble-theirs .visually-hidden')).toHaveText([
     'Mira:',
     'Mira:',
@@ -333,7 +310,6 @@ test("page.translated: with a character who speaks another language, the person'
   await expect(person.locator('.bubble-translation')).toHaveText(
     'お茶はいかが？',
   );
-  // Only what is in her language says which it is.
   await expect(page.locator('.messages [lang]')).toHaveText([
     'お茶はいかが？',
     'いただきます。',
@@ -369,7 +345,6 @@ test('page.own-turn: a moment of hers in which she says nothing shows nothing, o
   context,
   page,
 }) => {
-  // Her heartbeat a quarter of an hour, at a minute of a tenth of a second.
   const {model, daemon} = await miraHome(
     {
       'character-data': {
@@ -399,7 +374,6 @@ test('page.own-turn: a moment of hers in which she says nothing shows nothing, o
 
   await held.arrived();
 
-  // A tab opened while she writes in her moment installs it, writing.
   const second = await context.newPage();
 
   await second.goto(daemon.url);
@@ -428,8 +402,7 @@ test("page.unread-count: with two characters, a message one writes while the oth
   context,
   page,
 }) => {
-  // Nova's heartbeat a quarter of an hour, at a minute of a tenth of a
-  // second; Mira's off, so only Nova writes first, and Mira's row comes
+  // Mira's heartbeat off, so only Nova writes first, and Mira's row comes
   // before hers until she does.
   const {model, daemon} = await miraHome(
     {
@@ -628,8 +601,6 @@ test("page.confirmation-card: her ask to change one of her settings waits on a c
   await expect(replies).toHaveText(['Warmly, then.']);
   await expect(card).toHaveCount(0);
 
-  // Switched off while a card waits: the card goes, and the turn finishes
-  // on the model's word that nothing was changed.
   model.answer(await asksForTone(wire, 'formal'), reply('As you were.'));
   await send(page, 'Be formal.');
   await expect(card).toHaveAccessibleDescription('Tone: Warm → Formal.');
@@ -687,7 +658,6 @@ test("page.pairing-card: someone new asking on a connector waits on a card that 
     home: {values: {pairedUsers: {[alice.id]: alice.label}}},
   });
 
-  // Asked while the answer to the first still shows, it takes the spot.
   const forBob = (await wire.pairingRequest('telegram', {
     subject: bob,
     source: 'telegram:mira_bot',
@@ -795,7 +765,7 @@ test('page.ask-while-reading: in a chat scrolled up to read, the line at the top
 
   await page.goto(daemon.url);
   await expect(page.locator('.bubble-text')).toHaveCount(30);
-  // Scrolled up as a person scrolls: the wheel, over the chat.
+  // The wheel over the chat: only the person's own scroll stops it following.
   await messages.hover();
   await page.mouse.wheel(0, -10_000);
   await expect
@@ -857,7 +827,6 @@ test("page.line-status: under the person's newest message one line says how far 
   expect(tea?.readAt).not.toBe(tea?.sentAt);
   await expect(status).toHaveCount(1);
   await expect(under('Tea?').locator('b')).toHaveText('Read');
-  // The time is when her turn took the line in, as the daemon keeps it.
   await expect(under('Tea?').locator('time')).toHaveAttribute(
     'datetime',
     tea?.readAt ?? '',
@@ -1010,7 +979,6 @@ test("page.notices: another surface's turn that failed, a page of the thread tha
   await expect(notices).toHaveText([`Mira: ${elsewhere.message}`]);
   await expect(texts).toHaveText(['Hello.', 'Hi.', 'From the phone.']);
 
-  // Opening her again is the person's act, and the page it asks for fails.
   await page.route('**/api/conversations/*/messages*', route => route.abort());
   await page
     .getByRole('complementary', {name: 'Chats'})
@@ -1023,7 +991,6 @@ test("page.notices: another surface's turn that failed, a page of the thread tha
   await expect(texts).toHaveText(['Hello.', 'Hi.', 'From the phone.']);
   await page.unroute('**/api/conversations/*/messages*');
 
-  // The daemon comes back on the address under another token.
   await composerFor(page).fill('Not sent yet.');
   expect(await daemon.stop()).toBe(0);
 

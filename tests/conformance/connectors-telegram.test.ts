@@ -22,7 +22,6 @@ import {wireOf} from './harness/wire.ts';
 
 const novaBot = {token: '555555:nova', id: 555555, username: 'nova_bot'};
 
-/** Settles on the bot's call of this method at this place among those calls, once it was made. */
 function nthCall(
   telegram: TelegramServer,
   bot: TelegramBot,

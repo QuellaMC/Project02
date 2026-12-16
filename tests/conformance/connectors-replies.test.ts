@@ -31,7 +31,7 @@ import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 
 const kanaBot = {token: '135791:kana', id: 135791, username: 'kana_bot'};
 
-/** `send_message` as she is offered it while she has one app, byte for byte as she always was. */
+/** Byte for byte as she was always offered it while she has one app. */
 const sendMessage = {
   type: 'function',
   function: {
@@ -52,7 +52,6 @@ const sendMessage = {
   },
 };
 
-/** The home's allowlist, saved as its settings screen saves it. */
 function pairing(...accounts: readonly Account[]): object {
   return {
     kind: 'section_field_set',
@@ -63,7 +62,6 @@ function pairing(...accounts: readonly Account[]): object {
   };
 }
 
-/** The app the stream says her message `text` went in, and whether it asks the desktop to announce it. */
 async function sentIn(
   events: Events,
   text: string,
@@ -79,7 +77,6 @@ async function sentIn(
   return {app: message.app, notify};
 }
 
-/** Settles once the bot has told the account a pairing code. */
 async function toldACode(
   telegram: TelegramServer,
   account: Account,
@@ -316,7 +313,6 @@ it('connectors.telegram-app-named: a message she sends naming Telegram goes to e
     ]);
   }
 
-  // Both lines from Telegram are in her chat before her answer to the first.
   await expect(wire.history(conversationId)).resolves.toMatchObject({
     messages: [
       {role: 'user', text: 'Tell them both.', app: 'messages'},

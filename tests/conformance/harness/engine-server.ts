@@ -3,11 +3,6 @@ import {text} from 'node:stream/consumers';
 import {served} from './server.ts';
 import {observed} from './wait.ts';
 
-/**
- * An OpenAI-wire model and embedder on loopback for the embedded engine:
- * every extraction finds `memory`, and every text embeds as the counts of
- * its letters.
- */
 export async function startEngineServer(memory: string) {
   const paths = observed<string>();
   const {port} = await served(async (request, response) => {
@@ -44,7 +39,6 @@ export async function startEngineServer(memory: string) {
 
   return {
     baseUrl: `http://127.0.0.1:${String(port)}`,
-    /** Settles once the model was asked for `count` extractions. */
     extracted: (count: number) =>
       paths.until(`${String(count)} extractions`, asked =>
         asked.filter(path => path.endsWith('/chat/completions')).length >= count
@@ -54,7 +48,6 @@ export async function startEngineServer(memory: string) {
   };
 }
 
-/** A text as the counts of its letters, a to z, and of everything else. */
 function letterCounts(words: string): number[] {
   const counts = Array.from({length: 27}, () => 0);
 

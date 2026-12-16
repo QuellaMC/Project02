@@ -31,7 +31,6 @@ import {converse, saveConfig, wireOf} from './harness/wire.ts';
 
 const mira = {scope: 'character', characterId: 'mira'} as const;
 
-/** The ids of her apps, as a client reads her phone. */
 function appsOf(phone: unknown): readonly string[] {
   return (phone as {readonly apps: readonly {readonly id: string}[]}).apps.map(
     app => app.id,

@@ -22,12 +22,10 @@ import {herSettings, test} from './fixture.ts';
 
 test.use({locale: 'en-US', timezoneId: 'UTC'});
 
-/** Her world's address on the daemon: the page's own, naming her, the token in its fragment. */
 function worldOf(daemon: Daemon, characterId: string): string {
   return `${daemon.origin}/?world=${encodeURIComponent(characterId)}#token=${daemon.token}`;
 }
 
-/** The world Kana lives in, in her language: her room, with a bed in it, and a café. */
 const minato = {
   id: 'minato',
   name: '港町',
@@ -43,12 +41,11 @@ const minato = {
   ],
 };
 
-/** Minato's names in English, in the order her translator is asked for them: the world's, then each place's and its things'. */
+/** In the order her translator is asked for them: the world's, then each place's and its things'. */
 const inEnglish = reply(
   JSON.stringify(['The Harbour Town', 'Her Room', 'Bed', 'The Café']),
 );
 
-/** A home where Kana, whose package says she speaks Japanese, lives in Minato and answers through `model`, her heartbeat off. */
 function minatoHome(model: ModelServer): string {
   return modelHome(model, {
     characters: {
@@ -66,7 +63,6 @@ function minatoHome(model: ModelServer): string {
   });
 }
 
-/** A home where Ada lives in The Hollow, a lake, whose fishing leaves a trout there the first time her world is read; her heartbeat off. */
 function hollowHome(model: ModelServer): string {
   return modelHome(model, {
     characters: {
@@ -101,7 +97,6 @@ function hollowHome(model: ModelServer): string {
   });
 }
 
-/** Whether what `upper` finds is drawn whole above what `lower` finds. */
 async function above(upper: Locator, lower: Locator): Promise<boolean> {
   const [top, bottom] = await Promise.all([
     upper.boundingBox(),
@@ -123,14 +118,12 @@ async function chatWith(page: Page, name: string): Promise<void> {
   ).toBeVisible();
 }
 
-/** A tab of her world's window. */
 function tab(page: Page, name: string) {
   return page
     .getByRole('navigation', {name: 'Her world'})
     .getByRole('button', {name});
 }
 
-/** The lines of the section headed `header`, each its words, who said to a reader of the screen. */
 function linesUnder(page: Page, header: string) {
   return page
     .locator('.ui-section')
@@ -480,7 +473,6 @@ test("page.world-both-forms: for a character who speaks another language than th
   expect(await above(head.getByRole('heading'), head.locator('[lang]'))).toBe(
     true,
   );
-  // A row gives the person's form alone.
   await expect(
     page.getByRole('button', {name: 'A jar of honey Not seen yet'}),
   ).toBeVisible();

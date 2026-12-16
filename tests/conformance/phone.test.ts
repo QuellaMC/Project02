@@ -54,10 +54,8 @@ import {
 const utc = {TZ: 'UTC'};
 /** UTC, and a ping each half second the stream is silent: a clock to see no turn begin by. */
 const pinging = {...utc, PROJECT02_TEST_DURATIONS: 'ping=500'};
-/** Alarm a1's line in her note when it rings late: its ring was set for a long-gone morning. */
 const lateAlarm =
   'Clock, Alarm: Wake Sam (set for Monday, January 5, 2026, at 07:00).';
-/** Messages as a client reads it on her phone: the app she and the person write to each other in, which every phone comes with. */
 const messagesApp = {
   id: 'messages',
   name: 'Messages',
@@ -72,15 +70,13 @@ const messagesApp = {
   views: [{id: 'conversation', title: 'Messages', icon: 'messages'}],
   opensOn: 'conversation',
 };
-/** Mira's sleep times as her package gives them and her Clock keeps them. */
 const miraSleep = {
   windDown: {hour: 23, minute: 30},
   wakeUp: {hour: 7, minute: 10},
 };
-/** The Alarms view saying she has no alarms, under her sleep times. */
 const noOtherAlarms = {kind: 'text', header: 'Other', text: 'No Alarms'};
 
-/** What the Clock keeps, in its one file, its rings in order of their ids: which of them is soonest turns with the time of day. */
+/** Its rings in order of their ids: which of them is soonest turns with the time of day. */
 function clockOf(home: string): unknown {
   const clock = JSON.parse(
     readFileSync(join(phoneData(home), 'apps', 'clock.json'), 'utf8'),
@@ -92,7 +88,6 @@ function clockOf(home: string): unknown {
   };
 }
 
-/** The Clock's Alarms view's card of her sleep times, when she winds down and when she wakes up as the Clock says each. */
 function sleepCard(windDown: string, wakeUp: string): object {
   return {
     kind: 'times',
@@ -104,7 +99,6 @@ function sleepCard(windDown: string, wakeUp: string): object {
   };
 }
 
-/** A home where Mira answers through `model`, the person goes by Sam, her heartbeat is off and her settings switch her phone off, whose Clock holds alarm a1 to ring once, its ring long gone. */
 function phoneOffHome(model: ModelServer): string {
   return createHome({
     'config.json': configJson({
@@ -124,7 +118,6 @@ function phoneOffHome(model: ModelServer): string {
   });
 }
 
-/** Notes no longer says it wakes her, and keeps a ring an earlier version of it set. */
 function notesRingHome(model: ModelServer): string {
   const notes = {
     id: 'notes',
@@ -167,7 +160,6 @@ function notesRingHome(model: ModelServer): string {
   });
 }
 
-/** Her phone switched on in her settings, as her settings page switches it. */
 async function switchPhoneOn(wire: Wire): Promise<void> {
   await saveConfig(
     wire,
@@ -176,7 +168,6 @@ async function switchPhoneOn(wire: Wire): Promise<void> {
   );
 }
 
-/** The Clock's file as the Clock writes it, holding alarm a1, Wake Sam at 07:00 on `days`, none for once, its ring set for 07:00 on Monday, January 5, 2026, long gone. */
 function wakeSam(days: readonly number[]): object {
   return {
     storage: {
@@ -196,12 +187,10 @@ function wakeSam(days: readonly number[]): object {
   };
 }
 
-/** The lines of what the model read where the person's line would be. */
 function openingOf(request: ModelRequest | undefined): readonly string[] {
   return String(messagesOf(request).at(-1)?.content).split('\n');
 }
 
-/** Her phone ringing as the model reads it where a line would be, what rang a line each. */
 function ringing(...rang: readonly string[]): readonly string[] {
   return [
     '<time_of_your_own>',
@@ -213,7 +202,6 @@ function ringing(...rang: readonly string[]): readonly string[] {
   ];
 }
 
-/** A moment as her phone's notes say it where the person is, here UTC: `Tuesday, November 24, 14:10`. */
 function dayAndTime(at: string): string {
   const day = new Date(at).toLocaleDateString('en-US', {
     timeZone: 'UTC',
@@ -969,14 +957,12 @@ it('phone.read: a read of a message of hers is answered ok and kept in their cha
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
-  /** What she was shown as she last opened Messages. */
   const shownToHer = () =>
     (
       toolResults(model.requests.at(-1)).at(-1) as {
         readonly output: {readonly screen: unknown};
       }
     ).output.screen;
-  /** The id of her message, the last a line's turn committed. */
   const hersIn = (turn: unknown) =>
     (turn as {readonly messages: readonly {readonly messageId: string}[]})
       .messages[1]?.messageId ?? '';

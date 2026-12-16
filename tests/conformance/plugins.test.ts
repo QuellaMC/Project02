@@ -199,7 +199,6 @@ it('plugins.config-tools-live-apply: each change of hers the person approves is 
       confirmationId(await events.next(frameOf('confirmation_requested'))),
       'approved',
     );
-  /** The fingerprint her settings have after the change the request was told of. */
   const fingerprintAfter = (request: ModelRequest) =>
     (toolResults(request).at(-1) as {readonly output: {fingerprint: string}})
       .output.fingerprint;

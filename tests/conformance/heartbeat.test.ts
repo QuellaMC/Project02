@@ -57,23 +57,18 @@ import {
   type Wire,
 } from './harness/wire.ts';
 
-/** A minute of her heartbeat, in milliseconds: a quarter of an hour passes in a second and a half. */
 const minute = 100;
-/** A heartbeat of a quarter of an hour, in milliseconds. */
 const heartbeat = 15 * minute;
-/** An hour, in milliseconds. */
 const hour = 60 * minute;
-/** How long the stream is silent before each ping, in milliseconds. */
 const ping = 500;
 const shortened = {PROJECT02_TEST_DURATIONS: `minute=${String(minute)}`};
-/** The minute shortened, and a ping each half second the stream is silent: a clock to outlast a heartbeat by. */
+/** A ping each half second the stream is silent: a clock to outlast a heartbeat by. */
 const pinging = {
   PROJECT02_TEST_DURATIONS: `minute=${String(minute)},ping=${String(ping)}`,
 };
 const mira = {scope: 'character', characterId: 'mira'} as const;
 const nova = {scope: 'character', characterId: 'nova'} as const;
 
-/** A home where Mira answers through the model server, the person goes by Sam, and her heartbeat is a quarter of an hour. */
 function heartbeatHome(model: ModelServer): string {
   return createHome({
     'config.json': configJson({
@@ -85,7 +80,6 @@ function heartbeatHome(model: ModelServer): string {
   });
 }
 
-/** A daemon at the shortened minute, pinging while its stream is silent, of a home where Mira answers through `model` at the heartbeat she has unless she chooses one, and her world says her needs stood a minute ago as `levels` says; her thread with the person is not open yet, so no moment of hers has begun. */
 async function needing(
   model: ModelServer,
   levels: Readonly<Record<string, object>>,
@@ -110,7 +104,6 @@ function momentNote(when: string): RegExp {
 const pastMoment =
   /^<time_of_your_own>\nOn [^\n]+, at \d\d:\d\d, nobody had written to you\.\n<\/time_of_your_own>$/u;
 
-/** `answer_later` as she is offered it. */
 const answerLater = {
   type: 'function',
   function: {
@@ -496,7 +489,6 @@ it("heartbeat.setting: off means no moment, each character's heartbeat is her ow
   });
   expect(await hostField(wire, {scope: 'global'}, 'heartbeat')).toBe(undefined);
 
-  // Two of Nova's moments, five minutes apart, and none of Mira's.
   await events.next(own('turn_completed', 'nova'));
   await events.next(own('turn_completed', 'nova'));
   expect(events.frames.filter(own('turn_running', 'mira'))).toEqual([]);

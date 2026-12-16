@@ -34,7 +34,6 @@ function record(home: string): unknown {
   return JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8'));
 }
 
-/** A character package as a home's `characters/<id>` directory holds it, its descriptor holding the parts of `descriptor` too. */
 function characterPackage(
   id: string,
   displayName: string,
@@ -45,7 +44,6 @@ function characterPackage(
   };
 }
 
-/** The character's state in a ready frame's snapshot. */
 function snapshotState(ready: Frame, characterId: string): string | undefined {
   const {health} = dataOf(ready) as {
     health: {characters: {id: string; state: string}[]};
@@ -55,7 +53,6 @@ function snapshotState(ready: Frame, characterId: string): string | undefined {
     ?.state;
 }
 
-/** The character's states as the stream told them: its ready snapshot, then each change. */
 function statesOf(events: Events, characterId: string): string[] {
   return events.frames.flatMap(frame => {
     if (frame.event === 'ready') {
@@ -429,7 +426,6 @@ it("lifecycle.store-consent-prompt: serve makes a store only with consent, in a 
   const accepted = createHome({'.DS_Store': 'Finder'});
   const yes = terminal(['--store', accepted]);
 
-  // Asked before anything is made.
   await yes.shows(question(accepted));
   expect(readdirSync(accepted)).toEqual(['.DS_Store']);
   yes.type('y\n');

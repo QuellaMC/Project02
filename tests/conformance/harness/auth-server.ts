@@ -1,66 +1,43 @@
-/**
- * OpenAI's sign-in on loopback, where the daemon's switch names it in
- * OpenAI's place, answering as OpenAI does: a code for each start, "not
- * yet" to every ask until the test approves it as the person would on
- * OpenAI's page, then the tokens it is exchanged for, and a refresh that
- * trades the newest refresh token for new tokens and refuses any other. It
- * keeps every request with its fields, and every secret it gave.
- */
 import type {IncomingMessage, ServerResponse} from 'node:http';
 import {text} from 'node:stream/consumers';
 
 import {served} from './server.ts';
 import {attachEvidence} from './wait.ts';
 
-/** A request as it came: where, and its fields, sent as JSON or as a form. */
 export type AuthRequest = {
   readonly path: string;
   readonly fields: Readonly<Record<string, unknown>>;
 };
 
-/** Who the person signs in as: an OpenAI account, with a ChatGPT plan or none. */
 export type Account = {
   readonly email: string;
   readonly chatgpt?: {readonly accountId: string; readonly plan: string};
 };
 
-/** A code as the server gave it: what the person types, and when it stops working. */
 export type IssuedCode = {
   readonly userCode: string;
   readonly expiresAt: number;
 };
 
 export type AuthServer = {
-  /** The daemon's environment that names this server in OpenAI's place. */
   readonly env: {readonly PROJECT02_TEST_OPENAI_AUTH: string};
-  /** Where the person types the code. */
   readonly page: string;
-  /** Where OpenAI sends the person once the code is approved. */
   readonly callback: string;
   readonly requests: readonly AuthRequest[];
-  /** The newest code it gave. */
   readonly code: () => IssuedCode | undefined;
-  /** The person approves the newest code, signing in as `account`. */
   readonly approve: (account?: Account) => void;
-  /** The newest access token it gave, which a request on the plan carries. */
   readonly accessToken: () => string | undefined;
-  /** Every token, claim and code that proves who signed in, which nothing a client reads may hold. */
   readonly secrets: () => readonly string[];
 };
 
-/** Codex's public OAuth client, which every sign-in names. */
+/** Codex's public OAuth client. */
 export const codexClient = 'app_EMoamEEZ73f0CkXaXp7hrann';
 
-/** Sam, on the Plus plan. */
 export const sam = {
   email: 'sam@example.com',
   chatgpt: {accountId: 'acct-sam', plan: 'Plus'},
 } as const satisfies Account;
 
-/**
- * A JWT with this payload and no signature worth checking: an access token
- * with the moment it runs out, or an ID token naming the account.
- */
 function jwt(payload: object): string {
   const encode = (value: object) =>
     Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -68,13 +45,9 @@ function jwt(payload: object): string {
   return `${encode({alg: 'none'})}.${encode(payload)}.signature`;
 }
 
-/** The moment an access token of this server runs out: years on, whatever the clock says. */
+/** Years on, whatever the clock says. */
 const accessExpiry = 2_000_000_000;
 
-/**
- * The server, its codes lasting `codeLifetimeMs` from when each is given:
- * fifteen minutes unless a test gives a code already past its time.
- */
 export async function startAuthServer(
   codeLifetimeMs = 15 * 60 * 1000,
 ): Promise<AuthServer> {
@@ -94,7 +67,6 @@ export async function startAuthServer(
     {readonly token: string; readonly account: Account} | undefined;
   let accessToken: string | undefined;
   let issued = 0;
-  /** A new secret of `kind`, kept to look for later. */
   const secret = (kind: string): string => {
     issued += 1;
 
@@ -104,7 +76,6 @@ export async function startAuthServer(
 
     return made;
   };
-  /** New tokens for `account`, its refresh token the only one the server takes from now on. */
   const tokens = (account: Account, withIdToken: boolean): object => {
     accessToken = jwt({exp: accessExpiry, jti: secret('access')});
 

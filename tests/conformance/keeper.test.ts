@@ -21,14 +21,11 @@ import {
 } from './harness/model-server.ts';
 import {converse, wireOf} from './harness/wire.ts';
 
-/** A minute of her heartbeat, in milliseconds: a quarter of an hour passes in a second and a half. */
 const shortened = {PROJECT02_TEST_DURATIONS: 'minute=100'};
 
-/** How her note ends while she sleeps, naming what she goes, makes, uses and starts something with. */
 const howAsleep =
   'To go, world.go; to make something where you are, world.make; to use something that is here, world.use; to say what you start doing, world.do. Any of them wakes you.';
 
-/** The world Juno lives in: a kitchen with a kettle in it, and a garden with a bench. */
 const yard = {
   id: 'the-yard',
   name: 'The Yard',
@@ -38,7 +35,6 @@ const yard = {
   ],
 };
 
-/** A home where Juno lives in the yard and answers through `model`, the person goes by Sam, her world keeper asks `model` too, and her heartbeat is as `heartbeat` says. */
 function keptHome(model: ModelServer, heartbeat = 'off'): string {
   return createHome({
     'config.json': configJson({
@@ -62,7 +58,6 @@ function keptHome(model: ModelServer, heartbeat = 'off'): string {
   });
 }
 
-/** What her world keeper is told it does and how it answers, for Juno and Sam. */
 const instructions = [
   'You keep a world in step with what someone living in it says she does. Juno lives in a world of her own, and writes messages to Sam. You read the messages she just wrote and say what, by her own words, she is doing now or has just done in her world, so that her world shows it. Neither of them sees you.',
   'Only what her own messages say she does or did. Not what she plans, offers, wishes, remembers, imagines or asks about; not what Sam does; and not what her world already shows she did, which is listed for you. When you are not sure, leave it out. Most messages change nothing.',
@@ -77,7 +72,6 @@ const instructions = [
   'Write names and what she is doing in the language she writes in. Answer with a JSON array of these alone, in the order she did them: an empty array when her world stays as it is.',
 ].join('\n\n');
 
-/** Her world keeper's answer: these deeds, as the JSON array it is asked for. */
 function deeds(...done: readonly object[]): Answer {
   return reply(JSON.stringify(done));
 }

@@ -39,12 +39,10 @@ import {test} from './fixture.ts';
 // the test names it.
 test.use({locale: 'en-US', timezoneId: 'UTC'});
 
-/** Her phone's address on the daemon: the page's own, naming her, the token in its fragment. */
 function phoneOf(daemon: Daemon, characterId: string): string {
   return `${daemon.origin}/?phone=${encodeURIComponent(characterId)}#token=${daemon.token}`;
 }
 
-/** Mira's phone switched off or on in her settings, as her settings page switches a plugin. */
 async function switchPhone(daemon: Daemon, enabled: boolean): Promise<void> {
   await saveConfig(
     wireOf(daemon),
@@ -58,7 +56,6 @@ function clockIcon(page: Page) {
   return page.getByRole('button', {name: 'Clock', exact: true});
 }
 
-/** The chat's Her Phone button, for the character whose chat is on screen. */
 function herPhoneButton(page: Page) {
   return page.getByRole('button', {name: /^Her Phone/u});
 }
@@ -68,7 +65,6 @@ const near = 0.5;
 
 type Box = NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>;
 
-/** Where `locator` is drawn. */
 async function boxOf(locator: Locator): Promise<Box> {
   const box = await locator.boundingBox();
 
@@ -79,17 +75,14 @@ async function boxOf(locator: Locator): Promise<Box> {
   return box;
 }
 
-/** Where each of what `locator` finds is drawn, in order. */
 async function boxesOf(locator: Locator): Promise<Box[]> {
   return Promise.all((await locator.all()).map(boxOf));
 }
 
-/** Whether `lower` starts where `upper` ends, or below it. */
 function under(upper: Box, lower: Box): boolean {
   return lower.y + near >= upper.y + upper.height;
 }
 
-/** Whether `inner` lies whole within `outer`, nothing of it cut off. */
 function holds(outer: Box, inner: Box): boolean {
   return (
     inner.x + near >= outer.x &&
@@ -99,14 +92,12 @@ function holds(outer: Box, inner: Box): boolean {
   );
 }
 
-/** Whether `right` starts where `left` ends, or after it, on the same line. */
 function beside(left: Box, right: Box): boolean {
   return (
     Math.abs(left.y - right.y) <= near && right.x + near >= left.x + left.width
   );
 }
 
-/** Whether each box of `boxes` stands to the one after it as `placed` says. */
 function inTurn(
   boxes: readonly Box[],
   placed: (box: Box, next: Box) => boolean,
@@ -118,7 +109,6 @@ function inTurn(
   });
 }
 
-/** The colour the page's `token` paints, as a drawn colour reads. */
 async function colourOf(page: Page, token: string): Promise<string> {
   return page.evaluate<string>(`(() => {
     const probe = document.body.appendChild(document.createElement('span'));
@@ -129,7 +119,6 @@ async function colourOf(page: Page, token: string): Promise<string> {
   })()`);
 }
 
-/** A line to Mira, sent from her chat. */
 async function tellMira(page: Page, line: string): Promise<void> {
   const composer = page.getByRole('textbox', {name: 'Message Mira'});
 
@@ -293,8 +282,6 @@ test('page.phone-sleep: while her Clock keeps her sleep times, its Alarms view d
   page,
 }) => {
   const model = await startModelServer();
-  // Her Clock keeps her sleep times, 10:30 PM and 7:00 AM, and alarm a1,
-  // Yoga at 6:30 AM on weekdays, switched off.
   const daemon = await startDaemon(
     quietHome(model, {
       storage: {
@@ -1029,7 +1016,6 @@ test("page.phone-read: in her phone's window, under her message in Messages, Del
   );
   await expect(status.locator('time')).toHaveText(/\d/u);
 
-  // A chat short enough to scroll, and each read the chat tells.
   const told: string[] = [];
   const hers = chat.locator('.bubble-theirs .bubble-text');
 
@@ -1038,6 +1024,7 @@ test("page.phone-read: in her phone's window, under her message in Messages, Del
       told.push(request.url());
     }
   });
+  // Short, so that the chat scrolls.
   await chat.setViewportSize({width: 900, height: 420});
 
   // Each reply is read before the next line is sent: replies that land

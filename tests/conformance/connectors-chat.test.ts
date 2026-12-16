@@ -26,7 +26,6 @@ const replacedBot = {
 const carol = {id: 6161, first_name: 'Carol'};
 const mira = {scope: 'character', characterId: 'mira'} as const;
 
-/** The user lines of Mira's conversation, as history reads them back. */
 async function userLines(wire: Wire): Promise<readonly unknown[]> {
   const {conversationId} = await conversationOf(wire, 'mira');
   const {messages} = (await wire.history(conversationId)) as {
@@ -106,7 +105,6 @@ it("connectors.telegram-carry-line: a paired account's lines reach the character
 
   const {conversationId} = await conversationOf(wire, 'mira');
 
-  // Both lines are in her chat before her first reply is.
   expect(await wire.history(conversationId)).toMatchObject({
     messages: [
       {

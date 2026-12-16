@@ -38,10 +38,8 @@ import {
 } from './harness/responses.ts';
 import {converse, saveConfig, wireOf} from './harness/wire.ts';
 
-/** Ask to Change Settings switched on, for a test whose model calls its listing. */
 const listing = {'runtime.plugin': {enabled: true}};
 
-/** Where a request went, under which key, for which model: a bearer, or the Claude API's own header. */
 function asked(request: ModelRequest): object {
   return {
     path: request.path,
@@ -51,7 +49,6 @@ function asked(request: ModelRequest): object {
   };
 }
 
-/** What a request to the Claude API went with: where, its key, the protocol's version, the beta it names, the model, and the fallback it asks for. */
 function claudeAsked(request: ModelRequest): object {
   const body = request.body as
     {readonly model?: unknown; readonly fallbacks?: unknown} | undefined;
@@ -66,7 +63,6 @@ function claudeAsked(request: ModelRequest): object {
   };
 }
 
-/** The person's line as a request to the Claude API shows it: one text block, under the line's heading. */
 function claudeLine(text: string): object {
   return {
     role: 'user',
@@ -76,7 +72,6 @@ function claudeLine(text: string): object {
   };
 }
 
-/** Her notes of right now as a request to the Claude API shows them: a system message of their own. */
 const claudeNotes = {
   role: 'system',
   content: expect.stringMatching(

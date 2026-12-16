@@ -43,7 +43,6 @@ function overlayOf(home: string, id: string): unknown {
   );
 }
 
-/** The folder of Wren's description, as the app comes with it. */
 const wrensDescription = fileURLToPath(
   new URL(
     '../../crates/p02-characters/packages/wren/description',
@@ -51,7 +50,6 @@ const wrensDescription = fileURLToPath(
   ),
 );
 
-/** A world with one place, as its package gives it. */
 function worldOf(id: string, name: string, place: string): string {
   return worldJson({
     id,

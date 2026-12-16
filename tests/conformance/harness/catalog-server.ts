@@ -1,20 +1,10 @@
-/**
- * The App Store's catalog on loopback, standing in for where the build reads
- * it: the daemon's environment points it here, each path answers what the
- * test published there, a path nothing was published at answers 404, and
- * it keeps every path it was asked for.
- */
 import {served} from './server.ts';
 import {attachEvidence} from './wait.ts';
 
 export type CatalogServer = {
-  /** The daemon's environment that points it here, in place of the build's own catalog. */
   readonly env: {readonly PROJECT02_TEST_APP_CATALOG: string};
-  /** Every path asked, below the catalog's base, in order. */
   readonly requests: readonly string[];
-  /** What a path below the catalog's base answers from now on. */
   readonly publish: (path: string, text: string) => void;
-  /** Out of reach: every request from now on is cut off unanswered. */
   readonly away: () => void;
 };
 

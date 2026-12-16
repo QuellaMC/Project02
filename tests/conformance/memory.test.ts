@@ -22,7 +22,6 @@ type ToolResult = {
   readonly output?: Record<string, unknown>;
 };
 
-/** What each tool call of the round before told the model, in call order. */
 function toolResultsIn(request: ModelRequest | undefined): ToolResult[] {
   return toolResults(request) as ToolResult[];
 }

@@ -24,19 +24,16 @@ import {
 import {saveConfig, wireOf} from '../conformance/harness/wire.ts';
 import {herSettings, test} from './fixture.ts';
 
-/** Mira's own config.json as it stands; none until something of hers is saved. */
 function miraConfig(home: string): unknown {
   const path = join(home, 'character-data', 'mira', 'config.json');
 
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
 }
 
-/** The home's config.json as it stands. */
 function homeConfig(home: string): unknown {
   return JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
 }
 
-/** Her apps' ids and where each came from, as a client reads her phone. */
 function appsOf(phone: unknown): readonly string[] {
   return (
     phone as {
@@ -45,7 +42,6 @@ function appsOf(phone: unknown): readonly string[] {
   ).apps.map(app => `${app.id} ${app.source}`);
 }
 
-/** How her app `appId` is signed in, as a client reads her phone; none while it is not. */
 function signedInOf(phone: unknown, appId: string): unknown {
   return (
     phone as {
@@ -62,7 +58,6 @@ async function herPage(page: Page): Promise<void> {
   await expect(page.getByRole('switch', {name: 'Mira is on'})).toBeVisible();
 }
 
-/** The icons of her apps on her page, in her Phone group. */
 function strip(page: Page): Locator {
   return page
     .locator('.group', {
@@ -72,14 +67,12 @@ function strip(page: Page): Locator {
     .getByRole('button');
 }
 
-/** A sub-page's way back to her page. */
 function backToHer(page: Page): Locator {
   return page
     .getByRole('main')
     .getByRole('button', {name: 'Mira', exact: true});
 }
 
-/** The file chooser this button opens, given an app's file of this name and text. */
 async function chooseApp(
   page: Page,
   button: Locator,

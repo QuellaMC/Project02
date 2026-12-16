@@ -1,9 +1,3 @@
-/**
- * A Mem0 REST backend on loopback, standing in for a self-hosted server and
- * for the hosted platform: the mem0 plugin's baseUrl points the daemon at
- * it, it answers each request on a path with the next answer the test
- * scripted for that path, and it keeps every request the daemon sent.
- */
 import type {
   IncomingHttpHeaders,
   IncomingMessage,
@@ -18,30 +12,24 @@ export type Mem0Request = {
   readonly method: string;
   readonly path: string;
   readonly headers: IncomingHttpHeaders;
-  /** The body as it came. */
   readonly text: string;
   readonly body: unknown;
 };
 
-/** The status, and a body sent as its JSON. */
 export type Mem0Answer = {
   readonly status: number;
   readonly body?: unknown;
 };
 
 export type Mem0Held = {
-  /** The request, once it reached the server. */
   readonly arrived: () => Promise<Mem0Request>;
   readonly release: (answer: Mem0Answer) => void;
 };
 
 export type Mem0Server = {
-  /** The origin a home's mem0 baseUrl names. */
   readonly baseUrl: string;
   readonly requests: readonly Mem0Request[];
-  /** The answers to the next requests on this path, in order; a request nobody scripted gets an empty result list. */
   readonly answer: (path: string, ...answers: Mem0Answer[]) => void;
-  /** The next request on this path waits for the test to release it. */
   readonly hold: (path: string) => Mem0Held;
 };
 

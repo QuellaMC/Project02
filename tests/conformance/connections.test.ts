@@ -31,11 +31,9 @@ import {
 } from './harness/responses.ts';
 import {converse, saveConfig, wireOf, type Wire} from './harness/wire.ts';
 
-/** What her app asks the model besides the question, its own instructions and the most it is handed. */
 const instructions =
   'Answer in one sentence.\n\nAnswer in 4096 characters at most.';
 
-/** The ChatGPT plan as a connection her app can sign in with, on Sam's Plus plan. */
 const plan = {
   id: 'chatgpt',
   name: 'ChatGPT Plan',
@@ -51,7 +49,6 @@ const plan = {
   defaultModel: 'gpt-6.1-sol',
 };
 
-/** The OpenAI API as a connection her app can sign in with. */
 const api = {
   id: 'openai',
   name: 'OpenAI API',
@@ -73,14 +70,6 @@ type Connected = {
   readonly home: string;
 };
 
-/**
- * Mira's home and daemon: she thinks with the model server as NVIDIA's,
- * the person goes by Sam and her heartbeat is off; the daemon reaches the
- * model server as the OpenAI API and as a ChatGPT plan's service, and the
- * auth server as OpenAI's sign-in, and `env` besides. The home's settings
- * hold the OpenAI API's key when `key` says so, and the home is signed in
- * to Sam's Plus plan when `plan` says so.
- */
 async function connected(
   linked: {readonly key: boolean; readonly plan: boolean},
   env: Readonly<Record<string, string>> = {},
@@ -121,12 +110,10 @@ async function connected(
   return {model, auth, daemon, wire, events, home};
 }
 
-/** Her taking Asker's `ask` on `question`. */
 function asking(question: string): readonly [string, object] {
   return ['phone_use', {app: 'asker', action: 'ask', input: {question}}];
 }
 
-/** Asker as a client reads it among her apps. */
 async function askerOn(wire: Wire): Promise<Readonly<Record<string, unknown>>> {
   const phone = (await wire.phone('mira')) as {
     readonly apps: readonly Readonly<Record<string, unknown>>[];

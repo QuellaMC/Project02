@@ -128,7 +128,6 @@ it('model.provider-errors: an error the provider sends mid-stream fails the roun
   await expect(wire.history(conversationId)).resolves.toMatchObject({
     messages: [{role: 'user', text: 'Go on.'}],
   });
-  // Nowhere on disk either: the key is redacted in every record the turn left.
   expect(JSON.stringify(sessionLog(home, 'mira', 'mira.1'))).not.toContain(
     model.settings.nvidiaApiKey,
   );
