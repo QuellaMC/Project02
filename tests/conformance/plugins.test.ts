@@ -2,7 +2,12 @@ import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
 import {confirmationId, frameOf, openEvents} from './harness/events.ts';
-import {configJson, createHome} from './harness/home.ts';
+import {
+  configJson,
+  createHome,
+  modelHome,
+  replyStyleHome,
+} from './harness/home.ts';
 import {startMem0Server} from './harness/mem0-server.ts';
 import {
   calling,
@@ -22,24 +27,9 @@ async function fingerprintOf(wire: Wire): Promise<string> {
     .fingerprint;
 }
 
-/** Mira on the model server, her reply style and Ask to Change Settings switched on beside the plugins she runs by default. */
-async function replyStyleHome() {
+async function replyStyleOn() {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
-      'character-data': {
-        mira: {
-          'config.json': configJson({
-            plugins: {
-              'reply-style': {enabled: true},
-              'runtime.plugin': {enabled: true},
-            },
-          }),
-        },
-      },
-    }),
-  );
+  const daemon = await startDaemon(replyStyleHome(model));
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
   const events = await openEvents(daemon);
@@ -50,8 +40,7 @@ async function replyStyleHome() {
 it('plugins.tool-exposure: the model is offered the tools of each plugin she runs, and once one is switched off on her screen, none of its tools', async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
+    modelHome(model, {
       'character-data': {
         mira: {
           'config.json': configJson({
@@ -157,7 +146,7 @@ it("plugins.config-tools-read: runtime_plugin_config shows the model one plugin'
 });
 
 it('plugins.config-tools-update-refusals: an update to a secret setting, or to one only the person may change, is refused without asking the person, saying which it is', async () => {
-  const {model, wire, say, events} = await replyStyleHome();
+  const {model, wire, say, events} = await replyStyleOn();
   const fingerprint = await fingerprintOf(wire);
   const update = (fieldName: string, value: string) =>
     calling([
@@ -193,7 +182,7 @@ it('plugins.config-tools-update-refusals: an update to a secret setting, or to o
 });
 
 it('plugins.config-tools-live-apply: each change of hers the person approves is written at once and in effect from her very next request, a second change in the same reply as much as the first', async () => {
-  const {model, wire, say, events} = await replyStyleHome();
+  const {model, wire, say, events} = await replyStyleOn();
   const update = (fieldName: string, value: string, fingerprint: string) =>
     calling([
       'runtime_plugin_config_update',

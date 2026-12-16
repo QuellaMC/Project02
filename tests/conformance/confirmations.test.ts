@@ -5,7 +5,7 @@ import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
 import {confirmationId, frameOf, openEvents} from './harness/events.ts';
-import {configJson, createHome} from './harness/home.ts';
+import {replyStyleHome} from './harness/home.ts';
 import {
   asksForTone,
   reply,
@@ -14,22 +14,9 @@ import {
 } from './harness/model-server.ts';
 import {converse, wireOf} from './harness/wire.ts';
 
-/** Mira on the model server, her reply style on, the plugin whose fields the model may ask to change, and Ask to Change Settings, through which it asks. */
-async function replyStyleHome(env: Readonly<Record<string, string>> = {}) {
+async function replyStyleOn(env: Readonly<Record<string, string>> = {}) {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-    'character-data': {
-      mira: {
-        'config.json': configJson({
-          plugins: {
-            'reply-style': {enabled: true},
-            'runtime.plugin': {enabled: true},
-          },
-        }),
-      },
-    },
-  });
+  const home = replyStyleHome(model);
   const daemon = await startDaemon(home, env);
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
@@ -45,7 +32,7 @@ function miraOverlay(home: string): string {
 }
 
 it("confirmations.answer: an approval is heard settled by every client before the turn completes and is written into her overlay, never the home's settings; a denial writes nothing and the model is told so", async () => {
-  const {model, home, daemon, wire, say} = await replyStyleHome();
+  const {model, home, daemon, wire, say} = await replyStyleOn();
   const first = await openEvents(daemon);
   const second = await openEvents(daemon);
   const homeSettings = readFileSync(join(home, 'config.json'), 'utf8');
@@ -96,7 +83,7 @@ it("confirmations.answer: an approval is heard settled by every client before th
 });
 
 it('confirmations.reconnect-finds-pending: a client that reconnects while a confirmation waits finds it in ready, answers it, and the waiting turn completes', async () => {
-  const {model, daemon, wire, say} = await replyStyleHome();
+  const {model, daemon, wire, say} = await replyStyleOn();
   const before = await openEvents(daemon);
 
   model.answer(await asksForTone(wire, 'pirate'), reply('Arr.'));
@@ -113,7 +100,7 @@ it('confirmations.reconnect-finds-pending: a client that reconnects while a conf
 });
 
 it('confirmations.expire: a confirmation nobody answers by its deadline settles cancelled expired, the turn completes, nothing is written, and a later answer is unknown', async () => {
-  const {model, home, daemon, wire, say} = await replyStyleHome({
+  const {model, home, daemon, wire, say} = await replyStyleOn({
     PROJECT02_TEST_DURATIONS: 'confirmation=500',
   });
   const events = await openEvents(daemon);
@@ -142,7 +129,7 @@ it('confirmations.expire: a confirmation nobody answers by its deadline settles 
 });
 
 it("confirmations.approval-window: an approval that comes after the tool's five-second execution timeout, inside the approval window, still applies", async () => {
-  const {model, home, daemon, wire, say} = await replyStyleHome({
+  const {model, home, daemon, wire, say} = await replyStyleOn({
     PROJECT02_TEST_DURATIONS: 'ping=6000',
   });
   const events = await openEvents(daemon);
@@ -168,7 +155,7 @@ it("confirmations.approval-window: an approval that comes after the tool's five-
 });
 
 it('confirmations.cancelled-stopped: stopping the daemon while a confirmation waits withdraws it, cancelled as stopped, lets her turn complete and exits promptly instead of waiting out its deadline', async () => {
-  const {model, daemon, wire, say} = await replyStyleHome();
+  const {model, daemon, wire, say} = await replyStyleOn();
   const events = await openEvents(daemon);
 
   model.answer(await asksForTone(wire, 'pirate'), reply('Never mind.'));

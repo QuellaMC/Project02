@@ -14,13 +14,15 @@ import {
   characterJson,
   configJson,
   createHome,
+  modelHome,
+  portHome,
+  quietHome,
   worldJson,
 } from '../conformance/harness/home.ts';
 import {
   calling,
   reply,
   startModelServer,
-  type ModelServer,
 } from '../conformance/harness/model-server.ts';
 import {responded, saying} from '../conformance/harness/responses.ts';
 import {
@@ -40,40 +42,6 @@ test.use({locale: 'en-US', timezoneId: 'UTC'});
 /** Her phone's address on the daemon: the page's own, naming her, the token in its fragment. */
 function phoneOf(daemon: Daemon, characterId: string): string {
   return `${daemon.origin}/?phone=${encodeURIComponent(characterId)}#token=${daemon.token}`;
-}
-
-/** A home where Mira answers through `model`, the person goes by Sam and her heartbeat is off; her Clock keeps `clock`, when the test gives it one. */
-function quietHome(model: ModelServer, clock?: object): string {
-  return createHome({
-    'config.json': configJson({
-      project02: {...model.settings, userDisplayName: 'Sam'},
-    }),
-    'character-data': {
-      mira: {
-        'config.json': configJson({project02: {heartbeat: 'off'}}),
-        ...(clock === undefined
-          ? {}
-          : {
-              'plugin-data': {
-                phone: {apps: {'clock.json': JSON.stringify(clock)}},
-              },
-            }),
-      },
-    },
-  });
-}
-
-/** A home of Mira's and Nova's, both answering through `model`, their heartbeats off. */
-function twoHome(model: ModelServer): string {
-  const quiet = {'config.json': configJson({project02: {heartbeat: 'off'}})};
-
-  return createHome({
-    'config.json': configJson({project02: model.settings}),
-    characters: {
-      nova: {'project02.character.json': characterJson('nova', 'Nova')},
-    },
-    'character-data': {mira: quiet, nova: quiet},
-  });
 }
 
 /** Mira's phone switched off or on in her settings, as her settings page switches a plugin. */
@@ -411,8 +379,7 @@ test("page.phone-calendar: her phone's Calendar, on its red tile, draws the mont
   // there is within three days of it, and her Calendar keeps what the 11th
   // and the 15th hold, after any today it can be.
   const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
+    modelHome(model, {
       characters: {
         juno: {
           'project02.character.json': characterJson('juno', 'Juno', {
@@ -549,7 +516,7 @@ test("page.phone-button: her chat's Her Phone button opens her phone's address i
   page,
 }) => {
   const model = await startModelServer();
-  const daemon = await startDaemon(twoHome(model));
+  const daemon = await startDaemon(portHome(model));
   const button = herPhoneButton(page);
 
   await page.goto(daemon.url);

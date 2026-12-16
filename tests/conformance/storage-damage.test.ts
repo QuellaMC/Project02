@@ -25,6 +25,8 @@ import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {
   configJson,
   createHome,
+  modelHome,
+  replyStyleHome,
   sessionLog,
   sessionRecords,
   snapshot,
@@ -108,9 +110,7 @@ async function lineOn(
 
 it("storage.torn-final-record: a log whose last line a crash cut short, her turn log's or her chat's, reads back without it and the next turn completes after it, and a plugin's store drops a torn or blank tail the same way", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const patch = async (mood: string) => {
     const daemon = await startDaemon(home);
     const wire = wireOf(daemon);
@@ -188,19 +188,7 @@ it("storage.torn-final-record: a log whose last line a crash cut short, her turn
 
 it('storage.crash-open-turn-readable: a log a crash left in the middle of a turn, the line committed and no ending, reads back and the next turn completes after it; one left in the middle of a tool call reads back too', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-    'character-data': {
-      mira: {
-        'config.json': configJson({
-          plugins: {
-            'reply-style': {enabled: true},
-            'runtime.plugin': {enabled: true},
-          },
-        }),
-      },
-    },
-  });
+  const home = replyStyleHome(model);
   const run = async () => {
     const daemon = await startDaemon(home);
     const wire = wireOf(daemon);
@@ -479,9 +467,7 @@ it('storage.damaged-segment-tolerance: a committed line that is no record, in an
 
 it("storage.plugin-store-damage: a plugin's damaged state is passed over and said, and her turns go on: a line of character-state's log that is no patch is passed over and the turn's record says so, and an event whose states disagree with its patch counts for its patch; while a memory document that is no document leaves the curated memory out of the prompt, memory.update is refused, and the document stays as it was", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const plugins = join(home, 'character-data', 'mira', 'plugin-data');
   const state = join(plugins, 'character-state');
   const events = join(state, 'events.jsonl');

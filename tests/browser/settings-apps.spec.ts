@@ -11,68 +11,18 @@ import {
   publish,
   quiet,
   reminders,
-  type App,
 } from '../conformance/harness/apps.ts';
 import {startCatalogServer} from '../conformance/harness/catalog-server.ts';
 import {startDaemon} from '../conformance/harness/daemon.ts';
-import {configJson, createHome} from '../conformance/harness/home.ts';
+import {installedHome} from '../conformance/harness/home.ts';
 import {
   calling,
   reply,
   startModelServer,
   toolNames,
-  type ModelServer,
 } from '../conformance/harness/model-server.ts';
 import {saveConfig, wireOf} from '../conformance/harness/wire.ts';
 import {herSettings, test} from './fixture.ts';
-
-/**
- * A home where Mira answers through `model`, the person goes by Sam and her
- * heartbeat is off, and `installed` is on her phone from the App Store, as
- * her phone keeps an app installed, with what it asks of her phone.
- */
-function appsHome(model: ModelServer, ...installed: readonly App[]): string {
-  const listed = installed.map(({manifest}) => ({
-    id: manifest.id,
-    name: manifest.name,
-    summary: manifest.summary,
-    version: manifest.version,
-    icon: manifest.icon,
-    tint: manifest.tint,
-    wakes: manifest.wakes,
-    reaches: manifest.reaches,
-    account: manifest.account,
-    views: manifest.views,
-    opensOn: manifest.opensOn,
-    source: 'catalog',
-  }));
-
-  return createHome({
-    'config.json': configJson({
-      project02: {...model.settings, userDisplayName: 'Sam'},
-    }),
-    'character-data': {
-      mira: {
-        'config.json': configJson({project02: {heartbeat: 'off'}}),
-        ...(installed.length === 0
-          ? {}
-          : {
-              'plugin-data': {
-                phone: {
-                  'installed.json': JSON.stringify({apps: listed}),
-                  apps: Object.fromEntries(
-                    installed.map(app => [
-                      `${app.manifest.id}.txt`,
-                      fileOf(app),
-                    ]),
-                  ),
-                },
-              },
-            }),
-      },
-    },
-  });
-}
 
 /** Mira's own config.json as it stands; none until something of hers is saved. */
 function miraConfig(home: string): unknown {
@@ -152,7 +102,7 @@ test("page.apps-give: her page shows the Clock among her apps and not the App St
 
   publish(catalog, [reminders], [quiet('notes', 'Notes', '1.0.0')]);
 
-  const daemon = await startDaemon(appsHome(model), catalog.env);
+  const daemon = await startDaemon(installedHome(model), catalog.env);
   const row = (name: string) => page.locator('.cell').filter({hasText: name});
 
   await page.goto(daemon.url);
@@ -193,7 +143,10 @@ test("page.apps-page: on her app's page, with a newer version in the App Store, 
 
   publish(catalog, [at(reminders, '1.1.0')]);
 
-  const daemon = await startDaemon(appsHome(model, reminders), catalog.env);
+  const daemon = await startDaemon(
+    installedHome(model, reminders),
+    catalog.env,
+  );
   const wire = wireOf(daemon);
   const update = page.locator('.cell').filter({hasText: 'Update Available'});
 
@@ -246,7 +199,7 @@ test("page.apps-account: an app's page lists what it may do and, for one that us
 }) => {
   const model = await startModelServer();
   const catalog = await startCatalogServer();
-  const home = appsHome(model, lookup);
+  const home = installedHome(model, lookup);
   const daemon = await startDaemon(home, catalog.env);
   const main = page.getByRole('main');
   const tavily = page
@@ -305,7 +258,7 @@ test("page.apps-sign-in: her ask to sign in to an app that asks a model shows a 
 }) => {
   const model = await startModelServer();
   const catalog = await startCatalogServer();
-  const daemon = await startDaemon(appsHome(model, asker), catalog.env);
+  const daemon = await startDaemon(installedHome(model, asker), catalog.env);
   const wire = wireOf(daemon);
   const main = page.getByRole('main');
   const card = page.getByRole('group', {
@@ -374,7 +327,7 @@ test("page.apps-from-file: an app from a file shows what it is and may do and th
 
   publish(catalog, [reminders]);
 
-  const daemon = await startDaemon(appsHome(model), catalog.env);
+  const daemon = await startDaemon(installedHome(model), catalog.env);
   const wire = wireOf(daemon);
   const notes = quiet('notes', 'Notes', '1.0.0');
 
@@ -430,7 +383,7 @@ test('page.apps-ask-to-install: her Ask to Install Apps is among her permissions
 }) => {
   const model = await startModelServer();
   const catalog = await startCatalogServer();
-  const home = appsHome(model);
+  const home = installedHome(model);
   const daemon = await startDaemon(home, catalog.env);
   const ask = page.getByRole('switch', {name: 'Ask to Install Apps'});
   const footer = page.getByText(/^Apps come from the App Store\./u);

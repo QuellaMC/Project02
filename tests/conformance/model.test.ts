@@ -2,7 +2,7 @@ import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
 import {dataOf, frameOf, openEvents} from './harness/events.ts';
-import {configJson, createHome, sessionLog} from './harness/home.ts';
+import {configJson, createHome, modelHome, sessionLog} from './harness/home.ts';
 import {
   content,
   finish,
@@ -69,11 +69,7 @@ it('model.provider-base-url: with nvidiaBaseUrl set, rounds go to its /chat/comp
 it("model.provider-retries: a rate limit is tried again and the turn completes, while a 401 is not tried again and fails the round provider_error in the provider's words", async () => {
   const model = await startModelServer();
   const say = await converse(
-    wireOf(
-      await startDaemon(
-        createHome({'config.json': configJson({project02: model.settings})}),
-      ),
-    ),
+    wireOf(await startDaemon(modelHome(model))),
     'mira',
   );
 
@@ -96,9 +92,7 @@ it("model.provider-retries: a rate limit is tried again and the turn completes, 
 
 it('model.provider-errors: an error the provider sends mid-stream fails the round provider_error, the reply begun shown and kept nowhere, the key it names redacted on the stream and on disk', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const daemon = await startDaemon(home);
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
@@ -142,10 +136,9 @@ it('model.provider-errors: an error the provider sends mid-stream fails the roun
 
 it('model.provider-timeout: a provider that never answers fails the round provider_error at the silence bound, while one whose headers and chunks each come within it completes however long it takes in all', async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-    {PROJECT02_TEST_DURATIONS: 'silence=2000,ping=200'},
-  );
+  const daemon = await startDaemon(modelHome(model), {
+    PROJECT02_TEST_DURATIONS: 'silence=2000,ping=200',
+  });
   const say = await converse(wireOf(daemon), 'mira');
 
   model.hold();
@@ -191,9 +184,7 @@ it('model.provider-timeout: a provider that never answers fails the round provid
 
 it('model.reasoning-blocks: a leaked think or reasoning block is scrubbed from the reply before anything shows it, in plain content or in a send_message: never on the stream, committed or read back', async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');

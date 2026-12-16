@@ -21,6 +21,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  modelHome,
   snapshot,
 } from './harness/home.ts';
 import {
@@ -443,12 +444,10 @@ it("chatgpt.plan-refresh: a 401 from a ChatGPT plan's service renews the sign-in
 it('chatgpt.needs-sign-in: the plan chosen while the home is signed out leaves a character needing a model, the sentence saying to sign in, and the view lists the plan first, not connected; signed in, she is ready and the plan connected as the account on its plan, its model offering what the plan offers with the first in effect; signed out again, she needs a model again', async () => {
   const auth = await startAuthServer();
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.chatgpt.settings}),
-    }),
-    {...auth.env, ...model.chatgpt.env},
-  );
+  const daemon = await startDaemon(modelHome(model.chatgpt), {
+    ...auth.env,
+    ...model.chatgpt.env,
+  });
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const view = () => wire.configView({scope: 'global'});
@@ -540,8 +539,7 @@ it('chatgpt.refresh-refused: a renewal OpenAI refuses ends the sign-in: the turn
   const auth = await startAuthServer();
   const model = await startModelServer();
   const env = {...auth.env, ...model.chatgpt.env};
-  const home = createHome({
-    'config.json': configJson({project02: model.chatgpt.settings}),
+  const home = modelHome(model.chatgpt, {
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
     },
@@ -603,8 +601,7 @@ it("chatgpt.own-plan: a character whose own settings choose the ChatGPT plan thi
   const auth = await startAuthServer();
   const model = await startModelServer();
   const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
+    modelHome(model, {
       characters: {
         nova: {'project02.character.json': characterJson('nova', 'Nova')},
       },

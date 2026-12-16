@@ -5,7 +5,13 @@ import {expect, it} from 'vitest';
 
 import {fixedReplies, startDaemon} from './harness/daemon.ts';
 import {dataOf, frameOf, openEvents} from './harness/events.ts';
-import {characterJson, chmod, configJson, createHome} from './harness/home.ts';
+import {
+  characterJson,
+  chmod,
+  configJson,
+  createHome,
+  modelHome,
+} from './harness/home.ts';
 import {
   headed,
   messagesOf,
@@ -99,9 +105,7 @@ it("turns.posted: a line is answered posted at once with its message id, and the
 
 it('turns.multi-line-message: a line of several lines, CRLF and CR made LF and both ends trimmed, reaches the model, the history and the stream as written, and a reply of several lines reads back with its line breaks', async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
@@ -133,8 +137,7 @@ it('turns.multi-line-message: a line of several lines, CRLF and CR made LF and b
 
 it('turns.repeat-answers: a line sent again answers already_posted naming its message, whether or not she has read it, after a restart too, and runs nothing more; it is in history once, and the same id to another character is another line', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},
     },
@@ -202,9 +205,7 @@ it('turns.repeat-answers: a line sent again answers already_posted naming its me
 
 it('turns.posted-survives-kill: a line posted while her turn is held at the model is posted at once, survives the daemon killed, and rings her once she is back; the message the kill cut short is not taken again, and while she cannot start, a line sent again is answered as posted already', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const killed = await startDaemon(home);
   const wire = wireOf(killed);
 
@@ -266,11 +267,7 @@ it('turns.posted-survives-kill: a line posted while her turn is held at the mode
 
 it('turns.one-turn-at-a-time: a character runs her turns one at a time, in the order they arrived, so the model never sees two at once', async () => {
   const model = await startModelServer();
-  const wire = wireOf(
-    await startDaemon(
-      createHome({'config.json': configJson({project02: model.settings})}),
-    ),
-  );
+  const wire = wireOf(await startDaemon(modelHome(model)));
   const say = await converse(wire, 'mira');
   const first = model.hold();
   const one = say('One.', 'one');
@@ -314,8 +311,7 @@ it("turns.concurrent-characters: two characters' turns run at once, each on its 
   const model = await startModelServer();
   const wire = wireOf(
     await startDaemon(
-      createHome({
-        'config.json': configJson({project02: model.settings}),
+      modelHome(model, {
         characters: {
           zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},
         },
@@ -364,11 +360,7 @@ it("turns.concurrent-characters: two characters' turns run at once, each on its 
 
 it("turns.rejected-turn-outcome: after a turn the model's output fails, the character stays ready and the next turn completes", async () => {
   const model = await startModelServer();
-  const wire = wireOf(
-    await startDaemon(
-      createHome({'config.json': configJson({project02: model.settings})}),
-    ),
-  );
+  const wire = wireOf(await startDaemon(modelHome(model)));
   const say = await converse(wire, 'mira');
 
   model.answer(...undecided(), reply('Clearer now.'));
@@ -387,9 +379,7 @@ it("turns.rejected-turn-outcome: after a turn the model's output fails, the char
 
 it('turns.fatal-turn-restart: a turn whose records or whose reply the store cannot write fails, she restarts by herself after each, and the next turn completes in her chat', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const daemon = await startDaemon(home);
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');

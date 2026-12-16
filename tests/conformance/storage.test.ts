@@ -21,6 +21,7 @@ import {
   chmod,
   configJson,
   createHome,
+  modelHome,
   sessionLog,
 } from './harness/home.ts';
 import {
@@ -308,9 +309,7 @@ it('storage.continuation-writer-failure: a rotation whose new session cannot be 
 
 it('storage.round-records: each model round is its own role_model_round record of what the model wrote, how its answer ended, the tokens it took and the verdict on it, and never the prompt, named by number by its tool calls and by the terminal record; the same tool in two turns gets two call ids, and a later refusal keeps the accepted call and its evidence', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const wire = wireOf(await startDaemon(home));
   const say = await converse(wire, 'mira');
 
@@ -398,9 +397,7 @@ it('storage.round-records: each model round is its own role_model_round record o
 
 it("storage.old-shape-left: in a home an earlier build left, its conversation, her sessions beside their catalog, her taken lines, a line waiting in her inbox, the read Messages kept on her phone and the checkpoint of her state beside her log, her chats start empty and her state is what her log holds: every old file stays byte for byte, the waiting line is never answered, and the person's first line makes a new chat, which she answers", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const first = await startDaemon(home);
 
   await wireOf(first).start('mira');
@@ -656,9 +653,7 @@ it("storage.schema-marker: the home and each character's data directory carry a 
 it("storage.no-secrets-in-logs: a credential under a credential-shaped key the model provider sends back, in a call's input or beside the token counts, is redacted in the session log, which never holds its value", async () => {
   const credential = 'provider-echoed-credential';
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const wire = wireOf(await startDaemon(home));
   const say = await converse(wire, 'mira');
   const input = (secret: string) => ({
@@ -702,9 +697,7 @@ it("storage.no-secrets-in-logs: a credential under a credential-shaped key the m
 
 it("storage.temp-residue-cleanup: the temp file a writer that is gone left beside a file the store replaces whole, the home's config.json or a plugin's state, is removed by the next write there, and unrelated files are kept", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const first = await startDaemon(home);
   const sayFirst = await converse(wireOf(first), 'mira');
   const note = (text: string): readonly [name: string, input: object] => [
@@ -776,9 +769,7 @@ it("storage.stale-lock-reclaim: a lease a killed daemon held is the next run's a
 
 it('storage.sqlite-views: a SQLite view another program holds locked is reported and kept as it is, and one that is no database is rebuilt', async () => {
   const model = await startModelServer();
-  const stopped = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const stopped = modelHome(model);
   const first = await startDaemon(stopped);
 
   const say = await converse(wireOf(first), 'mira');

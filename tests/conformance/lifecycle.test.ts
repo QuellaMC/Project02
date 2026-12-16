@@ -18,7 +18,12 @@ import {
   type Events,
   type Frame,
 } from './harness/events.ts';
-import {characterJson, configJson, createHome} from './harness/home.ts';
+import {
+  characterJson,
+  configJson,
+  createHome,
+  modelHome,
+} from './harness/home.ts';
 import {exchange, jsonFrom} from './harness/http.ts';
 import {reply, startModelServer} from './harness/model-server.ts';
 import {served} from './harness/server.ts';
@@ -153,9 +158,7 @@ it('lifecycle.stop-signals: SIGINT, SIGTERM and SIGHUP each stop it cleanly, wit
 
 it('lifecycle.stop-drains-in-flight: a stop says so, answers a line sent meanwhile 503 unavailable, finishes the turn in flight and tells it on the stream, then ends the stream and exits 0', async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
@@ -224,9 +227,7 @@ it('lifecycle.second-serve-hands-back: a second serve on a running home hands ba
 
 it('lifecycle.second-serve-waits-takeover: a serve started while the holder stops says it waits for it, then takes the home over on the same address once the holder lets go', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const holder = await startDaemon(home);
   const say = await converse(wireOf(holder), 'mira');
   const held = model.hold();
@@ -399,9 +400,7 @@ it('lifecycle.start-retry-after-fix: a character whose config is invalid fails n
 
 it('lifecycle.second-signal-exits: a second stop signal during a stop ends the process at once', async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const say = await converse(wireOf(daemon), 'mira');
   const held = model.hold();
   // Never released: a stop that waited for this turn would never end. Its

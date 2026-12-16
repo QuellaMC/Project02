@@ -5,7 +5,9 @@ import {
   characterJson,
   configJson,
   createHome,
+  modelHome,
   pluginJs,
+  portHome,
   worldJson,
 } from '../conformance/harness/home.ts';
 import {
@@ -23,19 +25,6 @@ test.use({locale: 'en-US', timezoneId: 'UTC'});
 /** Her world's address on the daemon: the page's own, naming her, the token in its fragment. */
 function worldOf(daemon: Daemon, characterId: string): string {
   return `${daemon.origin}/?world=${encodeURIComponent(characterId)}#token=${daemon.token}`;
-}
-
-/** A home where Mira, whose package brings The Port, answers through `model`, and Nova, whose package brings no world; their heartbeats off. */
-function portHome(model: ModelServer): string {
-  const quiet = {'config.json': configJson({project02: {heartbeat: 'off'}})};
-
-  return createHome({
-    'config.json': configJson({project02: model.settings}),
-    characters: {
-      nova: {'project02.character.json': characterJson('nova', 'Nova')},
-    },
-    'character-data': {mira: quiet, nova: quiet},
-  });
 }
 
 /** The world Kana lives in, in her language: her room, with a bed in it, and a café. */
@@ -61,8 +50,7 @@ const inEnglish = reply(
 
 /** A home where Kana, whose package says she speaks Japanese, lives in Minato and answers through `model`, her heartbeat off. */
 function minatoHome(model: ModelServer): string {
-  return createHome({
-    'config.json': configJson({project02: model.settings}),
+  return modelHome(model, {
     characters: {
       kana: {
         'project02.character.json': characterJson('kana', 'Kana', {
@@ -80,8 +68,7 @@ function minatoHome(model: ModelServer): string {
 
 /** A home where Ada lives in The Hollow, a lake, whose fishing leaves a trout there the first time her world is read; her heartbeat off. */
 function hollowHome(model: ModelServer): string {
-  return createHome({
-    'config.json': configJson({project02: model.settings}),
+  return modelHome(model, {
     characters: {
       ada: {
         'project02.character.json': characterJson('ada', 'Ada', {
@@ -627,8 +614,7 @@ test('page.world-shared: with two living in one world, her page says whom she li
   const model = await startModelServer();
   const quiet = {'config.json': configJson({project02: {heartbeat: 'off'}})};
   const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
+    modelHome(model, {
       characters: {
         juno: {
           'project02.character.json': characterJson('juno', 'Juno', {

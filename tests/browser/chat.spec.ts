@@ -9,7 +9,7 @@ import {
   characterJson,
   chmod,
   configJson,
-  createHome,
+  modelHome,
 } from '../conformance/harness/home.ts';
 import {
   asksForTone,
@@ -47,14 +47,11 @@ const asking = {
 
 /** Mira on the model server. */
 async function miraHome(
-  seed: Parameters<typeof createHome>[0] = {},
+  seed: Parameters<typeof modelHome>[1] = {},
   env: Readonly<Record<string, string>> = {},
 ) {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-    ...seed,
-  });
+  const home = modelHome(model, seed);
   const daemon = await startDaemon(home, env);
 
   return {model, home, daemon, wire: wireOf(daemon)};
@@ -296,8 +293,7 @@ test("page.translated: with a character who speaks another language, the person'
 }) => {
   const model = await startModelServer();
   const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
+    modelHome(model, {
       characters: {
         kana: {
           'project02.character.json': characterJson('kana', 'Kana', {

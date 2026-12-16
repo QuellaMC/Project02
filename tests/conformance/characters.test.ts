@@ -17,6 +17,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  modelHome,
   passageMd,
   pluginJs,
   snapshot,
@@ -142,8 +143,7 @@ it("characters.package-folder: a package is a folder: her description's files fo
   const picture = Buffer.from([
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff,
   ]);
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       nova: {
         'project02.character.json': characterJson('nova', 'Nova'),
@@ -470,9 +470,7 @@ it('characters.add-from-file: a file previews as who she is and what she comes w
 
 it("characters.add-from-zip: her folder zipped as a file manager zips it, in one folder of the archive, previews with her portrait and adds her whole: her description's files follow her descriptor's sections in what the model is sent, and health and her portrait say she has one; a newer zip with fewer files leaves none of the old ones, and removing her takes her folder", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const daemon = await startDaemon(home);
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
@@ -561,8 +559,7 @@ it("characters.add-from-zip: her folder zipped as a file manager zips it, in one
 it("characters.add-with-her-world: a zip with her world beside her descriptor previews it as coming with her, with its plugins and what they may do and the titles of its lore in the order of their files' names, writing nothing, and adding her brings it into the home's worlds with its plugins and its lore as the zip holds them, never into her folder, and she lives in it, told what its plugin tells; removing her leaves it; a zip whose world is here already previews it as here, and adding her leaves that world as it is, given no plugin", async () => {
   const model = await startModelServer();
   const yard = worldOf('the-yard', 'The Yard', 'The Garden');
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     worlds: {'the-yard': {'project02.world.json': yard}},
   });
   const daemon = await startDaemon(home);

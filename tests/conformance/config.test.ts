@@ -5,7 +5,13 @@ import {expect, it} from 'vitest';
 
 import {fixedReplies, startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
-import {characterJson, chmod, configJson, createHome} from './harness/home.ts';
+import {
+  characterJson,
+  chmod,
+  configJson,
+  createHome,
+  replyStyleHome,
+} from './harness/home.ts';
 import {
   calling,
   reply,
@@ -431,21 +437,7 @@ it("config.overlay-merge: what a character's screen saves is written into her ov
 
 it("config.applied-reload: a change saved while her reply runs is in effect from her next request, inside that reply, which goes on with what it did so far and lands on the same conversation, as does a line sent meanwhile; a key changed between her turns is her next turn's", async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
-      'character-data': {
-        mira: {
-          'config.json': configJson({
-            plugins: {
-              'reply-style': {enabled: true},
-              'runtime.plugin': {enabled: true},
-            },
-          }),
-        },
-      },
-    }),
-  );
+  const daemon = await startDaemon(replyStyleHome(model));
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');

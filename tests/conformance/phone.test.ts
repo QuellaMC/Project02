@@ -17,6 +17,9 @@ import {
   characterJson,
   configJson,
   createHome,
+  modelHome,
+  phoneData,
+  quietHome,
   sessionRecords,
 } from './harness/home.ts';
 import {
@@ -77,11 +80,6 @@ const miraSleep = {
 /** The Alarms view saying she has no alarms, under her sleep times. */
 const noOtherAlarms = {kind: 'text', header: 'Other', text: 'No Alarms'};
 
-/** Where her phone keeps what its apps save, in Mira's data. */
-function phoneData(home: string): string {
-  return join(home, 'character-data', 'mira', 'plugin-data', 'phone');
-}
-
 /** What the Clock keeps, in its one file, its rings in order of their ids: which of them is soonest turns with the time of day. */
 function clockOf(home: string): unknown {
   const clock = JSON.parse(
@@ -104,30 +102,6 @@ function sleepCard(windDown: string, wakeUp: string): object {
       {tile: {icon: 'sun', tint: 'orange'}, name: 'Wake Up', time: wakeUp},
     ],
   };
-}
-
-/** A home where Mira answers through `model`, the person goes by Sam and her heartbeat is off; her Clock keeps `clock`, when the test gives it one. */
-function quietHome(model: ModelServer, clock?: object): string {
-  const phone =
-    clock === undefined
-      ? {}
-      : {
-          'plugin-data': {
-            phone: {apps: {'clock.json': JSON.stringify(clock)}},
-          },
-        };
-
-  return createHome({
-    'config.json': configJson({
-      project02: {...model.settings, userDisplayName: 'Sam'},
-    }),
-    'character-data': {
-      mira: {
-        'config.json': configJson({project02: {heartbeat: 'off'}}),
-        ...phone,
-      },
-    },
-  });
 }
 
 /** A home where Mira answers through `model`, the person goes by Sam, her heartbeat is off and her settings switch her phone off, whose Clock holds alarm a1 to ring once, its ring long gone. */
@@ -253,9 +227,7 @@ function dayAndTime(at: string): string {
 
 it('phone.clock-alarm: she opens the Clock and is shown its views, its actions and its screen, then sets an alarm and is shown its answer and the screen with the alarm on it; every request names her apps, the Clock keeps the alarm and its ring in its one file, and after a restart the Clock opens with the alarm still there', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const first = await startDaemon(home, utc);
   const say = await converse(wireOf(first), 'mira');
   const someDay = /^(?:today|tomorrow)$/u;
@@ -402,8 +374,7 @@ it('phone.clock-alarm: she opens the Clock and is shown its views, its actions a
 
 it("phone.sleep-times: by the end of her first turn her Clock keeps the sleep times her package gives, as nobody's deed: its Alarms view has them on a card under Sleep, over her alarms under Other, each with a ring set for its time of day, and her phone says nothing done and nothing in front; a character whose package gives none has her Clock as before", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},
     },
@@ -451,8 +422,7 @@ it("phone.sleep-hers: she sets one of her sleep times by the Clock's action for 
   const model = await startModelServer();
   const nova = (version: string, windDown: string, wakeUp: string) =>
     characterJson('nova', 'Nova', {meta: {version}, sleep: {windDown, wakeUp}});
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       nova: {'project02.character.json': nova('1.0.0', '22:00', '06:30')},
     },
@@ -536,9 +506,7 @@ it("phone.gift: her note opens on how her phone is hers and that she and Sam wri
 
 it("phone.refusals: what her phone refuses she reads as its sentence with what there is instead: an app not on her phone with her apps, a view the app has not with its views, an action it has not with its actions, and input the action's contract refuses as the contract says it; the turn goes on to its reply, and nothing of it is saved: her Clock keeps her sleep times alone", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const say = await converse(wireOf(await startDaemon(home)), 'mira');
   model.answer(
     calling(
@@ -768,9 +736,7 @@ it("phone.not-waking: a ring an app keeps that does not say it wakes her is told
 
 it("phone.on-the-wire: a client reads her phone: before she touches it, her apps, Messages first, the one she and the person write to each other in, then the Clock and the Calendar, each with its icon, tint, views and what it may do, and nothing in front, done or ringing; once she opens the Clock and sets an alarm, the stream has said her phone changed after each call, and her phone has the Alarms view in front with the alarm on its screen and what she did in the action's words; a view she is not on, read on request, shows its screen and leaves her phone as it was; a character, an app and a view that are not there are each refused in a sentence", async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const say = await converse(wire, 'mira');

@@ -12,6 +12,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {crc32, deflateRawSync} from 'node:zlib';
 
+import {fileOf, type App} from './apps.ts';
 import {onTestFinished} from './runner.ts';
 
 /** A file's text or bytes, or a directory of more. */
@@ -159,6 +160,112 @@ export function chmod(path: string, mode: number): void {
 /** A home's `config.json` holding these settings. */
 export function configJson(document: object): string {
   return JSON.stringify({version: 'project02.config.v2', ...document});
+}
+
+export function modelHome(
+  model: {readonly settings: object},
+  tree: Tree = {},
+): string {
+  return createHome({
+    'config.json': configJson({project02: model.settings}),
+    ...tree,
+  });
+}
+
+export function replyStyleHome(model: {readonly settings: object}): string {
+  return modelHome(model, {
+    'character-data': {
+      mira: {
+        'config.json': configJson({
+          plugins: {
+            'reply-style': {enabled: true},
+            'runtime.plugin': {enabled: true},
+          },
+        }),
+      },
+    },
+  });
+}
+
+export function portHome(model: {readonly settings: object}): string {
+  const quiet = {'config.json': configJson({project02: {heartbeat: 'off'}})};
+
+  return modelHome(model, {
+    characters: {
+      nova: {'project02.character.json': characterJson('nova', 'Nova')},
+    },
+    'character-data': {mira: quiet, nova: quiet},
+  });
+}
+
+export function quietHome(
+  model: {readonly settings: object},
+  clock?: object,
+): string {
+  return quietHomeWith(
+    model,
+    clock === undefined
+      ? {}
+      : {
+          'plugin-data': {
+            phone: {apps: {'clock.json': JSON.stringify(clock)}},
+          },
+        },
+  );
+}
+
+export function installedHome(
+  model: {readonly settings: object},
+  ...installed: readonly App[]
+): string {
+  const listed = installed.map(({manifest}) => ({
+    id: manifest.id,
+    name: manifest.name,
+    summary: manifest.summary,
+    version: manifest.version,
+    icon: manifest.icon,
+    tint: manifest.tint,
+    wakes: manifest.wakes,
+    reaches: manifest.reaches,
+    account: manifest.account,
+    views: manifest.views,
+    opensOn: manifest.opensOn,
+    source: 'catalog',
+  }));
+
+  return quietHomeWith(
+    model,
+    installed.length === 0
+      ? {}
+      : {
+          'plugin-data': {
+            phone: {
+              'installed.json': JSON.stringify({apps: listed}),
+              apps: Object.fromEntries(
+                installed.map(app => [`${app.manifest.id}.txt`, fileOf(app)]),
+              ),
+            },
+          },
+        },
+  );
+}
+
+function quietHomeWith(model: {readonly settings: object}, hers: Tree): string {
+  return createHome({
+    'config.json': configJson({
+      project02: {...model.settings, userDisplayName: 'Sam'},
+    }),
+    'character-data': {
+      mira: {
+        'config.json': configJson({project02: {heartbeat: 'off'}}),
+        ...hers,
+      },
+    },
+  });
+}
+
+export function phoneData(home: string): string {
+  return join(home, 'character-data', 'mira', 'plugin-data', 'phone');
 }
 
 /**

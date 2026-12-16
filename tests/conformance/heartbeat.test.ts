@@ -18,6 +18,7 @@ import {
   configJson,
   createHome,
   level,
+  modelHome,
   needsStood,
   sessionLog,
 } from './harness/home.ts';
@@ -89,9 +90,7 @@ async function needing(
   model: ModelServer,
   levels: Readonly<Record<string, object>>,
 ): Promise<{readonly wire: Wire; readonly events: Events}> {
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const daemon = await startDaemon(home, pinging);
   const wire = wireOf(daemon);
 
@@ -470,8 +469,7 @@ it('heartbeat.person-first: a line that comes while a moment of hers runs is ans
 
 it("heartbeat.setting: off means no moment, each character's heartbeat is her own and the home has none, five minutes unless she has one, a change while she runs applies without a restart, and a value not among the choices is refused", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
     },
@@ -596,8 +594,7 @@ it('heartbeat.fell-asleep: once she has fallen asleep by herself, worn out, the 
 
 it('heartbeat.not-before-met: a character whose chat was never opened has no moment, the open alone starts her moments, and after a restart with no client opening anything, one whose chat was opened has hers a heartbeat after her start', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
     },

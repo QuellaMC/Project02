@@ -2,7 +2,12 @@ import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
-import {configJson, createHome, sessionRecords} from './harness/home.ts';
+import {
+  configJson,
+  createHome,
+  modelHome,
+  sessionRecords,
+} from './harness/home.ts';
 import {
   calling,
   content,
@@ -96,9 +101,7 @@ it('model.decision-parse-failure-fed-back: a round of empty content, a blank rep
 
 it('model.answer-later-ends-the-turn: a round that leaves the line for later beside a message and a tool sends the message, runs the tool and ends the turn completed, asking her model nothing more, and its record keeps the call under its own name', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const say = await converse(wireOf(await startDaemon(home)), 'mira');
 
   model.answer(

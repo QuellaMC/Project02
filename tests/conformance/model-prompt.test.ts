@@ -6,6 +6,8 @@ import {
   characterJson,
   configJson,
   createHome,
+  modelHome,
+  replyStyleHome,
   worldJson,
 } from './harness/home.ts';
 import {
@@ -108,11 +110,7 @@ it("model.prompt-frames: the model is shown her persona's sections and the perso
 
 it("model.line-headings: each of the person's lines reaches her under the heading of the app it came in and when it was sent, Messages for a line from the page and Telegram for one stamped by a Telegram bot, and her persona's tail tells her every message shows both", async () => {
   const model = await startModelServer();
-  const wire = wireOf(
-    await startDaemon(
-      createHome({'config.json': configJson({project02: model.settings})}),
-    ),
-  );
+  const wire = wireOf(await startDaemon(modelHome(model)));
   const say = await converse(wire, 'mira');
   const send = await sender(wire);
   const {conversationId} = await conversationOf(wire, 'mira');
@@ -142,11 +140,7 @@ it("model.line-headings: each of the person's lines reaches her under the headin
 it('model.line-heading-replayed: a line is replayed on her next turn under the very heading she answered it under, byte for byte', async () => {
   const model = await startModelServer();
   const say = await converse(
-    wireOf(
-      await startDaemon(
-        createHome({'config.json': configJson({project02: model.settings})}),
-      ),
-    ),
+    wireOf(await startDaemon(modelHome(model))),
     'mira',
   );
 
@@ -162,19 +156,7 @@ it('model.line-heading-replayed: a line is replayed on her next turn under the v
 
 it("model.history-replay: after the daemon dies in the middle of a turn, her next turn replays that turn's line and each call that finished with its result, and drops the call that never did", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-    'character-data': {
-      mira: {
-        'config.json': configJson({
-          plugins: {
-            'reply-style': {enabled: true},
-            'runtime.plugin': {enabled: true},
-          },
-        }),
-      },
-    },
-  });
+  const home = replyStyleHome(model);
   const first = await startDaemon(home);
   const wire = wireOf(first);
   const say = await converse(wire, 'mira');
@@ -322,12 +304,7 @@ it('model.today-note: the runtime notes say the day it is in the host time zone'
   const model = await startModelServer();
   const notedIn = async (timeZone: string) => {
     const say = await converse(
-      wireOf(
-        await startDaemon(
-          createHome({'config.json': configJson({project02: model.settings})}),
-          {TZ: timeZone},
-        ),
-      ),
+      wireOf(await startDaemon(modelHome(model), {TZ: timeZone})),
       'mira',
     );
     const day = () =>
@@ -366,8 +343,7 @@ it("model.world-date: in a world that begins on a date, the runtime notes say th
   const say = await converse(
     wireOf(
       await startDaemon(
-        createHome({
-          'config.json': configJson({project02: model.settings}),
+        modelHome(model, {
           characters: {
             juno: {
               'project02.character.json': characterJson('juno', 'Juno', {

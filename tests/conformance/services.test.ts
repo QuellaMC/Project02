@@ -6,6 +6,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  modelHome,
   sessionRecords,
 } from './harness/home.ts';
 import {
@@ -87,12 +88,7 @@ it("services.openai-turn: a home on the OpenAI API answers through its Responses
   const model = await startModelServer();
   const {openaiApiKey} = model.openai.settings;
   const wire = wireOf(
-    await startDaemon(
-      createHome({
-        'config.json': configJson({project02: model.openai.settings}),
-      }),
-      model.openai.env,
-    ),
+    await startDaemon(modelHome(model.openai), model.openai.env),
   );
   const say = await converse(wire, 'mira');
   const atOpenai = {
@@ -192,12 +188,7 @@ it('services.openai-tool-round: a tool her model calls through the OpenAI API go
 it("services.openai-reusable-prefix: through the OpenAI API, each turn's first request begins with all that the turn before's first request held ahead of her notes, unchanged and in order, then that turn replayed, then her notes, which differ from turn to turn, and last the person's line, so the service can reuse all of it but the end", async () => {
   const model = await startModelServer();
   const wire = wireOf(
-    await startDaemon(
-      createHome({
-        'config.json': configJson({project02: model.openai.settings}),
-      }),
-      model.openai.env,
-    ),
+    await startDaemon(modelHome(model.openai), model.openai.env),
   );
   const say = await converse(wire, 'mira');
   const notes = {
@@ -254,12 +245,7 @@ it("services.claude-turn: a home on the Claude API answers through Anthropic's M
   const model = await startModelServer();
   const {anthropicApiKey} = model.anthropic.settings;
   const wire = wireOf(
-    await startDaemon(
-      createHome({
-        'config.json': configJson({project02: model.anthropic.settings}),
-      }),
-      model.anthropic.env,
-    ),
+    await startDaemon(modelHome(model.anthropic), model.anthropic.env),
   );
   const say = await converse(wire, 'mira');
   const choose = (value: string) =>
@@ -394,9 +380,7 @@ it("services.claude-tool-round: a tool her model calls through the Claude API go
 
 it("services.claude-reusable-prefix: through the Claude API, every request's system prompt is the same one text block, marked to be kept and never holding her notes; each turn's request begins with all that the turn before's held ahead of her notes, unchanged and in order once its mark is taken out, then that turn's reply, marked, then the person's line, then her notes, which differ from turn to turn, so the service reads back what the turn before kept and newly keeps only what it added; what is marked is kept an hour while her heartbeat brings her a moment within one, and five minutes once it is an hour; and the round's record keeps the whole prompt and how much of it the service read back", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.anthropic.settings}),
-  });
+  const home = modelHome(model.anthropic);
   const wire = wireOf(await startDaemon(home, model.anthropic.env));
   const say = await converse(wire, 'mira');
   const hour = {type: 'ephemeral', ttl: '1h'};
@@ -487,14 +471,7 @@ it("services.claude-reusable-prefix: through the Claude API, every request's sys
 it('services.claude-declined: a message the model declines to write ends her turn rejected, saying in plain words that Claude declined to answer, with the category the service names', async () => {
   const model = await startModelServer();
   const say = await converse(
-    wireOf(
-      await startDaemon(
-        createHome({
-          'config.json': configJson({project02: model.anthropic.settings}),
-        }),
-        model.anthropic.env,
-      ),
-    ),
+    wireOf(await startDaemon(modelHome(model.anthropic), model.anthropic.env)),
     'mira',
   );
 
