@@ -30,7 +30,7 @@ use p02_role_model::{
     AnthropicSettings, ChatgptSettings, NvidiaSettings, OpenaiSettings, PlanSignIn,
     ServiceSettings, select_adapter,
 };
-use p02_runtime::{Character, CompletedTurn, Delivery, Mind, Posted, Progress, Taken, TurnLog};
+use p02_runtime::{Character, CompletedTurn, Delivery, Mind, Progress, Taken, TurnLog};
 use p02_shared::{Identifier, error_sentence};
 use p02_store::{CharacterData, StorageError};
 use p02_wire::{
@@ -1266,17 +1266,14 @@ impl Mind for Current<'_> {
         self.her.daemon()?.read_by_her(&self.her.id, message).await
     }
 
-    async fn post(&self, text: &VisibleText, app: &str) -> Result<Posted, String> {
+    async fn post(&self, text: &VisibleText, app: &str) -> Result<VisibleMessage, String> {
         let message = self
             .her
             .daemon()?
             .post_hers(&self.her.id, &self.chat, text, app)
             .await?;
 
-        Ok(Posted {
-            message: message.visible(&self.chat, &Member::character(self.her.id.clone())),
-            translation: message.form(&Member::local_user()).cloned(),
-        })
+        Ok(message.visible(&self.chat, &Member::character(self.her.id.clone())))
     }
 
     /// Settings that no longer give her a model end the turn, as settings

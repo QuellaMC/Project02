@@ -29,25 +29,15 @@ pub struct Character {
     pub persona: Persona,
 }
 
-/// A message she takes in a turn: as she reads it, with the person's words
-/// beside it when the translator changed them, and the stamps their client
-/// put on it.
+/// A message she takes in a turn: as she reads it, with the stamps its
+/// client put on it.
 #[derive(Clone, Debug)]
 pub struct Taken {
     pub message: VisibleMessage,
-    pub written: Option<VisibleText>,
     /// The surface the message came from.
     pub source: ClientStamp,
     /// The id the client posted the message under.
     pub client_message_id: ClientStamp,
-}
-
-/// A message of hers as its chat took it, with the same words in the
-/// person's language when they read another.
-#[derive(Clone, Debug)]
-pub struct Posted {
-    pub message: VisibleMessage,
-    pub translation: Option<VisibleText>,
 }
 
 /// Her turn log on one home: the writer of its current session. It takes
@@ -113,7 +103,7 @@ pub trait Mind: Send + Sync {
     /// # Errors
     ///
     /// Why it could not be posted, in a sentence.
-    async fn post(&self, text: &VisibleText, app: &str) -> Result<Posted, String>;
+    async fn post(&self, text: &VisibleText, app: &str) -> Result<VisibleMessage, String>;
 
     /// Built again from her settings when they changed since it was
     /// built: true when it was.

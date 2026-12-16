@@ -51,7 +51,6 @@ async fn a_first_line_lands_in_order_and_its_round_is_announced_as_it_runs() {
         .take(
             Taken {
                 message,
-                written: None,
                 source: stamp("web"),
                 client_message_id: stamp("hello"),
             },

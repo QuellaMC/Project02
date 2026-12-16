@@ -34,7 +34,7 @@ use tokio::sync::Mutex;
 use tokio::task::JoinError;
 
 use crate::continuation;
-use crate::turn_log::{Character, Delivery, Disk, Mind, Posted, Taken, on_disk};
+use crate::turn_log::{Character, Delivery, Disk, Mind, Taken, on_disk};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Progress {
@@ -266,7 +266,6 @@ async fn commit_read(
     let identity = identity.clone();
     let commit = MessageCommitted::user(
         taken.message.clone(),
-        taken.written.clone(),
         taken.source.clone(),
         taken.client_message_id.clone(),
     );
@@ -613,16 +612,12 @@ impl TurnSink for Round<'_, '_> {
         self.turn.append(RecordBody::ModelRound(record)).await
     }
 
-    /// Posts `reply` into its chat, which puts it into the person's
-    /// language when they read another, then commits it as the chat took
-    /// it: the message is the person's before her turn log holds it.
+    /// Posts `reply` into its chat, then commits it as the chat took it:
+    /// the message is the person's before her turn log holds it.
     async fn commit_reply(&self, reply: Reply<'_>) -> Result<VisibleMessage, RunTurnError> {
         let turn = self.turn;
         let mut ledger = turn.ledger.lock().await;
-        let Posted {
-            message,
-            translation,
-        } = self
+        let message = self
             .mind
             .post(reply.text, reply.app)
             .await
@@ -630,7 +625,6 @@ impl TurnSink for Round<'_, '_> {
         let identity = turn.identity.clone();
         let commit = MessageCommitted::character(
             message.clone(),
-            translation,
             reply.round,
             reply.app.to_owned(),
             ledger.prepared.clone(),

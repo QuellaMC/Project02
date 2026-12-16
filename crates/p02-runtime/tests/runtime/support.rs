@@ -26,7 +26,7 @@ use p02_plugins::{
     Connections, FieldChange, FieldChangeOutcome, PluginHost, PluginSettings, ReadConfigError,
     Unanswered,
 };
-use p02_runtime::{Character, Delivery, Mind, Posted, Progress, Taken, TurnLog};
+use p02_runtime::{Character, Delivery, Mind, Progress, Taken, TurnLog};
 use p02_shared::{BaseUrl, DanglingLinks, Identifier, canonical_path};
 use p02_store::{CharacterData, Home, LogRecord, RecordKind};
 use p02_wire::{ActivationStatus, AppConnection};
@@ -256,11 +256,8 @@ impl Mind for Fixed<'_> {
         Ok(())
     }
 
-    async fn post(&self, text: &VisibleText, _app: &str) -> Result<Posted, String> {
-        Ok(Posted {
-            message: self.board.post(Member::character(id("mira")), "Mira", text),
-            translation: None,
-        })
+    async fn post(&self, text: &VisibleText, _app: &str) -> Result<VisibleMessage, String> {
+        Ok(self.board.post(Member::character(id("mira")), "Mira", text))
     }
 
     async fn refresh(&mut self) -> Result<bool, String> {
@@ -323,7 +320,6 @@ impl Chat {
             .take(
                 Taken {
                     message,
-                    written: None,
                     source: stamp("web"),
                     client_message_id: stamp(client_message_id),
                 },

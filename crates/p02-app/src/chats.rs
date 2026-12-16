@@ -452,7 +452,6 @@ impl Daemon {
                         .filter_map(|message| {
                             Some(Taken {
                                 message: message.visible(chat.conversation.id(), &reader),
-                                written: message.form(&reader).map(|_| message.text.clone()),
                                 source: message.source.clone()?,
                                 client_message_id: message.client_message_id.clone()?,
                             })

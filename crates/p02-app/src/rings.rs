@@ -376,7 +376,6 @@ mod tests {
                 text: VisibleText::normalize("Tea?").unwrap(),
                 sent_at: Timestamp::new("2026-12-15T09:14:03.120Z").unwrap(),
             },
-            written: None,
             source: ClientStamp::new("web").unwrap(),
             client_message_id: ClientStamp::new(&format!("line-{number}")).unwrap(),
         }

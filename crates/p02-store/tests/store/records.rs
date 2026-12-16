@@ -13,15 +13,13 @@ use crate::support::{World, lines_of, session};
 
 /// The turn on Sam's first message, which names its chat.
 const TEA_RECEIVED: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"runtime_event_received","messageId":"conv_1:message-1"}"#;
-/// Sam's line as Mira read it, what he wrote beside it, sent half a minute
-/// before the turn that took it began.
-const TEA_ASKED: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"visible_message_committed","visibleMessage":{"id":"conv_1:message-1","role":"user","speakerId":"local-user","speakerName":"Sam","text":"Tea?","sentAt":"2026-10-21T08:59:30.000Z"},"written":"Tee?","source":"web","clientMessageId":"tea"}"#;
+/// Sam's line, sent half a minute before the turn that took it began.
+const TEA_ASKED: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"visible_message_committed","visibleMessage":{"id":"conv_1:message-1","role":"user","speakerId":"local-user","speakerName":"Sam","text":"Tea?","sentAt":"2026-10-21T08:59:30.000Z"},"source":"web","clientMessageId":"tea"}"#;
 const TEA_ROUND_1: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"role_model_round","round":1,"output":{"toolCalls":[{"name":"character_state.patch","input":{"mood":"warm"}}],"text":"Checking."},"finishReason":"tool_calls","usage":{"promptTokens":1200,"completionTokens":14},"result":{"status":"accepted","decision":{"toolCalls":[{"name":"character_state.patch","input":{"mood":"warm"}}],"text":"Checking."}}}"#;
 const TEA_CALLED: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"tool_call_started","round":1,"toolCallId":"evt_1.trace_1.round-1.1.character_state.patch","toolName":"character_state.patch","toolPluginId":"character-state","toolInput":{"mood":"warm"}}"#;
 const TEA_ANSWERED: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"tool_call_finished","round":1,"toolCallId":"evt_1.trace_1.round-1.1.character_state.patch","toolName":"character_state.patch","toolPluginId":"character-state","toolResult":{"status":"accepted","output":{"mood":"warm"}},"runtimePluginEvidence":[{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","pluginId":"character-state","evidenceKind":"tool_invocation","status":"accepted","summary":"Mood set.","redactionLabels":[]}]}"#;
 const TEA_ROUND_2: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"role_model_round","round":2,"output":{"toolCalls":[],"text":"Tea, always."},"finishReason":"stop","usage":{"promptTokens":1260,"completionTokens":4},"result":{"status":"accepted","decision":{"toolCalls":[{"name":"visible_reply","input":{"text":"Tea, always."}}]}}}"#;
-/// Mira's reply, with the same words in Sam's German beside it.
-const TEA_REPLIED: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"visible_message_committed","visibleMessage":{"id":"conv_1:message-2","role":"character","speakerId":"mira","speakerName":"Mira","text":"Tea, always.","sentAt":"2026-10-21T09:00:04.000Z"},"translation":"Tee, immer.","app":"messages","round":2}"#;
+const TEA_REPLIED: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"visible_message_committed","visibleMessage":{"id":"conv_1:message-2","role":"character","speakerId":"mira","speakerName":"Mira","text":"Tea, always.","sentAt":"2026-10-21T09:00:04.000Z"},"app":"messages","round":2}"#;
 const TEA_COMPLETED: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"runtime_turn_completed","round":2}"#;
 const TEA_AFTER: &str = r#"{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","kind":"after_turn_committed","status":"completed_with_failures","runtimePluginEvidence":[{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","pluginId":"mem0","evidenceKind":"after_turn_committed","status":"degraded","summary":"Not queued.","redactionLabels":[]}]}"#;
 const FAILED_RECEIVED: &str = r#"{"eventId":"evt_3","traceId":"trace_3","createdAt":"2026-10-21T09:02:00.000Z","kind":"runtime_event_received","messageId":"conv_1:message-3"}"#;
@@ -35,7 +33,7 @@ const MOMENT_COMPLETED: &str = r#"{"eventId":"evt_4","traceId":"trace_4","create
 const RINGING_RECEIVED: &str = r#"{"eventId":"evt_6","traceId":"trace_6","createdAt":"2026-10-22T07:00:01.000Z","kind":"runtime_event_received","occasion":"moment","rang":[{"app":"Clock","title":"Alarm","body":"Wake Sam","at":"2026-10-22T07:00:00.000Z"},{"app":"Clock","title":"Timer","at":"2026-10-22T07:00:00.500Z"}]}"#;
 /// The continuation of the first segment, carrying its first turn as the
 /// model replays it.
-const CONTINUED: &str = r#"{"eventId":"evt_5","traceId":"trace_5","createdAt":"2026-10-21T09:05:00.000Z","kind":"session_continued","continuedFrom":{"sessionId":"mira.1","lastEventId":"evt_4"},"summary":"They talked about tea.","summarizedTurnCount":1,"carriedTurns":[{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","userMessage":{"id":"conv_1:message-1","role":"user","speakerId":"local-user","speakerName":"Sam","text":"Tea?","sentAt":"2026-10-21T08:59:30.000Z"},"source":"web","written":"Tee?","toolRounds":[{"round":1,"text":"Checking.","interimReplies":[],"toolCalls":[{"toolCallId":"evt_1.trace_1.round-1.1.character_state.patch","pluginId":"character-state","toolName":"character_state.patch","input":{"mood":"warm"},"result":{"status":"accepted","output":{"mood":"warm"}}}]}],"finalReplies":[{"id":"conv_1:message-2","role":"character","speakerId":"mira","speakerName":"Mira","text":"Tea, always.","sentAt":"2026-10-21T09:00:04.000Z"}]}],"summarizer":{"status":"fallback","reason":"The provider has no model to ask."}}"#;
+const CONTINUED: &str = r#"{"eventId":"evt_5","traceId":"trace_5","createdAt":"2026-10-21T09:05:00.000Z","kind":"session_continued","continuedFrom":{"sessionId":"mira.1","lastEventId":"evt_4"},"summary":"They talked about tea.","summarizedTurnCount":1,"carriedTurns":[{"eventId":"evt_1","traceId":"trace_1","createdAt":"2026-10-21T09:00:00.000Z","userMessage":{"id":"conv_1:message-1","role":"user","speakerId":"local-user","speakerName":"Sam","text":"Tea?","sentAt":"2026-10-21T08:59:30.000Z"},"source":"web","toolRounds":[{"round":1,"text":"Checking.","interimReplies":[],"toolCalls":[{"toolCallId":"evt_1.trace_1.round-1.1.character_state.patch","pluginId":"character-state","toolName":"character_state.patch","input":{"mood":"warm"},"result":{"status":"accepted","output":{"mood":"warm"}}}]}],"finalReplies":[{"id":"conv_1:message-2","role":"character","speakerId":"mira","speakerName":"Mira","text":"Tea, always.","sentAt":"2026-10-21T09:00:04.000Z"}]}],"summarizer":{"status":"fallback","reason":"The provider has no model to ask."}}"#;
 
 /// The first segment: a turn with a tool round and the plugins' work after
 /// it, a turn whose provider failed, and a moment of Mira's own that ended
@@ -89,25 +87,6 @@ fn a_log_written_by_hand_reads_back_and_re_encodes_to_its_own_bytes() {
         assert_eq!(encoded, lines_of(&path));
         assert!(replay.skipped_lines().is_empty());
     }
-}
-
-/// The person's words beside a line she read in her own language are its
-/// turn's as the history holds it, and are carried with the turn into the
-/// session that continues it.
-#[test]
-fn what_the_person_wrote_is_its_turn_s_and_survives_a_continued_session() {
-    let world = World::new();
-    let written: Vec<Option<String>> = written_by_hand(&world)
-        .iter()
-        .map(|(log, _)| {
-            log.read().unwrap().history().turns[0]
-                .written
-                .as_ref()
-                .map(ToString::to_string)
-        })
-        .collect();
-
-    assert_eq!(written, [Some("Tee?".to_owned()), Some("Tee?".to_owned())]);
 }
 
 /// A moment's event keeps what rang on her phone, and one that says nothing
