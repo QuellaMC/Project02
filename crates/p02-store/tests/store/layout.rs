@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use p02_store::CharacterData;
+use p02_store::{CharacterData, StorageError};
 
 use crate::support::{World, mira};
 
@@ -117,7 +117,6 @@ fn an_unmarked_home_holding_history_or_more_than_a_home_holds_is_refused_and_lef
                 .unwrap_err(),
             home.chats().map(drop).unwrap_err(),
         ] {
-            assert_eq!(refused.code(), "missing_file", "{entry}");
             assert!(
                 refused
                     .to_string()
@@ -148,7 +147,10 @@ fn an_unmarked_home_adopts_its_character_data_each_directory_judged_as_hers() {
 
     let refused = CharacterData::ensure(&home, &zeta).unwrap_err();
 
-    assert_eq!(refused.code(), "malformed_schema_marker");
+    assert!(
+        matches!(refused, StorageError::MalformedMarker { .. }),
+        "{refused}"
+    );
     assert!(!home.root().join("schema.json").exists());
     assert_eq!(
         CharacterData::ensure(&home, &mira().id)

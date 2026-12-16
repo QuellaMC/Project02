@@ -1,6 +1,7 @@
 //! What a turn log takes as it opens, and lets go as it closes.
 
 use p02_runtime::{Delivery, TurnLog};
+use p02_store::StorageError;
 
 use crate::support::{Chat, Round, mira, reply, session};
 
@@ -10,7 +11,7 @@ async fn closing_a_turn_log_lets_it_open_again() {
     let mut chat = Chat::new(&[]);
     let refused = TurnLog::open(&chat.world.home, mira()).unwrap_err();
 
-    assert_eq!(refused.code(), "session_busy");
+    assert!(matches!(refused, StorageError::Busy { .. }), "{refused}");
     assert_eq!(chat.reopen().await, None);
 }
 

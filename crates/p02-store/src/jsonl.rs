@@ -148,6 +148,9 @@ mod tests {
         let raced = read_coherently(&path, changing(2)).unwrap_err();
 
         assert_eq!(attempts.get(), 2);
-        assert_eq!(raced.code(), "concurrent_write");
+        assert!(
+            matches!(raced, StorageError::ConcurrentWrite { .. }),
+            "{raced}"
+        );
     }
 }

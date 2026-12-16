@@ -11,7 +11,7 @@ fn a_session_has_one_writer_at_a_time() {
     let writer = world.data.create_session().unwrap();
     let busy = world.log(1).writer().unwrap_err();
 
-    assert_eq!(busy.code(), "session_busy");
+    assert!(matches!(busy, StorageError::Busy { .. }), "{busy}");
     assert!(busy.to_string().contains("session-writer:"), "{busy}");
     writer.release();
     world.log(1).writer().unwrap().release();
@@ -50,7 +50,6 @@ fn a_record_the_log_does_not_take_is_refused_and_nothing_lands() {
     let refused = writer.append(stranger).unwrap_err();
 
     assert!(matches!(refused, StorageError::Refused(_)), "{refused}");
-    assert_eq!(refused.code(), "malformed_record");
     assert_eq!(std::fs::read(&path).unwrap(), before);
 
     for record in &script.records[1..] {

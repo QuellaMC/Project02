@@ -11,8 +11,7 @@ use crate::marker::{MarkerProblem, SCHEMA_VERSION, Scope};
 use crate::plugin_files::{FileKind, ValueProblem};
 use crate::replay::ReplayError;
 
-/// Why the store refused or could not do what it was asked. Each is
-/// reported under [`StorageError::code`].
+/// Why the store refused or could not do what it was asked.
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
     #[error(
@@ -64,7 +63,7 @@ pub enum StorageError {
     #[error("{} changed while it was read, twice", .path.display())]
     ConcurrentWrite { path: PathBuf },
     #[error("{resource} is busy")]
-    Busy { resource: String, code: BusyCode },
+    Busy { resource: String },
     #[error("session \"{0}\" already exists")]
     SessionExists(SessionId),
     #[error("session \"{0}\" does not exist")]
@@ -125,54 +124,7 @@ pub enum StorageError {
     },
 }
 
-/// What a busy lock is reported as: the session it would let its holder
-/// write, or anything else in the store.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BusyCode {
-    Session,
-    Storage,
-}
-
 impl StorageError {
-    /// The code the error is reported under, which clients read.
-    #[must_use]
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::NewerSchemaVersion { .. } => "unsupported_schema_version",
-            Self::MalformedMarker { .. } | Self::WrongScope { .. } => "malformed_schema_marker",
-            Self::UnmarkedHome { .. }
-            | Self::NotReal { .. }
-            | Self::NoMarker { .. }
-            | Self::MissingSessionDirectory { .. }
-            | Self::MissingLog { .. }
-            | Self::MissingCatalog { .. }
-            | Self::UncataloguedSession { .. } => "missing_file",
-            Self::MalformedChat { .. }
-            | Self::Refused(_)
-            | Self::InvalidMembers(_)
-            | Self::MalformedDocument { .. }
-            | Self::MalformedText { .. }
-            | Self::MalformedSignIn { .. } => "malformed_record",
-            Self::InvalidStorePath { .. } => "invalid_store_path",
-            Self::StoreValueLimits { .. } | Self::StoreTextTooLong { .. } => "invalid_store_value",
-            Self::ConcurrentWrite { .. } => "concurrent_write",
-            Self::Busy {
-                code: BusyCode::Session,
-                ..
-            } => "session_busy",
-            Self::Busy {
-                code: BusyCode::Storage,
-                ..
-            } => "storage_busy",
-            Self::SessionExists(_) => "session_already_exists",
-            Self::SessionNotFound(_) | Self::NotLatestSegment(_) => "session_not_found",
-            Self::SessionNotEmpty(_) => "session_not_empty",
-            Self::ConversationNotFound(_) => "conversation_not_found",
-            Self::Read { .. } => "read_failed",
-            Self::Write { .. } | Self::Database { .. } => "write_failed",
-        }
-    }
-
     pub(crate) fn read(path: impl Into<PathBuf>) -> impl FnOnce(io::Error) -> Self {
         let path = path.into();
 

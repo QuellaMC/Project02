@@ -25,7 +25,6 @@ pub(crate) trait Changed {
 /// `error` as the failure the person is told.
 pub(crate) fn storage_failure(error: &StorageError) -> StorageFailure {
     StorageFailure {
-        code: error.code().to_owned(),
         message: error_sentence(error),
     }
 }

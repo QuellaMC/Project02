@@ -91,7 +91,6 @@ vocabulary! {
 /// a damaged record, which the person is told and which is no bug.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, TS)]
 pub struct StorageFailure {
-    pub code: String,
     pub message: String,
 }
 
@@ -117,7 +116,6 @@ pub enum HistoryOutcome {
         reason: HistoryRefusal,
         message: String,
     },
-    Failed(StorageFailure),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
@@ -195,9 +193,7 @@ pub enum ReadOutcome {
         message: String,
     },
     /// The chat could not be written.
-    Failed {
-        message: String,
-    },
+    Failed(StorageFailure),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
@@ -232,9 +228,7 @@ pub enum NotificationsOutcome {
         message: String,
     },
     /// The chat could not be written.
-    Failed {
-        message: String,
-    },
+    Failed(StorageFailure),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]

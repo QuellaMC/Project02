@@ -784,7 +784,6 @@ fn written() -> Vec<(&'static str, Value)> {
         value(
             "AddCharacterOutcome",
             &AddCharacterOutcome::Failed(StorageFailure {
-                code: "write_failed".to_owned(),
                 message: "The disk is full.".to_owned(),
             }),
         ),
@@ -842,7 +841,6 @@ fn written() -> Vec<(&'static str, Value)> {
         read_back(
             "SubmitOutcome",
             &SubmitOutcome::Failed(StorageFailure {
-                code: "write_failed".to_owned(),
                 message: "The disk is full.".to_owned(),
             }),
         ),
@@ -861,13 +859,6 @@ fn written() -> Vec<(&'static str, Value)> {
                 reason: HistoryRefusal::InvalidPage,
                 message: "A page takes a limit from 1 to 500.".to_owned(),
             },
-        ),
-        value(
-            "HistoryOutcome",
-            &HistoryOutcome::Failed(StorageFailure {
-                code: "write_failed".to_owned(),
-                message: "The disk is full.".to_owned(),
-            }),
         ),
         value("ReadOutcome", &ReadOutcome::Ok),
         value(

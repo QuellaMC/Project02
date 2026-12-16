@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use p02_store::SessionEntry;
+use p02_store::{SessionEntry, StorageError};
 use serde_json::Value;
 
 use crate::support::{Script, World, answer, lines_of};
@@ -33,10 +33,10 @@ fn segments_are_made_in_order_and_only_the_newest_goes_on_or_is_discarded() {
     let mut first = world.data.create_session().unwrap();
     let mut script = Script::new();
 
-    assert_eq!(
-        world.data.create_session().unwrap_err().code(),
-        "session_already_exists"
-    );
+    assert!(matches!(
+        world.data.create_session().unwrap_err(),
+        StorageError::SessionExists(_)
+    ));
 
     script
         .turn("Hello?")
@@ -54,18 +54,14 @@ fn segments_are_made_in_order_and_only_the_newest_goes_on_or_is_discarded() {
     let second = world.data.continue_session(&world.segment(1)).unwrap();
 
     assert_eq!(second.session_id(), &world.segment(2));
-    assert_eq!(
-        world
-            .data
-            .continue_session(&world.segment(1))
-            .unwrap_err()
-            .code(),
-        "session_not_found"
-    );
-    assert_eq!(
-        world.log(1).writer().unwrap().discard().unwrap_err().code(),
-        "session_not_found"
-    );
+    assert!(matches!(
+        world.data.continue_session(&world.segment(1)).unwrap_err(),
+        StorageError::NotLatestSegment(_)
+    ));
+    assert!(matches!(
+        world.log(1).writer().unwrap().discard().unwrap_err(),
+        StorageError::NotLatestSegment(_)
+    ));
     assert_eq!(
         world
             .data
@@ -148,10 +144,10 @@ fn what_an_interrupted_operation_leaves_is_tolerated() {
     continued.append(script.records[0].clone()).unwrap();
     continued.release();
     assert_eq!(lines_of(&torn), [script.records[0].to_line()]);
-    assert_eq!(
-        world.log(2).writer().unwrap().discard().unwrap_err().code(),
-        "session_not_empty"
-    );
+    assert!(matches!(
+        world.log(2).writer().unwrap().discard().unwrap_err(),
+        StorageError::SessionNotEmpty(_)
+    ));
 
     let empty = world.data.continue_session(&world.segment(2)).unwrap();
     let left = sessions.join(empty.session_id().to_string());
@@ -246,7 +242,10 @@ fn a_listing_raced_by_a_session_made_or_discarded_never_reports_damage() {
                 world.data.latest_segment().map(drop),
             ] {
                 if let Err(error) = read {
-                    assert_eq!(error.code(), "concurrent_write", "{error}");
+                    assert!(
+                        matches!(error, StorageError::ConcurrentWrite { .. }),
+                        "{error}"
+                    );
                 }
             }
         }

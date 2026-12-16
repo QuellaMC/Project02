@@ -349,16 +349,16 @@ describe('web store', () => {
       conversationId,
       {},
       {
-        status: 'failed',
-        code: 'missing_file',
-        message: 'The thread could not be read.',
+        status: 'refused',
+        reason: 'unknown_conversation',
+        message: 'Conversation "conv-1" does not exist.',
       },
     );
 
     expect(unread.thread?.stale?.map(message => message.messageId)).toEqual([
       'm-1',
     ]);
-    expect(unread.thread?.unread).toBe('The thread could not be read.');
+    expect(unread.thread?.unread).toBe('Conversation "conv-1" does not exist.');
 
     // The newest page replaces what was set aside and keeps what arrived
     // live after the reconnect.
@@ -468,7 +468,6 @@ describe('web store', () => {
     });
     const failed = lineAnswered(refused, 'mira', 'line-2', {
       status: 'failed',
-      code: 'write_failed',
       message: 'The disk is full.',
     });
 
@@ -1387,13 +1386,13 @@ describe('web store', () => {
     });
 
     const unreadable: HistoryOutcome = {
-      status: 'failed',
-      code: 'missing_file',
-      message: 'The thread could not be read.',
+      status: 'refused',
+      reason: 'unknown_conversation',
+      message: 'Conversation "conv-1" does not exist.',
     };
     const unread = historyPageRead(opened(), conversationId, {}, unreadable);
 
-    expect(unread.thread?.unread).toBe('The thread could not be read.');
+    expect(unread.thread?.unread).toBe('Conversation "conv-1" does not exist.');
     expect(unread.thread?.messages).toEqual([]);
 
     // A turn that failed meanwhile is different news, and neither erases

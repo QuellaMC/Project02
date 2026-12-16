@@ -19,7 +19,7 @@ use p02_core::{
     VisibleMessageRole, VisibleText, app_of,
 };
 use p02_runtime::Taken;
-use p02_shared::{Identifier, error_chain, error_sentence, sentence};
+use p02_shared::{Identifier, error_chain, sentence};
 use p02_store::{
     ChatState, ChatView, ChatWriter, Form, Home, NewMessage, StorageError, StoredMessage,
 };
@@ -352,9 +352,7 @@ impl Daemon {
 
                     ReadOutcome::Ok
                 }
-                Err(error) => ReadOutcome::Failed {
-                    message: error_sentence(&error),
-                },
+                Err(error) => ReadOutcome::Failed(storage_failure(&error)),
             },
         )
         .await
@@ -381,9 +379,7 @@ impl Daemon {
                         chat: Box::new(chat.summary()),
                     }
                 }
-                Err(error) => NotificationsOutcome::Failed {
-                    message: error_sentence(&error),
-                },
+                Err(error) => NotificationsOutcome::Failed(storage_failure(&error)),
             },
         )
         .await

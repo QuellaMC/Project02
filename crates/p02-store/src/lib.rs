@@ -31,7 +31,7 @@ pub use chats::{
 };
 pub use daemon::DaemonLease;
 pub use database::OpenDatabaseError;
-pub use error::{BusyCode, StorageError};
+pub use error::StorageError;
 pub use history::ConversationHistory;
 pub use home::{Home, SettingsDocument};
 pub use jsonl::SkippedLines;

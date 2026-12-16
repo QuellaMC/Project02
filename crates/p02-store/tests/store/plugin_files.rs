@@ -22,13 +22,12 @@ fn leased(store: &dyn FileStoreBackend) -> Box<dyn LeasedFiles + '_> {
         .unwrap()
 }
 
-/// The code of the store's own error inside a refused call.
-fn code(error: &StoreError) -> &'static str {
+fn storage(error: &StoreError) -> &StorageError {
     let StoreError::Store(source) = error else {
         panic!("not the store's own error: {error}");
     };
 
-    source.downcast_ref::<StorageError>().unwrap().code()
+    source.downcast_ref::<StorageError>().unwrap()
 }
 
 fn deep(levels: usize) -> Value {
@@ -129,14 +128,14 @@ fn each_plugin_keeps_its_own_files_and_its_own_lease() {
 
     assert!(started.elapsed() < Duration::from_secs(1));
     assert_eq!(other.read_json("notes.json").unwrap(), None);
-    assert_eq!(
-        code(
+    assert!(matches!(
+        storage(
             &memory
                 .lease(Instant::now() + Duration::from_millis(100))
                 .unwrap_err()
         ),
-        "storage_busy"
-    );
+        StorageError::Busy { .. }
+    ));
 }
 
 /// A world's files are the home's, not a character's: each handle on them,
@@ -154,14 +153,14 @@ fn a_worlds_files_are_the_homes_under_one_lease_whoever_holds_them() {
 
     held.write_json("places/flat.json", &json!({"things": []}))
         .unwrap();
-    assert_eq!(
-        code(
+    assert!(matches!(
+        storage(
             &theirs
                 .lease(Instant::now() + Duration::from_millis(100))
                 .unwrap_err()
         ),
-        "storage_busy"
-    );
+        StorageError::Busy { .. }
+    ));
     assert_eq!(
         leased(store(&world, "world").as_ref())
             .read_json("places/flat.json")
@@ -208,21 +207,16 @@ fn a_path_that_could_leave_the_store_or_name_what_it_keeps_is_refused() {
     ];
 
     for path in unsafe_paths {
-        assert_eq!(
-            code(&files.write_json(path, &json!({})).unwrap_err()),
-            "invalid_store_path",
-            "{path:?}"
-        );
-        assert_eq!(
-            code(&files.read_json(path).unwrap_err()),
-            "invalid_store_path",
-            "{path:?}"
-        );
-        assert_eq!(
-            code(&files.remove(path).unwrap_err()),
-            "invalid_store_path",
-            "{path:?}"
-        );
+        for refused in [
+            files.write_json(path, &json!({})).unwrap_err(),
+            files.read_json(path).unwrap_err(),
+            files.remove(path).unwrap_err(),
+        ] {
+            assert!(
+                matches!(storage(&refused), StorageError::InvalidStorePath { .. }),
+                "{path:?}: {refused}"
+            );
+        }
     }
 
     for refused in [
@@ -237,7 +231,10 @@ fn a_path_that_could_leave_the_store_or_name_what_it_keeps_is_refused() {
         files.read_text("events.jsonl").unwrap_err(),
         files.remove("events.jsonl").unwrap_err(),
     ] {
-        assert_eq!(code(&refused), "invalid_store_path", "{refused}");
+        assert!(
+            matches!(storage(&refused), StorageError::InvalidStorePath { .. }),
+            "{refused}"
+        );
     }
 
     assert!(
@@ -273,7 +270,13 @@ fn a_value_or_text_the_store_does_not_keep_is_refused_whether_written_or_read() 
             .write_text("letter.txt", &format!("{longest}x"))
             .unwrap_err(),
     ] {
-        assert_eq!(code(&refused), "invalid_store_value", "{refused}");
+        assert!(
+            matches!(
+                storage(&refused),
+                StorageError::StoreValueLimits { .. } | StorageError::StoreTextTooLong { .. }
+            ),
+            "{refused}"
+        );
     }
 
     assert_eq!(files.read_json("memory.json").unwrap(), Some(deep(16)));
@@ -292,7 +295,13 @@ fn a_value_or_text_the_store_does_not_keep_is_refused_whether_written_or_read() 
         files.read_text("letter.txt").unwrap_err(),
         files.read_text("note.txt").unwrap_err(),
     ] {
-        assert_eq!(code(&refused), "malformed_record", "{refused}");
+        assert!(
+            matches!(
+                storage(&refused),
+                StorageError::MalformedDocument { .. } | StorageError::MalformedText { .. }
+            ),
+            "{refused}"
+        );
     }
 
     assert_eq!(files.read_jsonl("events.jsonl").unwrap(), [Value::Null]);

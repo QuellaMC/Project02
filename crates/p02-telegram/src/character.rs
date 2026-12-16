@@ -80,7 +80,7 @@ impl Character {
                 }) => self.conversation.insert(conversation_id).clone(),
                 Ok(
                     OpenOutcome::Refused { message, .. }
-                    | OpenOutcome::Failed(StorageFailure { message, .. }),
+                    | OpenOutcome::Failed(StorageFailure { message }),
                 ) => return Some(unavailable(chat, &message)),
                 Err(_) => return Some(DAEMON_DOWN.to_owned()),
             },
@@ -97,7 +97,7 @@ impl Character {
             Ok(SubmitOutcome::Posted { .. } | SubmitOutcome::AlreadyPosted { .. }) => None,
             Ok(
                 SubmitOutcome::Refused { message, .. }
-                | SubmitOutcome::Failed(StorageFailure { message, .. }),
+                | SubmitOutcome::Failed(StorageFailure { message }),
             ) => Some(unavailable(chat, &message)),
             Err(_) => Some(DAEMON_DOWN.to_owned()),
         }

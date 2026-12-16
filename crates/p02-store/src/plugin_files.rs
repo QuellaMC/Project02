@@ -445,7 +445,7 @@ mod tests {
             .lease_before(started + Duration::from_millis(300))
             .unwrap_err();
 
-        assert_eq!(refused.code(), "storage_busy");
+        assert!(matches!(refused, StorageError::Busy { .. }), "{refused}");
         assert!(
             (Duration::from_millis(300)..Duration::from_secs(2)).contains(&started.elapsed()),
             "{:?}",

@@ -2416,19 +2416,6 @@
             "reason",
             "message"
           ]
-        },
-        {
-          "$ref": "#/$defs/StorageFailure",
-          "type": "object",
-          "properties": {
-            "status": {
-              "type": "string",
-              "const": "failed"
-            }
-          },
-          "required": [
-            "status"
-          ]
         }
       ],
       "description": "One page of a conversation's scrollback, chronological within the page;\n`earlier` is the cursor of the page before it, while older messages\nexist."
@@ -3054,19 +3041,16 @@
           ]
         },
         {
+          "$ref": "#/$defs/StorageFailure",
           "type": "object",
           "properties": {
-            "message": {
-              "type": "string"
-            },
             "status": {
               "type": "string",
               "const": "failed"
             }
           },
           "required": [
-            "status",
-            "message"
+            "status"
           ],
           "description": "The chat could not be written."
         }
@@ -4422,19 +4406,16 @@
           ]
         },
         {
+          "$ref": "#/$defs/StorageFailure",
           "type": "object",
           "properties": {
-            "message": {
-              "type": "string"
-            },
             "status": {
               "type": "string",
               "const": "failed"
             }
           },
           "required": [
-            "status",
-            "message"
+            "status"
           ],
           "description": "The chat could not be written."
         }
@@ -5661,15 +5642,11 @@
     "StorageFailure": {
       "type": "object",
       "properties": {
-        "code": {
-          "type": "string"
-        },
         "message": {
           "type": "string"
         }
       },
       "required": [
-        "code",
         "message"
       ],
       "description": "An ordinary failure of the home's storage, a full disk, a permission or\na damaged record, which the person is told and which is no bug."

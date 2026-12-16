@@ -511,7 +511,7 @@ export type GatewayRefusalReason = "unknown_conversation" | "character_unavailab
  * `earlier` is the cursor of the page before it, while older messages
  * exist.
  */
-export type HistoryOutcome = { "status": "ok", conversationId: ConversationId, characterId: Identifier, messages: ReadonlyArray<ChatMessage>, earlier?: string, } | { "status": "refused", reason: HistoryRefusal, message: string, } | { "status": "failed" } & StorageFailure;
+export type HistoryOutcome = { "status": "ok", conversationId: ConversationId, characterId: Identifier, messages: ReadonlyArray<ChatMessage>, earlier?: string, } | { "status": "refused", reason: HistoryRefusal, message: string, };
 
 export type HistoryRefusal = "unknown_conversation" | "invalid_page";
 
@@ -692,7 +692,7 @@ export type NotificationsBody = { on: boolean, };
  * What came of the person turning a chat's notifications on or off: kept,
  * with the chat as it now stands; or why it is not.
  */
-export type NotificationsOutcome = { "status": "ok", chat: ChatSummary, } | { "status": "refused", reason: NotificationsRefusal, message: string, } | { "status": "failed", message: string, };
+export type NotificationsOutcome = { "status": "ok", chat: ChatSummary, } | { "status": "refused", reason: NotificationsRefusal, message: string, } | { "status": "failed" } & StorageFailure;
 
 export type NotificationsRefusal = "unknown_conversation";
 
@@ -995,7 +995,7 @@ export type ReadBody = { messageId: Short, };
  * What came of the person reading a message of hers: kept in their chat,
  * whose read her phone's Messages shows; or why it is not.
  */
-export type ReadOutcome = { "status": "ok" } | { "status": "refused", reason: ReadRefusal, message: string, } | { "status": "failed", message: string, };
+export type ReadOutcome = { "status": "ok" } | { "status": "refused", reason: ReadRefusal, message: string, } | { "status": "failed" } & StorageFailure;
 
 export type ReadRefusal = "unknown_conversation" | "unknown_message";
 
@@ -1312,7 +1312,7 @@ export type StartRefusal = "unknown_character" | "gateway_stopped";
  * An ordinary failure of the home's storage, a full disk, a permission or
  * a damaged record, which the person is told and which is no bug.
  */
-export type StorageFailure = { code: string, message: string, };
+export type StorageFailure = { message: string, };
 
 /**
  * An app of the App Store as its page there says it: its tile, its
