@@ -482,7 +482,12 @@ it("phone.sleep-hers: she sets one of her sleep times by the Clock's action for 
   expect(toolResults(model.requests.at(-1)).at(-1)).toMatchObject({
     status: 'accepted',
     toolName: 'phone.use',
-    output: {answer: {windDown: '10:00 PM', wakeUp: '8:00 AM'}},
+    output: {
+      answer: {
+        windDown: {time: '10:00 PM', on: true},
+        wakeUp: {time: '8:00 AM', on: true},
+      },
+    },
   });
   expect(await wire.phone('nova')).toMatchObject({
     did: {appId: 'clock', words: 'Set her sleep times'},
@@ -792,7 +797,7 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
     id: 'clock',
     name: 'Clock',
     summary: 'Alarms, timers, and the time anywhere',
-    version: '1.1.0',
+    version: '1.2.0',
     source: 'built_in',
     messaging: false,
     icon: 'clock',

@@ -519,7 +519,7 @@ it("store.her-apps: a client reads each of her apps with the line she knows it b
       listed(
         'clock',
         'Alarms, timers, and the time anywhere',
-        '1.1.0',
+        '1.2.0',
         'built_in',
         true,
         false,
