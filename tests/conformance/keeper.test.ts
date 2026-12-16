@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {
   characterJson,
   configJson,
@@ -102,10 +102,6 @@ function journal(home: string): unknown[] {
 /** Where a request's note says she is, what is there and where else she can go. */
 function whereShe(request: ModelRequest | undefined): string | undefined {
   return systemLines(request).find(line => line.startsWith('- You are in '));
-}
-
-function dataOf(frame: Frame): Record<string, unknown> {
-  return JSON.parse(frame.data ?? '{}') as Record<string, unknown>;
 }
 
 it("keeper.keeps: a turn in which she did something in her world herself asks her world keeper nothing; once a turn in which she only wrote has ended, as the stream says first, it is asked once what her words say she did, reading her world as she left it, what she did there lately with her own going among it, the person's line for context and her message in her words; what it answers is done in her world as hers, its lines of the journal saying they were kept from her words and her own line not, the stream says her world changed, and her next turn's note finds her world so", async () => {

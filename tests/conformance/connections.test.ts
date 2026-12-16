@@ -7,10 +7,11 @@ import {sam, startAuthServer, type AuthServer} from './harness/auth-server.ts';
 import {startCatalogServer} from './harness/catalog-server.ts';
 import {inspect, startDaemon, type Daemon} from './harness/daemon.ts';
 import {
+  confirmationId,
+  dataOf,
   frameOf,
   openEvents,
   type Events,
-  type Frame,
 } from './harness/events.ts';
 import {configJson, createHome, snapshot} from './harness/home.ts';
 import {
@@ -133,10 +134,6 @@ async function askerOn(wire: Wire): Promise<Readonly<Record<string, unknown>>> {
   return phone.apps.find(app => app['id'] === 'asker') ?? {};
 }
 
-function confirmationId(frame: Frame): string {
-  return (JSON.parse(frame.data ?? '') as {readonly id: string}).id;
-}
-
 it("connections.asked: her app's question is asked through the connection the person signed it in with, by the adapter she would think with on it: the ChatGPT plan, on the home's sign-in, of the best model the plan offers until another is chosen, and the OpenAI API, on the home's key, of the model the person chose; each takes the app's instructions with the most an app is handed, and she reads the model's words", async () => {
   const {model, auth, wire} = await connected({key: true, plan: true});
 
@@ -235,7 +232,7 @@ it("connections.ask-to-sign-in: she installs an app that asks a model, its card 
   const turn = say('Get Asker and ask it.', 'sign-in');
   const install = await events.next(frameOf('confirmation_requested'));
   const installPreview = (
-    JSON.parse(install.data ?? '') as {
+    dataOf(install) as {
       readonly request: {readonly preview: {readonly app: object}};
     }
   ).request.preview;
@@ -249,7 +246,7 @@ it("connections.ask-to-sign-in: she installs an app that asks a model, its card 
 
   const denied = await events.next(frameOf('confirmation_requested'));
 
-  expect(JSON.parse(denied.data ?? '')).toMatchObject({
+  expect(dataOf(denied)).toMatchObject({
     request: {
       pluginId: 'phone',
       toolName: 'phone.sign_in',

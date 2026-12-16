@@ -14,7 +14,7 @@ import {
 } from './harness/apps.ts';
 import {startCatalogServer} from './harness/catalog-server.ts';
 import {startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
+import {confirmationId, dataOf, frameOf, openEvents} from './harness/events.ts';
 import {configJson, createHome} from './harness/home.ts';
 import {exchange, jsonFrom} from './harness/http.ts';
 import {
@@ -95,10 +95,6 @@ function toolNames(request: ModelRequest | undefined): readonly string[] {
       readonly tools: readonly {readonly function: {readonly name: string}}[];
     }
   ).tools.map(tool => tool.function.name);
-}
-
-function confirmationId(frame: Frame): string {
-  return (JSON.parse(frame.data ?? '') as {readonly id: string}).id;
 }
 
 it('store.look-through: before she opens the App Store a look at it says so; her note names it; her opening it reads the catalog and lists its apps, each with whether it is on her phone; show_app answers what one is and may do and turns her phone to its page, which a client reads as what she has in front without a request reaching the catalog; with the catalog out of reach her open says so, the store still shows what it showed, and the Clock still opens', async () => {
@@ -272,7 +268,7 @@ it('store.install-approved: phone_install asks the person first, its preview say
   const turn = say('Get a reminders app.', 'get');
   const asked = await events.next(frameOf('confirmation_requested'));
 
-  expect(JSON.parse(asked.data ?? '')).toMatchObject({
+  expect(dataOf(asked)).toMatchObject({
     characterId: 'mira',
     request: {
       pluginId: 'phone',
@@ -397,7 +393,7 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   const denied = say('Get lookup.', 'denied');
   const asked = await events.next(frameOf('confirmation_requested'));
 
-  expect(JSON.parse(asked.data ?? '')).toMatchObject({
+  expect(dataOf(asked)).toMatchObject({
     request: {
       preview: {
         kind: 'phone_app_install',

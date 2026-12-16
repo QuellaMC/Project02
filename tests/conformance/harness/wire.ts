@@ -1,6 +1,12 @@
 import {checkAnswer, type Answer} from './schema.ts';
 import type {Address} from './daemon.ts';
-import {frameOf, openEvents, type Events, type Frame} from './events.ts';
+import {
+  dataOf,
+  frameOf,
+  openEvents,
+  type Events,
+  type Frame,
+} from './events.ts';
 import {failure, within} from './wait.ts';
 
 type Decision = 'approved' | 'denied';
@@ -403,10 +409,6 @@ function turnOf(events: Events, ended: Frame, line: Line): unknown {
     }));
 
   return {...dataOf(ended), messages};
-}
-
-function dataOf(frame: Frame): Record<string, unknown> {
-  return JSON.parse(frame.data ?? '') as Record<string, unknown>;
 }
 
 /** The direct conversation of a running character, as an open answers it. */

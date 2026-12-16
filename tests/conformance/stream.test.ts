@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {fixedReplies, startDaemon} from './harness/daemon.ts';
-import {type Frame, frameOf, openEvents} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {chmod, configJson, createHome} from './harness/home.ts';
 import {
   calling,
@@ -28,10 +28,6 @@ const herChat = (id: string) => [
 const sentAt = expect.stringMatching(
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u,
 ) as string;
-
-function dataOf(frame: Frame | undefined): unknown {
-  return JSON.parse(frame?.data ?? 'null');
-}
 
 it("stream.ready-snapshot: a stream without a Last-Event-ID opens with ready, the daemon snapshot of health, waiting confirmations and pairings, running turns and the person's chats, each with its newest message as the history gives it, and none for a chat that holds none", async () => {
   const daemon = await startDaemon(createHome(), fixedReplies);

@@ -4,7 +4,13 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, own, type Frame} from './harness/events.ts';
+import {
+  dataOf,
+  frameOf,
+  openEvents,
+  own,
+  type Frame,
+} from './harness/events.ts';
 import {characterJson, configJson, createHome} from './harness/home.ts';
 import {
   calling,
@@ -97,10 +103,6 @@ const intoTheirs =
 /** A moment of hers in which she writes `text`. */
 function writes(text: string): Answer {
   return {chunks: [...visibleReply(text), finish('tool_calls')]};
-}
-
-function dataOf(frame: Frame): Record<string, unknown> {
-  return JSON.parse(frame.data ?? '{}') as Record<string, unknown>;
 }
 
 /** The messages the stream committed so far, the person's and hers, as their frames said them. */

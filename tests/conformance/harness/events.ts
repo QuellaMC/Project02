@@ -157,9 +157,7 @@ export function frameOf(
   event: string,
   pattern: object = {},
 ): (frame: Frame) => boolean {
-  return frame =>
-    frame.event === event &&
-    holds(JSON.parse(frame.data ?? 'null') as unknown, pattern);
+  return frame => frame.event === event && holds(dataOf(frame), pattern);
 }
 
 /** A frame of a turn of the character's own: one that carries no line's stamps. */
@@ -172,10 +170,18 @@ export function own(
       return false;
     }
 
-    const data = JSON.parse(frame.data ?? '{}') as Record<string, unknown>;
+    const data = dataOf(frame);
 
     return !('source' in data) && !('clientMessageId' in data);
   };
+}
+
+export function dataOf(frame: Frame | undefined): Record<string, unknown> {
+  return JSON.parse(frame?.data ?? '{}') as Record<string, unknown>;
+}
+
+export function confirmationId(frame: Frame): string {
+  return (dataOf(frame) as {readonly id: string}).id;
 }
 
 /** The next turn of Mira's own as the stream tells it, from the frame that says it running to its completion, pings left out. */

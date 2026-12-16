@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
+import {confirmationId, frameOf, openEvents} from './harness/events.ts';
 import {configJson, createHome} from './harness/home.ts';
 import {startMem0Server} from './harness/mem0-server.ts';
 import {
@@ -29,10 +29,6 @@ function systemLines(request: ModelRequest | undefined): readonly string[] {
   return messagesOf(request)
     .filter(message => message.role === 'system')
     .flatMap(message => String(message.content).split('\n'));
-}
-
-function confirmationId(frame: Frame): string {
-  return (JSON.parse(frame.data ?? '') as {readonly id: string}).id;
 }
 
 async function fingerprintOf(wire: Wire): Promise<string> {

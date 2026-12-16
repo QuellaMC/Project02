@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest';
 
 import {connector, startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Events} from './harness/events.ts';
+import {dataOf, frameOf, openEvents, type Events} from './harness/events.ts';
 import {characterJson, configJson, createHome} from './harness/home.ts';
 import {
   calling,
@@ -123,7 +123,7 @@ async function sentIn(
   const frame = await events.next(
     frameOf('chat_message', {message: {role: 'character', text}}),
   );
-  const {message, notify} = JSON.parse(frame.data ?? '{}') as {
+  const {message, notify} = dataOf(frame) as {
     message: {app: unknown};
     notify: unknown;
   };

@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest';
 
 import {connector, startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {characterJson, configJson, createHome} from './harness/home.ts';
 import {calling, reply, startModelServer} from './harness/model-server.ts';
 import {
@@ -60,10 +60,6 @@ async function userLines(wire: Wire): Promise<readonly unknown[]> {
   };
 
   return messages.filter(message => message.role === 'user');
-}
-
-function dataOf(frame: Frame): Record<string, unknown> {
-  return JSON.parse(frame.data ?? '') as Record<string, unknown>;
 }
 
 it('connectors.telegram-pairing-gate: an account the home does not know is told a pairing code and nothing it says is carried; once approved it is told it is paired and its lines are carried, and one declined is told the owner declined', async () => {

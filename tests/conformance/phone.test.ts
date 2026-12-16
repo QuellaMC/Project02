@@ -6,6 +6,7 @@ import {expect, it} from 'vitest';
 import {fileOf, quiet} from './harness/apps.ts';
 import {connector, startDaemon} from './harness/daemon.ts';
 import {
+  dataOf,
   frameOf,
   nextMoment,
   openEvents,
@@ -1072,7 +1073,7 @@ it('phone.read: a read of a message of hers is answered ok and kept in their cha
 
   const ready = await (await openEvents(daemon)).next(frameOf('ready'));
 
-  expect(JSON.parse(ready.data ?? '')).toMatchObject({
+  expect(dataOf(ready)).toMatchObject({
     chats: [{conversationId, unread: 0}],
   });
 

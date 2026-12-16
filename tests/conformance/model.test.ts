@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {configJson, createHome, sessionLog} from './harness/home.ts';
 import {
   content,
@@ -124,7 +124,7 @@ it('model.provider-errors: an error the provider sends mid-stream fails the roun
     frameOf('turn_completed', {clientMessageId: 'carried'}),
   );
 
-  expect(JSON.parse(carried.data ?? '')).toMatchObject({
+  expect(dataOf(carried)).toMatchObject({
     message: expect.stringContaining(
       'The key [redacted] was refused.',
     ) as string,

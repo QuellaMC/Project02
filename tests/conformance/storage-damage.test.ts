@@ -21,7 +21,7 @@ import {
   type Daemon,
 } from './harness/daemon.ts';
 import {startEngineServer} from './harness/engine-server.ts';
-import {frameOf, openEvents} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {
   configJson,
   createHome,
@@ -642,7 +642,7 @@ it('storage.memory-set-aside: her long-term memory that is no database is set as
     status: 'completed',
   });
   await events.next(frameOf('turn_completed', {clientMessageId: 'coffee'}));
-  expect(JSON.parse(noted.data ?? '')).toMatchObject({
+  expect(dataOf(noted)).toMatchObject({
     message:
       'Her long-term memory could not be read, so it was set aside and she starts with an empty one; the old file is kept as memory.set-aside-1.sqlite.',
   });

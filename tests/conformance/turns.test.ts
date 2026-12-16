@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {fixedReplies, startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {characterJson, chmod, configJson, createHome} from './harness/home.ts';
 import {
   headed,
@@ -21,10 +21,6 @@ import {
   wireOf,
   type Wire,
 } from './harness/wire.ts';
-
-function dataOf(frame: Frame): unknown {
-  return JSON.parse(frame.data ?? '');
-}
 
 /** The person's line `text`, from the page, as the model reads it. */
 function heard(text: string): string {
@@ -129,7 +125,7 @@ it('turns.multi-line-message: a line of several lines, CRLF and CR made LF and b
     frameOf('chat_message', {message: {role: 'user'}}),
   );
 
-  expect(JSON.parse(announced.data ?? '')).toMatchObject({
+  expect(dataOf(announced)).toMatchObject({
     message: {clientMessageId: 'lines', text: taken},
   });
 });
@@ -442,12 +438,12 @@ it('turns.fatal-turn-restart: a turn whose records or whose reply the store cann
   expect(
     events.frames
       .filter(frameOf('turn_completed', {status: 'failed'}))
-      .map(frame => JSON.parse(frame.data ?? '') as unknown),
+      .map(dataOf),
   ).toMatchObject([{clientMessageId: 'lost'}, {clientMessageId: 'fatal'}]);
   expect(
     events.frames
       .filter(frameOf('state_changed', {characterId: 'mira'}))
-      .map(frame => (JSON.parse(frame.data ?? '') as {state: string}).state),
+      .map(frame => dataOf(frame)['state']),
   ).toEqual(['failed', 'starting', 'ready', 'failed', 'starting', 'ready']);
 });
 

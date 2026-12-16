@@ -5,13 +5,13 @@ import {expect, it} from 'vitest';
 
 import {connector, startDaemon} from './harness/daemon.ts';
 import {
+  dataOf,
   frameOf,
   nextMoment,
   openEvents,
   own,
   silent,
   type Events,
-  type Frame,
 } from './harness/events.ts';
 import {
   characterJson,
@@ -92,10 +92,6 @@ async function needing(
   needsStood(home, 'the-port', 'mira', levels);
 
   return {wire, events: await openEvents(daemon)};
-}
-
-function dataOf(frame: Frame | undefined): Record<string, unknown> {
-  return JSON.parse(frame?.data ?? '{}') as Record<string, unknown>;
 }
 
 /** The request's messages after its leading system frames. */

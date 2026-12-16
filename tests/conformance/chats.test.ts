@@ -1,15 +1,11 @@
 import {expect, it} from 'vitest';
 
 import {fixedReplies, startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {createHome} from './harness/home.ts';
 import {conversationOf, converse, wireOf} from './harness/wire.ts';
 
 const hers = frameOf('chat_message', {message: {role: 'character'}});
-
-function dataOf(frame: Frame): unknown {
-  return JSON.parse(frame.data ?? '');
-}
 
 it('chats.mute: while the person has muted her chat, her message comes with notify false, and with notify true once they unmute it; chat_changed says each change of their setting, and ready says it after a restart', async () => {
   const home = createHome();

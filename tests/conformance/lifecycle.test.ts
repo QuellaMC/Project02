@@ -12,6 +12,7 @@ import {
   terminal,
 } from './harness/daemon.ts';
 import {
+  dataOf,
   frameOf,
   openEvents,
   type Events,
@@ -41,7 +42,7 @@ function characterPackage(
 
 /** The character's state in a ready frame's snapshot. */
 function snapshotState(ready: Frame, characterId: string): string | undefined {
-  const {health} = JSON.parse(ready.data ?? '') as {
+  const {health} = dataOf(ready) as {
     health: {characters: {id: string; state: string}[]};
   };
 
@@ -62,7 +63,7 @@ function statesOf(events: Events, characterId: string): string[] {
       return [];
     }
 
-    const change = JSON.parse(frame.data ?? '') as {
+    const change = dataOf(frame) as {
       characterId: string;
       state: string;
     };

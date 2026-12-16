@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
+import {confirmationId, frameOf, openEvents} from './harness/events.ts';
 import {configJson, createHome} from './harness/home.ts';
 import {
   calling,
@@ -58,10 +58,6 @@ async function asksForTone(wire: Wire, tone: string): Promise<Answer> {
   ]);
 }
 
-function parkedIn(frame: Frame): {readonly id: string} {
-  return JSON.parse(frame.data ?? '') as {readonly id: string};
-}
-
 function miraOverlay(home: string): string {
   return readFileSync(
     join(home, 'character-data', 'mira', 'config.json'),
@@ -78,7 +74,9 @@ it("confirmations.answer: an approval is heard settled by every client before th
   model.answer(await asksForTone(wire, 'pirate'), reply('Arr.'));
 
   const approved = say('Talk like a pirate.', 'pirate');
-  const {id} = parkedIn(await first.next(frameOf('confirmation_requested')));
+  const id = confirmationId(
+    await first.next(frameOf('confirmation_requested')),
+  );
 
   expect(await wire.answer(id, 'approved')).toEqual({status: 'answered'});
   expect(await approved).toMatchObject({status: 'completed'});
@@ -105,9 +103,11 @@ it("confirmations.answer: an approval is heard settled by every client before th
   model.answer(await asksForTone(wire, 'formal'), reply('Very well.'));
 
   const denied = say('Be formal.', 'formal');
-  const refused = parkedIn(await first.next(frameOf('confirmation_requested')));
+  const refused = confirmationId(
+    await first.next(frameOf('confirmation_requested')),
+  );
 
-  expect(await wire.answer(refused.id, 'denied')).toEqual({status: 'answered'});
+  expect(await wire.answer(refused, 'denied')).toEqual({status: 'answered'});
   expect(await denied).toMatchObject({status: 'completed'});
   expect(miraOverlay(home)).toBe(written);
   expect(toolResults(model.requests.at(-1)).at(-1)).toMatchObject({
@@ -123,7 +123,9 @@ it('confirmations.reconnect-finds-pending: a client that reconnects while a conf
   model.answer(await asksForTone(wire, 'pirate'), reply('Arr.'));
 
   const turn = say('Talk like a pirate.', 'pirate');
-  const {id} = parkedIn(await before.next(frameOf('confirmation_requested')));
+  const id = confirmationId(
+    await before.next(frameOf('confirmation_requested')),
+  );
   const reconnected = await openEvents(daemon);
 
   await reconnected.next(frameOf('ready', {confirmations: [{id}]}));
@@ -142,7 +144,9 @@ it('confirmations.expire: a confirmation nobody answers by its deadline settles 
 
   const sent = performance.now();
   const turn = say('Talk like a pirate.', 'pirate');
-  const {id} = parkedIn(await events.next(frameOf('confirmation_requested')));
+  const id = confirmationId(
+    await events.next(frameOf('confirmation_requested')),
+  );
 
   await events.next(
     frameOf('confirmation_settled', {
@@ -167,7 +171,9 @@ it("confirmations.approval-window: an approval that comes after the tool's five-
   model.answer(await asksForTone(wire, 'pirate'), reply('Arr.'));
 
   const turn = say('Talk like a pirate.', 'pirate');
-  const {id} = parkedIn(await events.next(frameOf('confirmation_requested')));
+  const id = confirmationId(
+    await events.next(frameOf('confirmation_requested')),
+  );
   const asked = performance.now();
   // A stream opened after the request pings six seconds on: the clock that
   // puts the approval past the tool's execution timeout.
@@ -189,7 +195,9 @@ it('confirmations.cancelled-stopped: stopping the daemon while a confirmation wa
   model.answer(await asksForTone(wire, 'pirate'), reply('Never mind.'));
 
   const turn = say('Talk like a pirate.', 'pirate');
-  const {id} = parkedIn(await events.next(frameOf('confirmation_requested')));
+  const id = confirmationId(
+    await events.next(frameOf('confirmation_requested')),
+  );
   const stopped = performance.now();
 
   daemon.signal('SIGINT');

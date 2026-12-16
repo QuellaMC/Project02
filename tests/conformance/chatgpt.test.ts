@@ -11,6 +11,7 @@ import {
 } from './harness/auth-server.ts';
 import {inspect, startDaemon} from './harness/daemon.ts';
 import {
+  dataOf,
   frameOf,
   openEvents,
   type Events,
@@ -59,11 +60,8 @@ function told(chatgpt: object): (frame: Frame) => boolean {
 
 /** The home's sign-in as a frame of health says it. */
 function signInIn(frame: Frame): unknown {
-  return (
-    JSON.parse(frame.data ?? '') as {
-      readonly health: {readonly chatgpt: unknown};
-    }
-  ).health.chatgpt;
+  return (dataOf(frame) as {readonly health: {readonly chatgpt: unknown}})
+    .health.chatgpt;
 }
 
 /** The home's sign-in as health says it now. */
@@ -137,7 +135,7 @@ it('chatgpt.waiting-told-again: while a code waits, health and the ready frame o
 
   const later = await openEvents(daemon);
 
-  expect(JSON.parse((await later.next(() => true)).data ?? '')).toMatchObject({
+  expect(dataOf(await later.next(() => true))).toMatchObject({
     health: {chatgpt: waiting},
   });
 });

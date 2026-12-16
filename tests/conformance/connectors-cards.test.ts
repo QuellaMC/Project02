@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {connector, startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Events} from './harness/events.ts';
+import {dataOf, frameOf, openEvents, type Events} from './harness/events.ts';
 import {configJson, createHome} from './harness/home.ts';
 import {calling, reply, startModelServer} from './harness/model-server.ts';
 import {
@@ -90,9 +90,7 @@ async function asksToSet(wire: Wire, fieldName: string, value: string) {
 }
 
 async function nextParked(events: Events): Promise<Parked> {
-  return JSON.parse(
-    (await events.next(frameOf('confirmation_requested'))).data ?? '',
-  ) as Parked;
+  return dataOf(await events.next(frameOf('confirmation_requested'))) as Parked;
 }
 
 /** A card's words with what its deadline has left, which the wall clock decides as the card is written, shown as `…`. */
