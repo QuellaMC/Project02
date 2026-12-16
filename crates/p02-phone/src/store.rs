@@ -69,10 +69,6 @@ pub(crate) fn app() -> App {
 impl Phone {
     /// Keeps `catalog`, which the App Store read as she opened it, in
     /// `files` in place of what it kept: its view shows its list again.
-    ///
-    /// # Errors
-    ///
-    /// The store's, when it fails.
     pub fn keep_catalog(
         &self,
         files: &mut dyn LeasedFiles,
@@ -137,10 +133,6 @@ pub(crate) fn screen(kept: &Kept, on_phone: &[Listed]) -> Screen {
 /// What `show_app` answers of the app `input` names, her phone's apps
 /// being `on_phone`, and what the store keeps after it: that app's page
 /// open.
-///
-/// # Errors
-///
-/// The store's words for an app it does not list, naming those it does.
 pub(crate) fn show(
     kept: &Kept,
     on_phone: &[Listed],

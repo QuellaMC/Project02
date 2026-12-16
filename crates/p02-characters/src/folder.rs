@@ -63,9 +63,7 @@ enum Fault {
 
 /// The files of `folder` among `files`, a package's folder of text files by
 /// `rule`, in the order of their names by their bytes, each read when it is
-/// reached; none when there is no such folder. A fault is at the folder
-/// when it is not one, cannot be read or holds too many files, and else at
-/// the first entry, in that order, that breaks the rule.
+/// reached; none when there is no such folder.
 pub(crate) fn folder_files(
     files: &impl PackageFiles,
     folder: &str,

@@ -13,10 +13,6 @@ const REMOVE: &str = "storage.remove takes a key, which is text";
 
 /// `storage`: an object of `host`'s functions that read what its script
 /// keeps under its keys, and change it unless the call only reads.
-///
-/// # Errors
-///
-/// The engine's, when it cannot make it.
 pub fn storage<'js, H: Host>(host: &Rc<H>, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     object(
         host,

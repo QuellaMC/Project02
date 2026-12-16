@@ -83,7 +83,6 @@ impl Now {
     /// The Unix epoch in UTC, in the person's calendar: the time of a
     /// script's first run, when it is made, before any call gives it one.
     #[must_use]
-    #[expect(clippy::missing_panics_doc, reason = "the epoch is a moment")]
     pub fn epoch() -> Self {
         Self::new(
             Timestamp::from_unix_millis(0).expect("the epoch is a moment"),
@@ -112,10 +111,6 @@ impl Now {
 
 /// `time`: an object of `host`'s functions that read the time its call is
 /// given.
-///
-/// # Errors
-///
-/// The engine's, when it cannot make it.
 pub fn time<'js, H: Host>(host: &Rc<H>, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     object(
         host,

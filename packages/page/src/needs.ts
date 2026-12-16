@@ -1,8 +1,7 @@
 /**
  * Her needs in the settings window: which pages show them, what her Needs
  * page shows of what the daemon last said of them, and how each read, and
- * the person's switch and speeds, land in the window. Every word the person
- * reads of a need is the daemon's; the page works none of them out.
+ * the person's switch and speeds, land in the window.
  * Nothing here touches the DOM or reads a clock.
  */
 import type {GatewayEvent, Need, NeedsOutcome} from '@project02/wire/contract';

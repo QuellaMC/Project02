@@ -27,7 +27,7 @@ export default {
       comment:
         'packages/wire/src/client and the page under packages/page are ' +
         'clients of the wire: they may import only wire/src/contract (the ' +
-        'contract the Rust types generate, which value-imports nothing), ' +
+        'contract the Rust types generate), ' +
         'wire/src/client and one another — type-only imports included — ' +
         'so whatever a client does, it does over the wire.',
       severity: 'error',

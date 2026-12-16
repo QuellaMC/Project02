@@ -51,12 +51,6 @@ pub struct CatalogApp {
 impl Catalog {
     /// The catalog `document` holds. An entry that does not keep the rules
     /// is passed over, and the rest kept.
-    ///
-    /// # Errors
-    ///
-    /// [`CatalogError::NotACatalog`] for a document that is no JSON, or not
-    /// of the format this phone reads; [`CatalogError::TooLarge`] for one
-    /// that lists more apps than the phone reads.
     pub fn read(document: &[u8]) -> Result<Self, CatalogError> {
         let document: Value =
             serde_json::from_slice(document).map_err(|_| CatalogError::NotACatalog)?;
@@ -183,10 +177,6 @@ impl Phone {
     /// must, of the id and the version listed, asking of her phone what
     /// the catalog says it asks. It is made once, as every app her phone
     /// runs is.
-    ///
-    /// # Errors
-    ///
-    /// [`CatalogError::NotTheApp`], saying how it is not.
     pub fn judge(&self, app: &CatalogApp, text: &str) -> Result<Arc<App>, CatalogError> {
         let not_the_app = |why: String| CatalogError::NotTheApp {
             name: app.name.clone(),

@@ -111,10 +111,6 @@ pub struct BlankContextTextError;
 
 impl RuntimeNote {
     /// A note the runtime writes itself.
-    ///
-    /// # Errors
-    ///
-    /// [`BlankContextTextError`] when `text` is blank.
     pub fn new(id: Identifier, text: impl Into<String>) -> Result<Self, BlankContextTextError> {
         Ok(Self {
             id,

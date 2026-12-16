@@ -63,10 +63,6 @@ impl Calendar {
     /// that is `begins` in that year; without one, it is the `begins`
     /// nearest to `today`, before or after it.
     #[must_use]
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "the first day of a world without a year is chosen among three years"
-    )]
     pub fn begun(begins: Begins, today: Date) -> Self {
         let first = match begins.year {
             Some(year) => begins.in_year(year),

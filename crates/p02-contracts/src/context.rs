@@ -122,10 +122,6 @@ impl HookContext {
     }
 
     /// The turn the hook serves.
-    ///
-    /// # Errors
-    ///
-    /// [`PluginError`] in `onShutdown`, which serves her end, not a turn.
     pub fn turn(&self) -> Result<&TurnIdentity, PluginError> {
         self.turn
             .as_deref()

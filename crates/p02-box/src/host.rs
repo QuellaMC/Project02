@@ -28,10 +28,6 @@ pub trait Host: 'static {
 
     /// The global: an object of the host's functions, as [`object`] makes
     /// them.
-    ///
-    /// # Errors
-    ///
-    /// The engine's, when it cannot make it.
     fn global<'js>(self: &Rc<Self>, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>>;
 
     /// What the script keeps under its keys: a copy, which the call's
@@ -52,10 +48,6 @@ pub trait Host: 'static {
     }
 
     /// Refuses `function` when the call only reads.
-    ///
-    /// # Errors
-    ///
-    /// A `TypeError` that says why, when the call only reads.
     fn writes(&self, ctx: &Ctx<'_>, function: impl Display) -> rquickjs::Result<()> {
         match self.only_reads() {
             None => Ok(()),
@@ -71,10 +63,6 @@ pub trait Host: 'static {
 pub type Method<H> = for<'js> fn(&H, &Ctx<'js>, &[Value<'js>]) -> rquickjs::Result<Value<'js>>;
 
 /// An object whose functions are `methods` of `host`.
-///
-/// # Errors
-///
-/// The engine's, when it cannot make it.
 pub fn object<'js, H: Host>(
     host: &Rc<H>,
     ctx: &Ctx<'js>,
@@ -97,12 +85,6 @@ pub fn object<'js, H: Host>(
 
 /// The argument as `T` reads it from JSON, an absent or undefined one as
 /// `null`.
-///
-/// # Errors
-///
-/// One JSON cannot hold, or `T` does not take, is refused with a
-/// `TypeError` saying `takes`, what the function takes; and the engine's,
-/// when it fails.
 pub fn argument<'js, T: DeserializeOwned>(
     ctx: &Ctx<'js>,
     value: Option<&Value<'js>>,
@@ -126,16 +108,6 @@ pub(crate) fn named<H: Host>(words: &str) -> impl Display {
 }
 
 /// `value` as the script meets it.
-///
-/// # Errors
-///
-/// The engine's, when it fails.
-///
-/// # Panics
-///
-/// When `value` does not serialize, which a host's own values always do:
-/// only a map with keys that are not text, or a `Serialize` that fails by
-/// itself, could.
 pub fn to_script<'js>(ctx: &Ctx<'js>, value: &impl Serialize) -> rquickjs::Result<Value<'js>> {
     ctx.json_parse(serde_json::to_string(value).expect("a host's own values are JSON"))
 }

@@ -32,11 +32,6 @@ const SEARCH_SESSION_LIMIT: u32 = 3;
 const READ_WINDOW: u32 = 8;
 
 /// The package's factory: it reads no config.
-///
-/// # Errors
-///
-/// [`PluginError`] when a tool of the package is refused, which no build
-/// of the daemon ships.
 pub fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> {
     Ok(Arc::new(SessionHistoryPlugin {
         tools: tools::provided()?,

@@ -217,10 +217,6 @@ fn described(problems: &[&PackageDiagnostic]) -> String {
 
 impl Discovery {
     /// The character published as `id`, or why there is none.
-    ///
-    /// # Errors
-    ///
-    /// [`FindCharacterError`] saying why there is no such character.
     pub fn find(&self, id: &str) -> Result<&CharacterDefinition, FindCharacterError<'_>> {
         if let Some(character) = self
             .characters
@@ -260,11 +256,6 @@ impl Discovery {
     /// the home's packages, published or not, has her id in other capital
     /// letters, since one of the two would be left unpublished; installed
     /// when a package of her very id is published; new otherwise.
-    ///
-    /// # Errors
-    ///
-    /// [`IdTaken`] naming the folder whose id differs from hers only by
-    /// case.
     pub fn standing(&self, character: &CharacterDefinition) -> Result<Standing, IdTaken> {
         let id = &character.profile.id;
 

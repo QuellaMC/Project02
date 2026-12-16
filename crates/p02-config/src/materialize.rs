@@ -38,11 +38,6 @@ pub enum MaterializeError {
 /// it nothing to merge. Her data directory is made only once both
 /// documents are known to be readable, and a lock another writer holds is
 /// waited for as long as `wait` while it changes hands.
-///
-/// # Errors
-///
-/// [`MaterializeError`] when a document cannot be read, or the store
-/// fails.
 pub fn materialize(
     home: &Home,
     sections: &Sections,

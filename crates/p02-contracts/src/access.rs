@@ -24,11 +24,6 @@ pub enum AccessMapError {
 impl AccessMap {
     /// Reads an authored access map: absent is empty, and every key must
     /// name an access and every value a level.
-    ///
-    /// # Errors
-    ///
-    /// [`AccessMapError`] for a value that is not an object, a key that
-    /// names no access, or a value that is not a level.
     pub fn from_json(value: Option<&Value>) -> Result<Self, AccessMapError> {
         let Some(value) = value else {
             return Ok(Self::default());

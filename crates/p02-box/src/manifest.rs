@@ -37,10 +37,6 @@ impl Itself<'_> {
     /// macOS and Windows, would give two ids one file; a name that is not
     /// blank; a summary of one line that is not blank; a version of three
     /// numbers; and an icon and a tint that are not blank.
-    ///
-    /// # Errors
-    ///
-    /// [`MemberError`] for the first rule it breaks, in that order.
     pub fn check(&self) -> Result<(), MemberError> {
         if self.id.as_str() != self.id.collision_key() {
             return Err(MemberError::IdCase);
@@ -78,10 +74,6 @@ impl fmt::Display for MemberError {
 impl std::error::Error for MemberError {}
 
 /// Refuses `text`, what the manifest holds at `place`, when it is blank.
-///
-/// # Errors
-///
-/// [`MemberError::Blank`] when it is.
 pub fn not_blank(place: &str, text: &str) -> Result<(), MemberError> {
     if is_blank(text) {
         Err(MemberError::Blank(place.to_owned()))
@@ -92,10 +84,6 @@ pub fn not_blank(place: &str, text: &str) -> Result<(), MemberError> {
 
 /// Refuses `text`, what the manifest holds at `place`, unless it is one
 /// line that is not blank.
-///
-/// # Errors
-///
-/// [`MemberError::NotOneLine`] when it is not.
 pub fn one_line(place: &str, text: &str) -> Result<(), MemberError> {
     if is_one_line(text) {
         Ok(())

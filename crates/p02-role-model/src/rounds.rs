@@ -229,10 +229,6 @@ impl<'a> Rounds<'a> {
     /// The sink hears the round begin as its request goes out, and end once
     /// its answer is judged and what it said is committed, however it ends,
     /// before the calls it made run.
-    ///
-    /// # Errors
-    ///
-    /// The sink's error, as soon as one of its calls fails.
     pub async fn run<S: TurnSink>(
         &mut self,
         adapter: &dyn RoleModelAdapter,

@@ -78,11 +78,6 @@ struct Installing {
 /// where her phone holds no version of it as new, and its file is then
 /// fetched and judged: no request is made under a lease, and nothing is
 /// written.
-///
-/// # Errors
-///
-/// [`PluginError`] when her phone could not be read, or the judging could
-/// not run.
 pub async fn installable(
     phone: &'static Phone,
     chats: &dyn Chats,

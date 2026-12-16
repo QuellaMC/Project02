@@ -70,9 +70,6 @@ pub struct ObservedOn(String);
 pub struct ParseObservedOnError;
 
 impl ObservedOn {
-    /// # Errors
-    ///
-    /// [`ParseObservedOnError`] when `text` is not shaped `YYYY-MM-DD`.
     pub fn parse(text: &str) -> Result<Self, ParseObservedOnError> {
         let shaped = text.len() == 10
             && text.bytes().enumerate().all(|(at, byte)| match at {

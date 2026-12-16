@@ -44,11 +44,6 @@ pub enum ToolDefinitionError {
 
 impl ProvidedTool {
     /// A tool whose calls run one at a time and act without approval.
-    ///
-    /// # Errors
-    ///
-    /// [`ToolDefinitionError`] when the description is blank or the name
-    /// is a built-in tool's.
     pub fn new(
         name: Identifier,
         description: impl Into<String>,
@@ -129,9 +124,6 @@ pub struct ToolCallId(String);
 pub struct ParseToolCallIdError;
 
 impl ToolCallId {
-    /// # Errors
-    ///
-    /// [`ParseToolCallIdError`] when `value` is empty.
     pub fn new(value: &str) -> Result<Self, ParseToolCallIdError> {
         if value.is_empty() {
             Err(ParseToolCallIdError)
@@ -172,11 +164,6 @@ pub struct ToolCall {
 
 impl ToolCall {
     /// A call of `tool` with `input`, which the tool's contract judges.
-    ///
-    /// # Errors
-    ///
-    /// [`ToolInputRejection`] naming the field and the rule `input`
-    /// breaks, which the model is told.
     pub fn new(
         call_id: ToolCallId,
         tool: &ProvidedTool,

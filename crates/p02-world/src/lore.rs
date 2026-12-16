@@ -52,10 +52,6 @@ impl Passage {
     /// title on the first line, the words that bring it to mind on the
     /// second, separated by commas, and the passage after them, without the
     /// white space at its two ends. A line may end as Windows ends one.
-    ///
-    /// # Errors
-    ///
-    /// [`PassageError`] naming the first rule `text` breaks.
     pub fn made(name: &str, text: &str) -> Result<Self, PassageError> {
         let text = text.replace("\r\n", "\n");
         let mut lines = text.splitn(3, '\n');

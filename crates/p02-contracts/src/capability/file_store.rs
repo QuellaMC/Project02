@@ -15,72 +15,36 @@ pub const TEXT_FILE_KIB: usize = 256;
 pub trait FileStoreBackend: Send + Sync + fmt::Debug {
     /// Takes the lease, waiting no later than `deadline`; the lease is held
     /// until the returned files are dropped.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Store`] when the lease cannot be had in time or the
-    /// store cannot be read.
     fn lease(&self, deadline: std::time::Instant) -> Result<Box<dyn LeasedFiles + '_>, StoreError>;
 }
 
 /// The store's files while its lease is held. Paths are relative to the
 /// store, and the store refuses one that leaves it or names its own files.
 pub trait LeasedFiles: fmt::Debug {
-    /// # Errors
-    ///
-    /// [`StoreError::Store`] for an unsafe path or a document that is not JSON.
     fn read_json(&self, path: &str) -> Result<Option<Value>, StoreError>;
 
-    /// # Errors
-    ///
-    /// [`StoreError::Store`] for an unsafe path or a damaged log.
     fn read_jsonl(&self, path: &str) -> Result<Vec<Value>, StoreError>;
 
     /// How many lines `read_jsonl` reads of the log, counted without
     /// reading them as values. A log is only appended to, so its count
     /// grows with every line and never falls back.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Store`] for an unsafe path or a log that cannot be read.
     fn count_jsonl(&self, path: &str) -> Result<u64, StoreError>;
 
     /// A text file whole, or `None` when there is none at `path`.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Store`] for an unsafe path or a file that is no text
-    /// the store keeps.
     fn read_text(&self, path: &str) -> Result<Option<String>, StoreError>;
 
     /// Replaces a document whole, so a crash leaves the old one or the new.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Store`] for an unsafe path or a failed write.
     fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError>;
 
-    /// # Errors
-    ///
-    /// [`StoreError::Store`] for an unsafe path or a failed write.
     fn append_jsonl(&mut self, path: &str, value: &Value) -> Result<(), StoreError>;
 
     /// Replaces a text file whole, so a crash leaves the old text or the
     /// new.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Store`] for an unsafe path, text longer than the store
-    /// keeps, or a failed write.
     fn write_text(&mut self, path: &str, text: &str) -> Result<(), StoreError>;
 
     /// Removes a document or a text file; a log is only appended to. Nothing
     /// at `path` is no failure, so a removal a crash cut short can be done
     /// again.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Store`] for an unsafe path or a failed removal.
     fn remove(&mut self, path: &str) -> Result<(), StoreError>;
 }
 
@@ -153,12 +117,6 @@ impl FileStore {
     /// Runs `operation` under the store's lease, so a read-modify-write
     /// sees only what it read itself. The operation is synchronous and does
     /// disk work, so a hook runs it on a blocking thread.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Cancelled`] when the hook was cancelled, the
-    /// backend's error when the lease cannot be had, or what `operation`
-    /// returns.
     pub fn with_lease<T>(
         &self,
         operation: impl FnOnce(&mut LeasedStore<'_>) -> Result<T, StoreError>,
@@ -205,72 +163,42 @@ pub struct LeasedStore<'a> {
 
 impl LeasedStore<'_> {
     /// A document, or `None` when there is none at `path`.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Cancelled`], or the store's own error.
     pub fn read_json(&self, path: &str) -> Result<Option<Value>, StoreError> {
         self.store.check_open()?;
         self.files.read_json(path)
     }
 
-    /// # Errors
-    ///
-    /// [`StoreError::Cancelled`], or the store's own error.
     pub fn read_jsonl(&self, path: &str) -> Result<Vec<Value>, StoreError> {
         self.store.check_open()?;
         self.files.read_jsonl(path)
     }
 
-    /// # Errors
-    ///
-    /// [`StoreError::Cancelled`], or the store's own error.
     pub fn count_jsonl(&self, path: &str) -> Result<u64, StoreError> {
         self.store.check_open()?;
         self.files.count_jsonl(path)
     }
 
     /// A text file, or `None` when there is none at `path`.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Cancelled`], or the store's own error.
     pub fn read_text(&self, path: &str) -> Result<Option<String>, StoreError> {
         self.store.check_open()?;
         self.files.read_text(path)
     }
 
-    /// # Errors
-    ///
-    /// [`StoreError::Cancelled`], [`StoreError::ReadOnly`],
-    /// [`StoreError::WritesRevoked`], or the store's own error.
     pub fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
         self.store.check_writable()?;
         self.files.write_json(path, value)
     }
 
-    /// # Errors
-    ///
-    /// [`StoreError::Cancelled`], [`StoreError::ReadOnly`],
-    /// [`StoreError::WritesRevoked`], or the store's own error.
     pub fn append_jsonl(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
         self.store.check_writable()?;
         self.files.append_jsonl(path, value)
     }
 
-    /// # Errors
-    ///
-    /// [`StoreError::Cancelled`], [`StoreError::ReadOnly`],
-    /// [`StoreError::WritesRevoked`], or the store's own error.
     pub fn write_text(&mut self, path: &str, text: &str) -> Result<(), StoreError> {
         self.store.check_writable()?;
         self.files.write_text(path, text)
     }
 
-    /// # Errors
-    ///
-    /// [`StoreError::Cancelled`], [`StoreError::ReadOnly`],
-    /// [`StoreError::WritesRevoked`], or the store's own error.
     pub fn remove(&mut self, path: &str) -> Result<(), StoreError> {
         self.store.check_writable()?;
         self.files.remove(path)

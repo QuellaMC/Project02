@@ -383,10 +383,6 @@ impl NeedsDefinitionError {
 impl NeedsDefinition {
     /// Reads `value`, a descriptor's `needs`. What it holds that needs do
     /// not know is not read, nor is a ratio of a need she does not have.
-    ///
-    /// # Errors
-    ///
-    /// [`NeedsDefinitionError`] naming the first rule `value` breaks.
     pub fn from_value(value: &Value) -> Result<Self, NeedsDefinitionError> {
         let needs = value.as_object().ok_or(NeedsDefinitionError::NotAnObject)?;
         let mut own: Vec<OwnNeed> = Vec::new();
@@ -474,8 +470,6 @@ impl NeedsDefinition {
         }
     }
 
-    /// Whether `name`, of what she uses or starts doing, holds a word the
-    /// need of her own of id `id` is eased by, in any case.
     pub(crate) fn eases(&self, id: &str, name: &str) -> bool {
         let name = name.to_lowercase();
 

@@ -121,11 +121,6 @@ pub enum EvidenceError {
 impl Evidence {
     /// Stamps a note with the turn it belongs to, the plugin it is about
     /// and the labels it carries.
-    ///
-    /// # Errors
-    ///
-    /// [`EvidenceError`] when the summary is blank, a source is refused, or
-    /// the record is past the JSON limits.
     pub fn new(
         identity: EventIdentity,
         plugin_id: Identifier,

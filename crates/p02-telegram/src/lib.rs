@@ -44,10 +44,6 @@ pub struct Options {
 
 impl Options {
     /// The connector of the home at `home`, on Telegram's own Bot API.
-    ///
-    /// # Panics
-    ///
-    /// Never: Telegram's own address is a base URL.
     #[must_use]
     pub fn new(home: PathBuf) -> Self {
         Self {

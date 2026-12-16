@@ -12,14 +12,8 @@ use tokio_util::sync::CancellationToken;
 /// skipped, and every batch agrees with a prefix of the log.
 /// The store crate implements it.
 pub trait SessionHistoryFeed: Send + Sync + fmt::Debug {
-    /// # Errors
-    ///
-    /// [`SessionHistoryError::Feed`] when the catalog cannot be read.
     fn list_sessions(&self) -> Result<SessionListing, SessionHistoryError>;
 
-    /// # Errors
-    ///
-    /// [`SessionHistoryError::Feed`] when the session cannot be read.
     fn read_messages(&self, request: &ReadMessages) -> Result<MessageBatch, SessionHistoryError>;
 }
 
@@ -45,19 +39,11 @@ impl SessionHistory {
         Self { feed, cancellation }
     }
 
-    /// # Errors
-    ///
-    /// [`SessionHistoryError::Cancelled`] when the hook was cancelled, or
-    /// the feed's error.
     pub fn list_sessions(&self) -> Result<SessionListing, SessionHistoryError> {
         self.check_open()?;
         self.feed.list_sessions()
     }
 
-    /// # Errors
-    ///
-    /// [`SessionHistoryError::Cancelled`] when the hook was cancelled, or
-    /// the feed's error.
     pub fn read_messages(
         &self,
         request: &ReadMessages,

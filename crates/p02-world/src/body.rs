@@ -769,9 +769,6 @@ mod tests {
         Timestamp::new(moment).unwrap()
     }
 
-    /// What Mira's package says of her needs: hunger grows half again as
-    /// quickly for her, and she has a sweet tooth of her own, which grows
-    /// twice as quickly as its twelve hours say.
     fn package() -> NeedsDefinition {
         NeedsDefinition::from_value(&json!({
             "ratios": {"hunger": 1.5, "sweet-tooth": 2},

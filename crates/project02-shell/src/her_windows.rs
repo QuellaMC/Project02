@@ -229,10 +229,8 @@ impl Memory {
     /// Remembers `now` of `hers`, and once that changed replaces its file
     /// with it, whole, making the folder when it is not there yet.
     ///
-    /// # Errors
-    ///
-    /// The `io::Error` of the step that failed; the file is as it was,
-    /// while the app remembers `now` until it ends.
+    /// If it fails, the file is as it was, while the app remembers `now`
+    /// until it ends.
     pub fn keep(&mut self, hers: HerWindow, now: Remembered) -> io::Result<()> {
         if self.of(hers) == now {
             return Ok(());

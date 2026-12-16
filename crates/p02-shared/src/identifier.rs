@@ -23,9 +23,6 @@ impl Identifier {
     /// The longest an identifier can be, in characters and in bytes alike.
     pub const MAX_LEN: usize = 128;
 
-    /// # Errors
-    ///
-    /// [`ParseIdentifierError`] when `value` is not in the pattern.
     pub fn new(value: &str) -> Result<Self, ParseIdentifierError> {
         let mut bytes = value.bytes();
         let in_pattern = value.len() <= Self::MAX_LEN

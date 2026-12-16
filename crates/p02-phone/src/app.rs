@@ -39,13 +39,6 @@ impl App {
     /// The app that `text`, its one file, makes. The script runs once, on
     /// an empty phone that only reads, and its manifest is what it exports
     /// as `manifest`.
-    ///
-    /// # Errors
-    ///
-    /// [`PackageError`] for the first rule it breaks: a script that does
-    /// not run, exports no manifest of plain data or no function for
-    /// `screen` or for an action, or a manifest that breaks a rule of its
-    /// own.
     pub fn new(text: &str) -> Result<Self, PackageError> {
         let host = Host::new(Kept::default(), Now::epoch(), Access::ReadOnly, None);
         let exports = p02_box::exports(text, &host)

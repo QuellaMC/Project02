@@ -166,10 +166,6 @@ impl WorldDefinition {
     /// date it begins when it says one, and its places. What it holds that a
     /// world does not know is not read, and it says nothing of the world's
     /// plugins or its lore, the files beside it.
-    ///
-    /// # Errors
-    ///
-    /// [`WorldDefinitionError`] naming the first rule `value` breaks.
     pub fn from_value(value: &Value) -> Result<Self, WorldDefinitionError> {
         let world = value.as_object().ok_or(WorldDefinitionError::NotAnObject)?;
         let id = lowercase_id(world.get("id")).ok_or(WorldDefinitionError::InvalidId)?;

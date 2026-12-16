@@ -58,10 +58,6 @@ pub struct DaemonToken(String);
 pub struct ParseDaemonTokenError;
 
 impl DaemonToken {
-    /// # Errors
-    ///
-    /// [`ParseDaemonTokenError`] when `value` is empty or holds anything but
-    /// ASCII letters, digits, `-`, `.`, `_` and `~`.
     pub fn new(value: &str) -> Result<Self, ParseDaemonTokenError> {
         let unreserved = |byte: u8| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte);
 
@@ -119,11 +115,6 @@ pub enum ReadDaemonRecordError {
 
 /// Reads the daemon record of the home at `home`: `None` when there is
 /// none.
-///
-/// # Errors
-///
-/// [`ReadDaemonRecordError`] when something is there that cannot be read,
-/// or is not a daemon record.
 pub fn read_daemon_record(home: &Path) -> Result<Option<DaemonRecord>, ReadDaemonRecordError> {
     let path = home.join(DAEMON_RECORD_FILE);
     let text = match read_text_lossy(&path) {

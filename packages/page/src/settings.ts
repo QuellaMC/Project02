@@ -463,7 +463,7 @@ export const changedElsewhere =
  * How the change ended, known by its ticket: a later change is waiting on
  * nothing this one can answer. `applied`: the text sent is done with, a
  * newer word typed meanwhile stays to be saved, as does what a list holds
- * that it did not send, and the check shows; the view stays as it was
+ * that it did not send; the view stays as it was
  * read, and the session lands the answer with a view read after it. A
  * refusal, or a write the daemon could not make, is said at its row in
  * the daemon's words with the person's text kept; a click has no text to
