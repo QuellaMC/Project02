@@ -14,7 +14,7 @@ use p02_role_model::{
     Person, Recollection, line_heading_of, newest_turns_within, select_history_window,
     summarizer_instructions,
 };
-use p02_shared::error_chain;
+use p02_shared::{error_chain, within};
 use p02_store::{ConversationHistory, Summarizer, SummaryProvider};
 
 use crate::turn_log::{Disk, Mind, Next, on_disk};
@@ -33,7 +33,6 @@ const LINE_TAIL_CHARS: usize = 400;
 const QUOTED_LINE_CHARS: usize = 160;
 /// How many of the person's last lines the mechanical summary quotes.
 const QUOTED_LINES: usize = 3;
-const NO_SUMMARIZER: &str = "The selected provider has no summarizer model.";
 const NO_TEXT: &str = "The summarizer returned no text.";
 
 /// The turns a continuation condenses and the turns it carries whole,
@@ -124,11 +123,10 @@ fn select(turns: &[ConversationTurn], window: NonZeroU64) -> Option<Selection<'_
 
 /// Condenses `turns`, after the `earlier` summary a continued session
 /// opened with, through the plain completion of the provider `mind` has.
-/// When the provider has no model for it, fails, or answers nothing, the
-/// mechanical summary says what it can, and the summarizer says why. Both
-/// speak of the person by the name `mind` says they go by now, and of each
-/// day in her calendar, and the provider reads each of their lines as she
-/// does, by `clock`.
+/// When the completion fails or answers nothing, the mechanical summary
+/// says what it can, and the summarizer says why. Both speak of the person
+/// by the name `mind` says they go by now, and of each day in her calendar,
+/// and the provider reads each of their lines as she does, by `clock`.
 async fn summarize(
     mind: &dyn Mind,
     turns: &[ConversationTurn],
@@ -178,7 +176,6 @@ async fn summarize(
             None => fallback(NO_TEXT),
         },
         TextCompletion::Failed { reason } => fallback(&reason),
-        TextCompletion::Unsupported => fallback(NO_SUMMARIZER),
     }
 }
 
@@ -407,7 +404,7 @@ fn mechanical_summary(
         .collect();
     let quoted = lines[lines.len().saturating_sub(QUOTED_LINES)..]
         .iter()
-        .map(|line| format!("“{}”", cut(line.text.as_str(), QUOTED_LINE_CHARS)))
+        .map(|line| format!("“{}”", within(line.text.as_str(), QUOTED_LINE_CHARS)))
         .collect::<Vec<_>>()
         .join(" · ");
     let when = if first == last {
@@ -423,25 +420,13 @@ fn mechanical_summary(
              then: {quoted}."
         )
     };
-    let section = cut(&forgotten, budget);
+    let section = within(&forgotten, budget);
     let room = budget.saturating_sub(section.chars().count() + 2);
 
     match earlier {
-        Some(earlier) if room > 0 => format!("{}\n\n{section}", cut(earlier, room)),
+        Some(earlier) if room > 0 => format!("{}\n\n{section}", within(earlier, room)),
         _ => section,
     }
-}
-
-/// `text` within `most` characters, an ellipsis marking a cut.
-fn cut(text: &str, most: usize) -> String {
-    if text.chars().count() <= most {
-        return text.to_owned();
-    }
-
-    text.chars()
-        .take(most.saturating_sub(1))
-        .chain(['…'])
-        .collect()
 }
 
 #[cfg(test)]

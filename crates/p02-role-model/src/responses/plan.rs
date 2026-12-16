@@ -43,13 +43,10 @@ const BUSY: &str = "is busy. Try again in a moment.";
 #[async_trait]
 pub trait PlanSignIn: Send + Sync + fmt::Debug {
     /// What a request carries, fresh: refreshed first when it runs out
-    /// soon. Otherwise the sentence saying why there is nothing to carry.
-    async fn fresh(&self) -> Result<PlanAccess, String>;
-
-    /// What a request carries once the service refused `refused`:
-    /// refreshed whatever its age, unless another use replaced it already.
-    /// Otherwise the sentence saying why there is nothing to carry.
-    async fn refreshed(&self, refused: &PlanAccess) -> Result<PlanAccess, String>;
+    /// soon, or, once the service refused `refused`, whatever its age,
+    /// unless another use replaced it already. Otherwise the sentence
+    /// saying why there is nothing to carry.
+    async fn access(&self, refused: Option<&PlanAccess>) -> Result<PlanAccess, String>;
 }
 
 /// What a request on a ChatGPT plan carries: the access token, and the
@@ -111,7 +108,7 @@ pub(super) async fn send(
     request: &Request,
     silence: &mut Silence,
 ) -> Sent {
-    let mut tokens = match sign_in.fresh().await {
+    let mut tokens = match sign_in.access(None).await {
         Ok(tokens) => tokens,
         Err(sentence) => return unsent(&sentence),
     };
@@ -128,7 +125,7 @@ pub(super) async fn send(
 
         match answer {
             Ok(Answer::Refused { status: 401, .. }) if !refreshed => {
-                tokens = match sign_in.refreshed(&tokens).await {
+                tokens = match sign_in.access(Some(&tokens)).await {
                     Ok(tokens) => tokens,
                     Err(sentence) => return unsent(&sentence),
                 };

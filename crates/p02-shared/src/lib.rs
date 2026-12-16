@@ -25,8 +25,8 @@ pub use fs::{
 };
 #[cfg(feature = "http")]
 pub use http::{
-    BASE_URL_RULE, BaseUrl, InvalidCredentialError, ParseBaseUrlError, credential_header,
-    http_client,
+    BASE_URL_RULE, BaseUrl, InvalidCredentialError, LazyClient, ParseBaseUrlError,
+    credential_header, http_client,
 };
 pub use identifier::{Identifier, ParseIdentifierError};
 pub use json_boundary::{
@@ -34,5 +34,5 @@ pub use json_boundary::{
     redact_object_credentials,
 };
 pub use redaction::is_credential_key;
-pub use sentence::{error_chain, error_sentence, joined, sentence};
+pub use sentence::{error_chain, error_sentence, joined, sentence, within};
 pub use sse::{SseFrame, SseFrameSplitter};

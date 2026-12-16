@@ -13,15 +13,9 @@ use p02_shared::SseFrameSplitter;
 use serde_json::{Map, Value};
 
 use crate::prompt::json_text;
-use crate::transport::{FailureCode, StreamError, malformed, provider_error, typed_event};
-
-/// A tool call as its block left it: the name the block started with, and
-/// its arguments as written, or the input it started with when none were.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Call {
-    pub(super) name: Option<String>,
-    pub(super) arguments: String,
-}
+use crate::transport::{
+    Call, FailureCode, Fold, StreamError, malformed, provider_error, typed_event,
+};
 
 /// A message at its stop: why it stopped, with the category of a decline
 /// when the service names one; its calls and its text, in block order; and
@@ -58,10 +52,12 @@ pub(super) struct MessageFold {
     output_tokens: Option<u64>,
 }
 
-impl MessageFold {
+impl Fold for MessageFold {
+    type Answer = Stopped;
+
     /// Takes the next bytes, cut anywhere: the message once an event stops
     /// it; what follows it is not read.
-    pub(super) fn push(&mut self, bytes: &[u8]) -> Result<Option<Stopped>, StreamError> {
+    fn push(&mut self, bytes: &[u8]) -> Result<Option<Stopped>, StreamError> {
         for frame in self.frames.push(bytes) {
             if let Some(data) = frame.data.as_deref()
                 && let Some(stopped) = self.take(data)?
@@ -72,7 +68,9 @@ impl MessageFold {
 
         Ok(None)
     }
+}
 
+impl MessageFold {
     fn take(&mut self, data: &str) -> Result<Option<Stopped>, StreamError> {
         let (kind, event) = typed_event(data)?;
 

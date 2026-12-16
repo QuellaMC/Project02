@@ -10,19 +10,18 @@ use std::time::Duration;
 use async_trait::async_trait;
 use p02_contracts::{
     ChatCompletionTool, ChatFunctionCall, ChatMessage, ChatToolCall, ChatToolFunction, Invocation,
-    ModelOutput, ProviderAnswer, ProviderName, RoleModelAdapter, TextCompletion,
-    TextCompletionRequest, WrittenCall, scrub_reasoning_blocks,
+    ProviderAnswer, ProviderName, RoleModelAdapter, TextCompletion, TextCompletionRequest,
 };
-use p02_shared::BaseUrl;
+use p02_shared::{BaseUrl, LazyClient};
 use reqwest::Url;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::prompt::{ToolNameMapping, json_text, provider_name, provider_names, runtime_name};
+use crate::prompt::{ToolNameMapping, json_text, provider_name, provider_names};
 use crate::transport::{
-    self, Access, BuildAdapterError, Client, Failure, FailureCode, Fault, Silence, said,
+    self, Access, BuildAdapterError, Failure, FailureCode, Fault, Silence, said,
 };
-use stream::{Completion, Flow, StreamFold};
+use stream::{Completion, StreamFold};
 
 /// What the person and a failure's words call the service.
 const NVIDIA: &str = "NVIDIA";
@@ -62,7 +61,7 @@ pub(crate) struct NvidiaAdapter {
     endpoint: Url,
     model: String,
     access: Access,
-    http: Client,
+    http: LazyClient,
     silence: Duration,
 }
 
@@ -90,16 +89,16 @@ impl NvidiaAdapter {
                 .clone()
                 .unwrap_or_else(|| DEFAULT_MODEL.to_owned()),
             access,
-            http: Client::default(),
+            http: LazyClient::default(),
             silence,
         })
     }
 
     /// Sends a round and reads its answer to the end.
     async fn exchange(&self, request: &TurnRequest) -> Result<ProviderAnswer, Fault> {
-        let http = self.http.get()?;
+        let http = self.http.get().map_err(Failure::Broken)?;
         let mut silence = Silence::start(self.silence);
-        let mut response = transport::send(
+        let response = transport::send(
             http,
             &self.endpoint,
             &self.access,
@@ -109,29 +108,21 @@ impl NvidiaAdapter {
         .await?
         .accepted()?;
         let status = response.status().as_u16();
-        let refused = |code, message| Fault {
+        let completion = transport::streamed(response, &mut silence, StreamFold::default()).await?;
+
+        answer(completion, &request.mappings).map_err(|(code, message)| Fault {
             code,
             message,
             status: Some(status),
-        };
-        let mut fold = StreamFold::default();
-
-        while let Some(chunk) = transport::next_chunk(&mut response, &mut silence).await? {
-            let flow = fold
-                .push(&chunk)
-                .map_err(|error| refused(error.code, error.message))?;
-
-            if flow == Flow::Done {
-                break;
-            }
-        }
-
-        answer(fold.finish(), &request.mappings).map_err(|(code, message)| refused(code, message))
+        })
     }
 
     /// A plain completion's text, or why there is none.
     async fn completion(&self, request: &TextCompletionRequest) -> Result<String, String> {
-        let http = self.http.get().map_err(Failure::message)?;
+        let http = self
+            .http
+            .get()
+            .map_err(|error| Failure::Broken(error).message())?;
         let mut silence = Silence::start(self.silence);
         let body = completion_request(&self.model, request);
         let response = transport::send(http, &self.endpoint, &self.access, &body, &mut silence)
@@ -143,7 +134,7 @@ impl NvidiaAdapter {
             .await
             .map_err(Failure::message)?;
 
-        completion_text(&serde_json::from_slice(&body).unwrap_or(Value::Null))
+        finished_text(&serde_json::from_slice(&body).unwrap_or(Value::Null))
     }
 }
 
@@ -158,16 +149,12 @@ impl RoleModelAdapter for NvidiaAdapter {
     }
 
     async fn complete_text(&self, request: &TextCompletionRequest) -> TextCompletion {
-        match self.completion(request).await {
-            Ok(text) => TextCompletion::Completed {
-                text,
-                provider: ProviderName::Nvidia,
-                model: Some(self.model.clone()),
-            },
-            Err(reason) => TextCompletion::Failed {
-                reason: said(NVIDIA, &self.access, &reason),
-            },
-        }
+        let text = self
+            .completion(request)
+            .await
+            .map_err(|reason| said(NVIDIA, &self.access, &reason));
+
+        transport::completed(ProviderName::Nvidia, &self.model, text)
     }
 }
 
@@ -324,45 +311,37 @@ pub(crate) fn completion_request(model: &str, request: &TextCompletionRequest) -
 
 /// The text of a completion that ended whole: a recollection cut off at
 /// the output limit would lose its newest part, which matters most.
-fn completion_text(body: &Value) -> Result<String, String> {
-    let no_text = || "completion returned no text.".to_owned();
+fn finished_text(body: &Value) -> Result<String, String> {
     let choice = body
         .get("choices")
         .and_then(|choices| choices.get(0))
-        .filter(|choice| choice.is_object())
-        .ok_or_else(no_text)?;
-    let message = choice
-        .get("message")
-        .filter(|message| message.is_object())
-        .ok_or_else(no_text)?;
+        .filter(|choice| choice.get("message").is_some_and(Value::is_object));
 
-    match choice.get("finish_reason") {
-        Some(Value::String(reason)) if TERMINAL_FINISH_REASONS.contains(&reason.as_str()) => {}
-        other => {
-            let reason = match other {
-                Some(Value::String(reason)) => reason.clone(),
-                Some(other) => other.to_string(),
-                None => "null".to_owned(),
-            };
+    if let Some(choice) = choice {
+        match choice.get("finish_reason") {
+            Some(Value::String(reason)) if TERMINAL_FINISH_REASONS.contains(&reason.as_str()) => {}
+            other => {
+                let reason = match other {
+                    Some(Value::String(reason)) => reason.clone(),
+                    Some(other) => other.to_string(),
+                    None => "null".to_owned(),
+                };
 
-            return Err(format!(
-                "completion ended with finish_reason \"{reason}\" instead of finishing."
-            ));
+                return Err(format!(
+                    "completion ended with finish_reason \"{reason}\" instead of finishing."
+                ));
+            }
         }
     }
 
-    message
-        .get("content")
-        .and_then(Value::as_str)
-        .map(|content| scrub_reasoning_blocks(content).trim().to_owned())
-        .filter(|text| !text.is_empty())
-        .ok_or_else(no_text)
+    transport::completion_text(
+        choice
+            .and_then(|choice| choice.pointer("/message/content"))
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    )
 }
 
-/// The streamed message as the model's answer, once it ended whole: its
-/// calls under the runtime's names, each call's arguments as JSON when they
-/// parse and as their text when they do not, so a bad call is refused where
-/// every other is, and its content with leaked reasoning taken out.
 fn answer(
     completion: Completion,
     mappings: &[ToolNameMapping],
@@ -382,33 +361,12 @@ fn answer(
             ));
         }
     };
-    let tool_calls = completion
-        .calls
-        .into_iter()
-        .enumerate()
-        .map(|(index, call)| {
-            let name = call.name.ok_or_else(|| {
-                (
-                    FailureCode::MalformedResponse,
-                    format!("response message.tool_calls[{index}].function.name must be a string."),
-                )
-            })?;
 
-            Ok(WrittenCall {
-                name: runtime_name(&name, mappings),
-                input: serde_json::from_str(&call.arguments)
-                    .unwrap_or(Value::String(call.arguments)),
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let text = completion
-        .content
-        .map(|content| scrub_reasoning_blocks(&content))
-        .filter(|text| !text.is_empty());
-
-    Ok(ProviderAnswer::Answered {
-        output: ModelOutput { tool_calls, text },
-        finish_reason: Some(finish_reason),
-        usage: completion.usage,
-    })
+    transport::answered(
+        completion.calls,
+        completion.content.as_deref().unwrap_or_default(),
+        finish_reason,
+        completion.usage,
+        mappings,
+    )
 }

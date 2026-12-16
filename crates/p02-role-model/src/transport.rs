@@ -5,15 +5,19 @@
 //! got no answer failed, in the words the person is told.
 
 use std::fmt;
-use std::sync::OnceLock;
 use std::time::Duration;
 
-use p02_contracts::{ProviderAnswer, ProviderFailure};
-use p02_shared::{credential_header, http_client};
+use p02_contracts::{
+    ModelOutput, ProviderAnswer, ProviderFailure, ProviderName, TextCompletion, TokenUsage,
+    WrittenCall, scrub_reasoning_blocks,
+};
+use p02_shared::credential_header;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Response, Url};
 use serde_json::{Map, Value};
 use tokio::time::Instant;
+
+use crate::prompt::{ToolNameMapping, runtime_name};
 
 /// How long the provider may say nothing, before the headers or between
 /// two chunks, unless the bound is shortened.
@@ -119,23 +123,24 @@ pub(crate) fn said(service: &str, access: &Access, what: &str) -> String {
     access.redact(format!("{service} {what}"))
 }
 
-/// The client a service's requests go by, made at the first, not with the
-/// adapter: a character's settings are judged by building one whenever
-/// they are read, and a client reads the system's certificates.
-#[derive(Debug, Default)]
-pub(crate) struct Client(OnceLock<reqwest::Client>);
+pub(crate) fn completion_text(text: &str) -> Result<String, String> {
+    Some(scrub_reasoning_blocks(text).trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| "completion returned no text.".to_owned())
+}
 
-impl Client {
-    /// The client, made now if this is the first request; one that cannot
-    /// be made fails the request as a connection that breaks does.
-    pub(crate) fn get(&self) -> Result<&reqwest::Client, Failure> {
-        if let Some(http) = self.0.get() {
-            return Ok(http);
-        }
-
-        let made = http_client().build().map_err(Failure::Broken)?;
-
-        Ok(self.0.get_or_init(|| made))
+pub(crate) fn completed(
+    provider: ProviderName,
+    model: &str,
+    text: Result<String, String>,
+) -> TextCompletion {
+    match text {
+        Ok(text) => TextCompletion::Completed {
+            text,
+            provider,
+            model: Some(model.to_owned()),
+        },
+        Err(reason) => TextCompletion::Failed { reason },
     }
 }
 
@@ -191,6 +196,46 @@ pub(crate) fn typed_event(data: &str) -> Result<(String, Map<String, Value>), St
         .to_owned();
 
     Ok((kind, event))
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Call {
+    pub(crate) name: Option<String>,
+    pub(crate) arguments: String,
+}
+
+/// Arguments that do not parse stay text, for the runtime to refuse.
+pub(crate) fn answered(
+    calls: Vec<Call>,
+    text: &str,
+    finish_reason: String,
+    usage: Option<TokenUsage>,
+    mappings: &[ToolNameMapping],
+) -> Result<ProviderAnswer, (FailureCode, String)> {
+    let tool_calls = calls
+        .into_iter()
+        .map(|call| {
+            let name = call.name.ok_or_else(|| {
+                (
+                    FailureCode::MalformedResponse,
+                    "response tool call must carry its name.".to_owned(),
+                )
+            })?;
+
+            Ok(WrittenCall {
+                name: runtime_name(&name, mappings),
+                input: serde_json::from_str(&call.arguments)
+                    .unwrap_or(Value::String(call.arguments)),
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let text = Some(scrub_reasoning_blocks(text)).filter(|text| !text.is_empty());
+
+    Ok(ProviderAnswer::Answered {
+        output: ModelOutput { tool_calls, text },
+        finish_reason: Some(finish_reason),
+        usage,
+    })
 }
 
 /// How a round ended without an answer.
@@ -381,7 +426,7 @@ pub(crate) async fn send(
 
 /// The next piece of the body, or none at its end, within the window,
 /// which the piece restarts.
-pub(crate) async fn next_chunk(
+async fn next_chunk(
     response: &mut Response,
     silence: &mut Silence,
 ) -> Result<Option<Vec<u8>>, Failure> {
@@ -397,14 +442,21 @@ pub(crate) async fn next_chunk(
     Ok(chunk.map(|bytes| bytes.to_vec()))
 }
 
-/// A streamed answer read until `push`, handed each piece of it in turn,
-/// says how it ended, or why it is no answer, under the status that
-/// answered; a body that ends first ended before it finished.
-pub(crate) async fn streamed<T>(
+pub(crate) trait Fold {
+    type Answer;
+
+    fn push(&mut self, bytes: &[u8]) -> Result<Option<Self::Answer>, StreamError>;
+
+    fn ended(&mut self) -> Option<Self::Answer> {
+        None
+    }
+}
+
+pub(crate) async fn streamed<F: Fold>(
     mut response: Response,
     silence: &mut Silence,
-    mut push: impl FnMut(&[u8]) -> Result<Option<T>, StreamError>,
-) -> Result<T, Fault> {
+    mut fold: F,
+) -> Result<F::Answer, Fault> {
     let status = response.status().as_u16();
     let refused = |code, message| Fault {
         code,
@@ -413,15 +465,20 @@ pub(crate) async fn streamed<T>(
     };
 
     while let Some(chunk) = next_chunk(&mut response, silence).await? {
-        if let Some(ended) = push(&chunk).map_err(|error| refused(error.code, error.message))? {
-            return Ok(ended);
+        if let Some(answer) = fold
+            .push(&chunk)
+            .map_err(|error| refused(error.code, error.message))?
+        {
+            return Ok(answer);
         }
     }
 
-    Err(refused(
-        FailureCode::MalformedResponse,
-        "response ended before it finished.".to_owned(),
-    ))
+    fold.ended().ok_or_else(|| {
+        refused(
+            FailureCode::MalformedResponse,
+            "response ended before it finished.".to_owned(),
+        )
+    })
 }
 
 /// The whole body, each piece within the window.

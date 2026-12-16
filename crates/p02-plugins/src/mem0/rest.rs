@@ -3,10 +3,8 @@
 //! shapes it, anything else unreadable, never an empty result; a row of
 //! it that names no memory is passed over.
 
-use std::sync::OnceLock;
-
 use p02_memory::{Message, Role, Scope};
-use p02_shared::{BaseUrl, InvalidCredentialError, credential_header, http_client};
+use p02_shared::{BaseUrl, InvalidCredentialError, LazyClient, credential_header};
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 
@@ -27,16 +25,10 @@ pub(super) struct Rest {
     dialect: Dialect,
     base: BaseUrl,
     credential: Option<(HeaderName, HeaderValue)>,
-    /// Made at the first request, not with the backend: the settings are
-    /// checked by making a backend whenever they are read, and a client
-    /// reads the system's certificates.
-    http: OnceLock<reqwest::Client>,
+    http: LazyClient,
 }
 
 impl Rest {
-    /// # Errors
-    ///
-    /// [`InvalidCredentialError`] when `api_key` cannot travel in a header.
     pub(super) fn new(
         dialect: Dialect,
         base: BaseUrl,
@@ -57,7 +49,7 @@ impl Rest {
             dialect,
             base,
             credential,
-            http: OnceLock::new(),
+            http: LazyClient::default(),
         })
     }
 
@@ -146,7 +138,9 @@ impl Rest {
         body: &Value,
     ) -> Result<Value, BackendError> {
         let mut request = self
-            .http(operation)?
+            .http
+            .get()
+            .map_err(|_| BackendError::new(operation, Failure::Unreachable))?
             .post(self.base.endpoint(path))
             .header(ACCEPT, "application/json")
             .json(body);
@@ -169,20 +163,6 @@ impl Rest {
         let bytes = response.bytes().await.map_err(|_| unreadable())?;
 
         serde_json::from_slice(&bytes).map_err(|_| unreadable())
-    }
-
-    /// The client its requests go by, made at the first; one that cannot
-    /// be made reaches no backend.
-    fn http(&self, operation: Operation) -> Result<&reqwest::Client, BackendError> {
-        if let Some(http) = self.http.get() {
-            return Ok(http);
-        }
-
-        let made = http_client()
-            .build()
-            .map_err(|_| BackendError::new(operation, Failure::Unreachable))?;
-
-        Ok(self.http.get_or_init(|| made))
     }
 }
 

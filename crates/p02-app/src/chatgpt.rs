@@ -125,33 +125,11 @@ impl Chatgpt {
         })
     }
 
-    /// The tokens, fresh: within an hour of running out they are refreshed
-    /// first, and the new ones kept before they are handed out, since
-    /// OpenAI refuses the refresh token they replace. Two uses at once
-    /// refresh once. Why there are none, when the home is not signed in or
-    /// the refresh failed.
-    pub(crate) async fn fresh(self: &Arc<Self>) -> Result<ChatgptTokens, NoTokens> {
+    async fn tokens(self: &Arc<Self>, refused: Option<&str>) -> Result<ChatgptTokens, NoTokens> {
         let _refreshing = self.refreshing.lock().await;
         let current = self.held()?;
 
-        if !needs_refresh(&current, now()) {
-            return Ok(current);
-        }
-
-        self.refresh(current).await
-    }
-
-    /// The tokens once the plan's service refused `refused`, the access
-    /// token of some: refreshed whatever their age, unless another use
-    /// replaced that one already, as [`Chatgpt::fresh`] answers otherwise.
-    pub(crate) async fn refreshed(
-        self: &Arc<Self>,
-        refused: &str,
-    ) -> Result<ChatgptTokens, NoTokens> {
-        let _refreshing = self.refreshing.lock().await;
-        let current = self.held()?;
-
-        if current.access_token != refused && !needs_refresh(&current, now()) {
+        if refused != Some(current.access_token.as_str()) && !needs_refresh(&current, now()) {
             return Ok(current);
         }
 
@@ -194,19 +172,13 @@ impl Chatgpt {
         current: &ChatgptTokens,
         refreshed: ChatgptTokens,
     ) -> Result<ChatgptTokens, NoTokens> {
-        let mut state = self.state();
-
-        match &state.tokens {
-            Some(kept) if kept == current => {}
-            Some(kept) => return Ok(kept.clone()),
-            None => return Err(NoTokens::because(SIGNED_OUT)),
-        }
-
-        self.home
-            .keep_chatgpt_sign_in(&refreshed)
-            .map_err(|error| NoTokens::because(unsaved(&error)))?;
-        state.tokens = Some(refreshed.clone());
-        Ok(refreshed)
+        self.still_held(current, |state| {
+            self.home
+                .keep_chatgpt_sign_in(&refreshed)
+                .map_err(|error| NoTokens::because(unsaved(&error)))?;
+            state.tokens = Some(refreshed.clone());
+            Ok(refreshed)
+        })
     }
 
     /// Ends the sign-in whose refresh OpenAI refused, `current`'s, unless a
@@ -214,6 +186,26 @@ impl Chatgpt {
     /// home is signed out, saying why, and its tokens leave it. It waits on
     /// the disk.
     fn ended(&self, current: &ChatgptTokens) -> Result<ChatgptTokens, NoTokens> {
+        self.still_held(current, |state| {
+            // Tokens a failed removal leaves behind are refused again at
+            // their first use after a restart, and the next sign-in
+            // replaces them.
+            let _ = self.home.forget_chatgpt_sign_in();
+
+            state.tokens = None;
+            state.failure = Some(ENDED.to_owned());
+            Err(NoTokens {
+                sentence: ENDED.to_owned(),
+                ended: true,
+            })
+        })
+    }
+
+    fn still_held(
+        &self,
+        current: &ChatgptTokens,
+        change: impl FnOnce(&mut State) -> Result<ChatgptTokens, NoTokens>,
+    ) -> Result<ChatgptTokens, NoTokens> {
         let mut state = self.state();
 
         match &state.tokens {
@@ -222,16 +214,7 @@ impl Chatgpt {
             None => return Err(NoTokens::because(SIGNED_OUT)),
         }
 
-        // Tokens a failed removal leaves behind are refused again at their
-        // first use after a restart, and the next sign-in replaces them.
-        let _ = self.home.forget_chatgpt_sign_in();
-
-        state.tokens = None;
-        state.failure = Some(ENDED.to_owned());
-        Err(NoTokens {
-            sentence: ENDED.to_owned(),
-            ended: true,
-        })
+        change(&mut state)
     }
 
     /// Waits for `code`'s approval on a task of its own, in place of any
@@ -412,13 +395,7 @@ impl Daemon {
     /// OpenAI ended the sign-in instead, every surface hears it, and the
     /// characters who think with the plan then need a model.
     async fn plan_access(&self, refused: Option<&str>) -> Result<PlanAccess, String> {
-        let chatgpt = &self.world().chatgpt;
-        let tokens = match refused {
-            None => chatgpt.fresh().await,
-            Some(refused) => chatgpt.refreshed(refused).await,
-        };
-
-        match tokens {
+        match self.world().chatgpt.tokens(refused).await {
             Ok(tokens) => Ok(PlanAccess {
                 access_token: tokens.access_token,
                 account_id: tokens.account_id,
@@ -472,13 +449,9 @@ impl PlanTokens {
 
 #[async_trait]
 impl PlanSignIn for PlanTokens {
-    async fn fresh(&self) -> Result<PlanAccess, String> {
-        self.daemon()?.plan_access(None).await
-    }
-
-    async fn refreshed(&self, refused: &PlanAccess) -> Result<PlanAccess, String> {
+    async fn access(&self, refused: Option<&PlanAccess>) -> Result<PlanAccess, String> {
         self.daemon()?
-            .plan_access(Some(&refused.access_token))
+            .plan_access(refused.map(|refused| refused.access_token.as_str()))
             .await
     }
 }
@@ -658,7 +631,7 @@ mod tests {
         home.keep_chatgpt_sign_in(&stale).unwrap();
 
         let chatgpt = Arc::new(Chatgpt::open(home.clone(), Some(base)));
-        let (first, second) = tokio::join!(chatgpt.fresh(), chatgpt.fresh());
+        let (first, second) = tokio::join!(chatgpt.tokens(None), chatgpt.tokens(None));
         let fresh = first.unwrap();
 
         assert_eq!(
@@ -715,9 +688,9 @@ mod tests {
 
         let chatgpt = Arc::new(Chatgpt::open(home.clone(), Some(base)));
 
-        assert_eq!(chatgpt.refreshed("access-0").await, Ok(kept.clone()));
+        assert_eq!(chatgpt.tokens(Some("access-0")).await, Ok(kept.clone()));
 
-        let refreshed = chatgpt.refreshed("access-1").await.unwrap();
+        let refreshed = chatgpt.tokens(Some("access-1")).await.unwrap();
 
         assert_eq!(
             (
@@ -727,7 +700,7 @@ mod tests {
             (access.as_str(), "refresh-2")
         );
         assert_eq!(
-            chatgpt.refreshed(&access).await,
+            chatgpt.tokens(Some(&access)).await,
             Err(NoTokens::because(
                 "OpenAI could not renew your ChatGPT sign-in just now (status 500). Try again \
                  in a moment."
@@ -735,7 +708,7 @@ mod tests {
         );
         assert_eq!(home.chatgpt_sign_in().unwrap(), Some(refreshed));
         assert_eq!(
-            chatgpt.refreshed(&access).await,
+            chatgpt.tokens(Some(&access)).await,
             Err(NoTokens {
                 sentence: ENDED.to_owned(),
                 ended: true,

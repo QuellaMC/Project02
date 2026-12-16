@@ -436,31 +436,21 @@ struct SignIn {
     refused: Mutex<Vec<String>>,
 }
 
-impl SignIn {
-    fn access(&self) -> Result<PlanAccess, String> {
+#[async_trait]
+impl PlanSignIn for SignIn {
+    async fn access(&self, refused: Option<&PlanAccess>) -> Result<PlanAccess, String> {
+        let mut refusals = self.refused.lock().unwrap();
+
+        refusals.extend(refused.map(|refused| refused.access_token.clone()));
+
         if self.signed_out {
             return Err("Sign in to your ChatGPT plan first.".to_owned());
         }
 
         Ok(PlanAccess {
-            access_token: format!("access-{}", self.refused.lock().unwrap().len() + 1),
+            access_token: format!("access-{}", refusals.len() + 1),
             account_id: "acct-sam".to_owned(),
         })
-    }
-}
-
-#[async_trait]
-impl PlanSignIn for SignIn {
-    async fn fresh(&self) -> Result<PlanAccess, String> {
-        self.access()
-    }
-
-    async fn refreshed(&self, refused: &PlanAccess) -> Result<PlanAccess, String> {
-        self.refused
-            .lock()
-            .unwrap()
-            .push(refused.access_token.clone());
-        self.access()
     }
 }
 

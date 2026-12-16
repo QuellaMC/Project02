@@ -10,20 +10,18 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use p02_contracts::{
-    ChatMessage, Invocation, ModelOutput, ProviderAnswer, ProviderName, RoleModelAdapter,
-    TextCompletion, TextCompletionRequest, ToolCallId, WrittenCall, scrub_reasoning_blocks,
+    ChatMessage, Invocation, ProviderAnswer, ProviderName, RoleModelAdapter, TextCompletion,
+    TextCompletionRequest, ToolCallId,
 };
-use p02_shared::BaseUrl;
+use p02_shared::{BaseUrl, LazyClient};
 use reqwest::Url;
 use reqwest::header::{HeaderName, HeaderValue};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::prompt::{
-    CallIds, ToolNameMapping, json_text, provider_name, provider_names, runtime_name,
-};
+use crate::prompt::{CallIds, ToolNameMapping, json_text, provider_name, provider_names};
 use crate::transport::{
-    self, Access, BuildAdapterError, Client, FailureCode, Fault, MAX_OUTPUT_TOKENS, Silence, said,
+    self, Access, BuildAdapterError, Failure, FailureCode, Fault, MAX_OUTPUT_TOKENS, Silence, said,
 };
 use stream::{MessageFold, Stopped};
 
@@ -112,7 +110,7 @@ pub(crate) struct AnthropicAdapter {
     fallback: bool,
     mark: Mark,
     access: Access,
-    http: Client,
+    http: LazyClient,
     silence: Duration,
 }
 
@@ -148,7 +146,7 @@ impl AnthropicAdapter {
             } else {
                 access
             },
-            http: Client::default(),
+            http: LazyClient::default(),
             silence,
         })
     }
@@ -156,14 +154,13 @@ impl AnthropicAdapter {
     /// Sends `body` and reads the message it streams back to its stop, with
     /// the status that answered; or why there is none.
     async fn ask(&self, body: &[u8]) -> Result<(Stopped, u16), Fault> {
-        let http = self.http.get()?;
+        let http = self.http.get().map_err(Failure::Broken)?;
         let mut silence = Silence::start(self.silence);
         let response = transport::send(http, &self.endpoint, &self.access, body, &mut silence)
             .await?
             .accepted()?;
         let status = response.status().as_u16();
-        let mut fold = MessageFold::default();
-        let stopped = transport::streamed(response, &mut silence, |chunk| fold.push(chunk)).await?;
+        let stopped = transport::streamed(response, &mut silence, MessageFold::default()).await?;
 
         Ok((stopped, status))
     }
@@ -185,10 +182,7 @@ impl AnthropicAdapter {
         let (stopped, _) = self.ask(&body).await.map_err(|fault| fault.message)?;
 
         stop_reason(&stopped).map_err(|(_, message)| message)?;
-
-        Some(scrub_reasoning_blocks(&stopped.text).trim().to_owned())
-            .filter(|text| !text.is_empty())
-            .ok_or_else(|| "completion returned no text.".to_owned())
+        transport::completion_text(&stopped.text)
     }
 }
 
@@ -203,16 +197,12 @@ impl RoleModelAdapter for AnthropicAdapter {
     }
 
     async fn complete_text(&self, request: &TextCompletionRequest) -> TextCompletion {
-        match self.completion(request).await {
-            Ok(text) => TextCompletion::Completed {
-                text,
-                provider: ProviderName::Anthropic,
-                model: Some(self.model.clone()),
-            },
-            Err(reason) => TextCompletion::Failed {
-                reason: said(CLAUDE, &self.access, &reason),
-            },
-        }
+        let text = self
+            .completion(request)
+            .await
+            .map_err(|reason| said(CLAUDE, &self.access, &reason));
+
+        transport::completed(ProviderName::Anthropic, &self.model, text)
     }
 }
 
@@ -536,41 +526,19 @@ fn stop_reason(stopped: &Stopped) -> Result<String, (FailureCode, String)> {
     }
 }
 
-/// The message at its stop as the model's answer, once it stopped whole:
-/// its calls under the runtime's names, each call's arguments as JSON when
-/// they parse and as their text when they do not, so a bad call is refused
-/// where every other is; its text with leaked reasoning taken out; and the
-/// tokens it took.
 fn answer(
     stopped: Stopped,
     mappings: &[ToolNameMapping],
 ) -> Result<ProviderAnswer, (FailureCode, String)> {
     let finish_reason = stop_reason(&stopped)?;
-    let tool_calls = stopped
-        .calls
-        .into_iter()
-        .map(|call| {
-            let name = call.name.ok_or_else(|| {
-                (
-                    FailureCode::MalformedResponse,
-                    "response tool_use block must carry its name.".to_owned(),
-                )
-            })?;
 
-            Ok(WrittenCall {
-                name: runtime_name(&name, mappings),
-                input: serde_json::from_str(&call.arguments)
-                    .unwrap_or(Value::String(call.arguments)),
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let text = Some(scrub_reasoning_blocks(&stopped.text)).filter(|text| !text.is_empty());
-
-    Ok(ProviderAnswer::Answered {
-        output: ModelOutput { tool_calls, text },
-        finish_reason: Some(finish_reason),
-        usage: stopped.usage,
-    })
+    transport::answered(
+        stopped.calls,
+        &stopped.text,
+        finish_reason,
+        stopped.usage,
+        mappings,
+    )
 }
 
 #[cfg(test)]

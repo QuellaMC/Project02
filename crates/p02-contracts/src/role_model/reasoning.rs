@@ -1,23 +1,3 @@
-/// The one grammar for the reasoning a model leaks into its text. A block
-/// opens on `<think …>` or `<reasoning …>`, in any case and with any blank
-/// space and attributes, and closes on the first bare closing tag of the
-/// same name; the block is dropped whole, nested tags and all. A block
-/// never closed runs to the end of the text, and a closing tag outside any
-/// block closes one the text began inside, so what came before it is
-/// dropped. What is taken out is read as never written: the text on its two
-/// sides is read again as one, so no tag is spelled across it, and what the
-/// filter passes reads back as itself. The filter can read the text in
-/// pieces; what it passed before a stray closing tag came stays passed, and
-/// only the text read whole drops it.
-#[derive(Debug, Default)]
-pub(crate) struct ReasoningFilter {
-    buffer: String,
-    open_block: Option<&'static str>,
-    /// The start of a would-be tag that the open block began inside, read
-    /// again in front of what follows the block.
-    cut: String,
-}
-
 const TAG_NAMES: [&str; 2] = ["think", "reasoning"];
 
 enum TagMatch {
@@ -35,7 +15,6 @@ enum TagMatch {
     Split {
         at: usize,
     },
-    Partial,
     None,
 }
 
@@ -43,136 +22,89 @@ enum NameMatch {
     Found(&'static str),
     /// Another `<` begins this far in, where the name had more to match.
     Cut(usize),
-    Partial,
     Absent,
 }
 
-impl ReasoningFilter {
-    #[must_use]
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    /// Takes the next piece of text and returns what of it lies outside
-    /// reasoning blocks; what could still open or close one is held until
-    /// it cannot.
-    pub(crate) fn push(&mut self, text: &str) -> String {
-        self.buffer.push_str(text);
-
-        let mut passed = String::new();
-        let mut cursor = 0;
-
-        loop {
-            let Some(offset) = self.buffer[cursor..].find('<') else {
-                if self.open_block.is_none() {
-                    passed.push_str(&self.buffer[cursor..]);
-                }
-
-                self.buffer.clear();
-                return passed;
-            };
-            let tag_start = cursor + offset;
-
-            if self.open_block.is_none() {
-                passed.push_str(&self.buffer[cursor..tag_start]);
-            }
-
-            // Inside a block nothing is read but its closing tag, so only
-            // outside one does a would-be tag wait for the tag that cuts it.
-            let (start, found) = match match_tag(&self.buffer, tag_start) {
-                TagMatch::Split { at } if self.open_block.is_none() => {
-                    cutting_tag(&self.buffer, at)
-                }
-                found => (tag_start, found),
-            };
-
-            match found {
-                TagMatch::Partial => {
-                    self.buffer.drain(..tag_start);
-                    return passed;
-                }
-                TagMatch::None | TagMatch::Split { .. } => {
-                    if self.open_block.is_none() {
-                        passed.push('<');
-                    }
-
-                    cursor = tag_start + 1;
-                }
-                TagMatch::Tag {
-                    end,
-                    closing,
-                    name,
-                    bare,
-                } => match self.open_block {
-                    None => {
-                        self.cut = self.buffer[tag_start..start].to_owned();
-
-                        if closing {
-                            passed.clear();
-                            self.read_on_after(end);
-                            cursor = 0;
-                        } else {
-                            self.open_block = Some(name);
-                            cursor = end;
-                        }
-                    }
-                    Some(open) if closing && bare && name == open => {
-                        self.open_block = None;
-                        self.read_on_after(end);
-                        cursor = 0;
-                    }
-                    Some(_) => cursor = end,
-                },
-            }
-        }
-    }
-
-    /// Drops the text up to `end`, where a tag taken out ends, and puts the
-    /// would-be tag it cut off back in front of the rest, to be read again.
-    fn read_on_after(&mut self, end: usize) {
-        let cut = std::mem::take(&mut self.cut);
-
-        self.buffer.replace_range(..end, &cut);
-    }
-
-    /// Releases what was held as text, a `<` that never became a tag; a
-    /// block left open keeps the rest.
-    #[must_use]
-    pub(crate) fn finish(self) -> String {
-        if self.open_block.is_some() {
-            String::new()
-        } else {
-            self.buffer
-        }
-    }
-}
-
-/// The text with its reasoning blocks dropped.
+/// The text with the reasoning a model leaks into it dropped, by one
+/// grammar. A block opens on `<think …>` or `<reasoning …>`, in any case
+/// and with any blank space and attributes, and closes on the first bare
+/// closing tag of the same name; the block is dropped whole, nested tags
+/// and all. A block never closed runs to the end of the text, and a closing
+/// tag outside any block closes one the text began inside, so what came
+/// before it is dropped, all but the would-be tags it cuts off. What is
+/// taken out is read as never written: the text on its two sides is read
+/// again as one, so no tag is spelled across it, and what is left reads
+/// back as itself.
 #[must_use]
 pub fn scrub_reasoning_blocks(text: &str) -> String {
-    let mut filter = ReasoningFilter::new();
-    let passed = filter.push(text);
+    let mut text = text.to_owned();
+    let mut cursor = 0;
 
-    passed + &filter.finish()
+    while let Some(offset) = text[cursor..].find('<') {
+        let tag_start = cursor + offset;
+        let (start, found) = match match_tag(&text, tag_start) {
+            TagMatch::Split { at } => cutting_tag(&text, at),
+            found => (tag_start, found),
+        };
+
+        match found {
+            TagMatch::Tag {
+                end, closing: true, ..
+            } => {
+                text.replace_range(start..end, "");
+                text.replace_range(..tag_start, "");
+                cursor = 0;
+            }
+            TagMatch::Tag { end, name, .. } => {
+                let Some(close) = block_end(&text, end, name) else {
+                    text.truncate(tag_start);
+                    break;
+                };
+
+                text.replace_range(start..close, "");
+                cursor = tag_start;
+            }
+            TagMatch::Split { .. } | TagMatch::None => cursor = tag_start + 1,
+        }
+    }
+
+    text
 }
 
-fn match_tag(buffer: &str, start: usize) -> TagMatch {
-    let mut index = skip_blank(buffer, start + 1);
+/// Inside a block nothing is read but its closing tag, so no would-be tag
+/// waits for the tag that cuts it.
+fn block_end(text: &str, from: usize, open: &str) -> Option<usize> {
+    let mut cursor = from;
 
-    if index == buffer.len() {
-        return TagMatch::Partial;
+    while let Some(offset) = text[cursor..].find('<') {
+        let tag_start = cursor + offset;
+
+        cursor = match match_tag(text, tag_start) {
+            TagMatch::Tag {
+                end,
+                closing: true,
+                name,
+                bare: true,
+            } if name == open => return Some(end),
+            TagMatch::Tag { end, .. } => end,
+            TagMatch::Split { .. } | TagMatch::None => tag_start + 1,
+        };
     }
 
-    let closing = buffer.as_bytes()[index] == b'/';
+    None
+}
+
+fn match_tag(text: &str, start: usize) -> TagMatch {
+    let mut index = skip_blank(text, start + 1);
+    let closing = text.as_bytes().get(index) == Some(&b'/');
 
     if closing {
-        index = skip_blank(buffer, index + 1);
+        index = skip_blank(text, index + 1);
     }
 
-    let name = match match_tag_name(&buffer.as_bytes()[index..]) {
+    let name = match match_tag_name(&text.as_bytes()[index..]) {
         NameMatch::Found(name) => name,
         NameMatch::Cut(offset) => return TagMatch::Split { at: index + offset },
-        NameMatch::Partial => return TagMatch::Partial,
         NameMatch::Absent => return TagMatch::None,
     };
 
@@ -180,15 +112,14 @@ fn match_tag(buffer: &str, start: usize) -> TagMatch {
 
     // Only blank space, `/` or `>` ends a tag's name: `<thinking>` and
     // `<think-aloud>` are other tags.
-    match buffer[index..].chars().next() {
-        None => return TagMatch::Partial,
+    match text[index..].chars().next() {
         Some('<') => return TagMatch::Split { at: index },
         Some(next) if next.is_whitespace() || next == '/' || next == '>' => {}
-        Some(_) => return TagMatch::None,
+        _ => return TagMatch::None,
     }
 
-    let Some(offset) = buffer[index..].find('>') else {
-        return TagMatch::Partial;
+    let Some(offset) = text[index..].find('>') else {
+        return TagMatch::None;
     };
     let tag_end = index + offset;
 
@@ -196,15 +127,15 @@ fn match_tag(buffer: &str, start: usize) -> TagMatch {
         end: tag_end + 1,
         closing,
         name,
-        bare: buffer[index..tag_end].trim().is_empty(),
+        bare: text[index..tag_end].trim().is_empty(),
     }
 }
 
 /// The tag that cuts off a run of would-be tags, each cut off by the next,
 /// and where it starts.
-fn cutting_tag(buffer: &str, mut at: usize) -> (usize, TagMatch) {
+fn cutting_tag(text: &str, mut at: usize) -> (usize, TagMatch) {
     loop {
-        match match_tag(buffer, at) {
+        match match_tag(text, at) {
             TagMatch::Split { at: next } => at = next,
             found => return (at, found),
         }
@@ -223,29 +154,26 @@ fn match_tag_name(available: &[u8]) -> NameMatch {
             return NameMatch::Found(name);
         }
 
-        match available.get(matched) {
-            None => return NameMatch::Partial,
-            Some(b'<') => return NameMatch::Cut(matched),
-            Some(_) => {}
+        if available.get(matched) == Some(&b'<') {
+            return NameMatch::Cut(matched);
         }
     }
 
     NameMatch::Absent
 }
 
-fn skip_blank(buffer: &str, start: usize) -> usize {
-    buffer[start..]
+fn skip_blank(text: &str, start: usize) -> usize {
+    text[start..]
         .char_indices()
         .find(|(_, character)| !character.is_whitespace())
-        .map_or(buffer.len(), |(offset, _)| start + offset)
+        .map_or(text.len(), |(offset, _)| start + offset)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The grammar, whole: what the judge and the adapters rely on, read
-    /// the same at every split point.
+    /// The grammar, whole: what the judge and the adapters rely on.
     const CASES: [(&str, &str); 17] = [
         ("<think>plan</think>Hello", "Hello"),
         ("a <reasoning kind=\"x\">\nplan\n</reasoning> b", "a  b"),
@@ -269,67 +197,23 @@ mod tests {
         ("<think>a</think foo>b", ""),
     ];
 
-    /// A closing tag outside any block, read whole: what came before it
-    /// was reasoning.
-    const STRAY: [(&str, &str); 3] = [
+    /// A closing tag outside any block: what came before it was reasoning.
+    const STRAY: [(&str, &str); 4] = [
         ("a </think> b", " b"),
         ("<think>a</think>b</think>", ""),
         ("plan it</think>Hello", "Hello"),
+        ("a <th</think>ink>secret", ""),
     ];
 
     #[test]
-    fn the_grammar_reads_text_the_same_whole_and_at_every_split_point() {
+    fn the_grammar_drops_each_block_and_what_is_left_reads_back_as_itself() {
         for (input, expected) in CASES {
             assert_eq!(scrub_reasoning_blocks(input), expected, "{input:?}");
             assert_eq!(scrub_reasoning_blocks(expected), expected, "{input:?}");
-
-            for split in (0..=input.len()).filter(|&split| input.is_char_boundary(split)) {
-                let mut filter = ReasoningFilter::new();
-                let passed = filter.push(&input[..split]) + &filter.push(&input[split..]);
-
-                assert_eq!(
-                    passed + &filter.finish(),
-                    expected,
-                    "{input:?} split at {split}"
-                );
-            }
         }
 
         for (input, expected) in STRAY {
             assert_eq!(scrub_reasoning_blocks(input), expected, "{input:?}");
         }
-    }
-
-    #[test]
-    fn text_before_a_tag_passes_at_once_and_only_a_possible_tag_is_held() {
-        let mut filter = ReasoningFilter::new();
-
-        assert_eq!(filter.push("hello <thi"), "hello ");
-        assert_eq!(filter.push("nk>hid"), "");
-        assert_eq!(filter.push("den</think> wor"), " wor");
-        assert_eq!(filter.push("ld <"), "ld ");
-        assert_eq!(filter.push("3"), "<3");
-        assert_eq!(filter.finish(), "");
-
-        let mut held = ReasoningFilter::new();
-
-        assert_eq!(held.push("a <thin"), "a ");
-        assert_eq!(held.finish(), "<thin");
-
-        let mut open = ReasoningFilter::new();
-
-        assert_eq!(open.push("a <think>b</thi"), "a ");
-        assert_eq!(open.finish(), "", "a block left open keeps the rest");
-
-        let mut spelled = ReasoningFilter::new();
-
-        assert_eq!(spelled.push("a <<think>plan</think>"), "a ");
-        assert_eq!(spelled.push("think>secret"), "");
-        assert_eq!(spelled.finish(), "");
-
-        let mut stray = ReasoningFilter::new();
-
-        assert_eq!(stray.push("a <th</think>ink>secret"), "");
-        assert_eq!(stray.finish(), "");
     }
 }

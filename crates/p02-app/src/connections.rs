@@ -213,10 +213,6 @@ impl PersonConnections {
         match adapter.complete_text(request).await {
             TextCompletion::Completed { text, .. } => Ok(text),
             TextCompletion::Failed { reason } => Err(Unanswered::Failed(reason)),
-            TextCompletion::Unsupported => Err(Unanswered::Failed(format!(
-                "{} cannot answer a question.",
-                account.name()
-            ))),
         }
     }
 }
