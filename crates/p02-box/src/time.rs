@@ -1,5 +1,3 @@
-//! The time a call is given, and what a host's `time` reads from it.
-
 use std::rc::Rc;
 
 use jiff::ToSpan;
@@ -20,31 +18,23 @@ const NEXT: &str = "time.next takes {hour, minute, weekdays}: an hour from 0 to 
                     (Sunday)";
 const NO_NEXT: &str = "time.next has no such time to give";
 
-/// The moment a call is made, the time zone the person is in and her
-/// world's calendar: everything `time` answers from.
 #[derive(Clone, Debug)]
 pub struct Now {
     at: Timestamp,
     clock: WallClock,
 }
 
-/// A clock's reading of a moment in a zone, in her calendar, as
-/// `time.local` answers it.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Reading {
     year: i16,
-    /// Whether her world counts its years, so that she tells one.
     counts_years: bool,
-    /// 1 to 12.
     month: i8,
     day: i8,
     hour: i8,
     minute: i8,
     second: i8,
-    /// 1, Monday, to 7, Sunday.
     weekday: i8,
-    /// The zone's IANA name, or `null` for a zone that has none.
     zone: Option<String>,
     offset_minutes: i32,
 }
@@ -73,15 +63,11 @@ impl Now {
         Self { at, clock }
     }
 
-    /// The moment it is by the system clock, where the machine's time zone
-    /// says the person is, in her `calendar`.
     #[must_use]
     pub fn system(calendar: Calendar) -> Self {
         Self::new(Timestamp::now(), WallClock::new(where_they_are(), calendar))
     }
 
-    /// The Unix epoch in UTC, in the person's calendar: the time of a
-    /// script's first run, when it is made, before any call gives it one.
     #[must_use]
     pub fn epoch() -> Self {
         Self::new(
@@ -109,8 +95,6 @@ impl Now {
     }
 }
 
-/// `time`: an object of `host`'s functions that read the time its call is
-/// given.
 pub fn time<'js, H: Host>(host: &Rc<H>, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     object(
         host,
@@ -205,8 +189,6 @@ fn next<'js, H: Host>(
     to_script(ctx, &next.as_millisecond())
 }
 
-/// `at` as a clock in `zone` reads it, in her `calendar`: the same weekday
-/// and time, on her date.
 fn reading(at: jiff::Timestamp, zone: TimeZone, calendar: Calendar) -> Reading {
     let clock = at.to_zoned(zone);
     let hers = calendar.hers(clock.datetime());
@@ -225,16 +207,12 @@ fn reading(at: jiff::Timestamp, zone: TimeZone, calendar: Calendar) -> Reading {
     }
 }
 
-/// The moment at which a clock in `zone` reads `wanted`. A time the clocks
-/// skip comes as much later as they jumped, and one they pass twice comes
-/// the first time, as jiff resolves them; none past the moments jiff keeps.
+/// A time the clocks skip comes as much later as they jumped, and one they
+/// pass twice comes the first time, as jiff resolves them.
 fn moment(wanted: DateTime, zone: &TimeZone) -> Option<jiff::Timestamp> {
     zone.to_timestamp(wanted).ok()
 }
 
-/// The first moment after `now` at which a clock in `zone` reads `time`,
-/// on a day of `weekdays` (1, Monday, to 7, Sunday), each day's as
-/// [`moment`] finds it.
 fn next_moment(
     now: jiff::Timestamp,
     zone: &TimeZone,
