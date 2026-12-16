@@ -40,13 +40,8 @@ pub struct NewMessage {
     pub name: SpeakerName,
     /// The id of the app it went in.
     pub app: String,
-    /// The message in the character's language: what she reads, or what
-    /// she wrote.
     pub text: VisibleText,
-    /// The person's own words, when the translator changed them.
-    pub written: Option<VisibleText>,
-    /// Her message in the person's language, when it has one.
-    pub translation: Option<VisibleText>,
+    pub forms: Vec<Form>,
     /// The surface the person's message came from; none on hers.
     pub source: Option<ClientStamp>,
     /// The id the person's client posted it under, which a repeat reuses;
@@ -65,14 +60,19 @@ pub struct StoredMessage {
     pub at: Timestamp,
     pub app: String,
     pub text: VisibleText,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub written: Option<VisibleText>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub translation: Option<VisibleText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forms: Vec<Form>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ClientStamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_message_id: Option<ClientStamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Form {
+    #[serde(rename = "for")]
+    pub reader: Member,
+    pub text: VisibleText,
 }
 
 /// A member's read: they have read every message up to `n`, at `at`.
@@ -139,16 +139,22 @@ pub struct LeftOutChat {
 }
 
 impl StoredMessage {
-    /// The message as a member of chat `chat` is shown it, in the
-    /// character's language.
     #[must_use]
-    pub fn visible(&self, chat: &ConversationId) -> VisibleMessage {
+    pub fn form(&self, reader: &Member) -> Option<&VisibleText> {
+        self.forms
+            .iter()
+            .find(|form| form.reader == *reader)
+            .map(|form| &form.text)
+    }
+
+    #[must_use]
+    pub fn visible(&self, chat: &ConversationId, reader: &Member) -> VisibleMessage {
         VisibleMessage {
             id: MessageId::new(chat.clone(), self.n),
             role: self.from.kind,
             speaker_id: self.from.id.clone(),
             speaker_name: self.name.clone(),
-            text: self.text.clone(),
+            text: self.form(reader).unwrap_or(&self.text).clone(),
             sent_at: self.at.clone(),
         }
     }
@@ -275,9 +281,9 @@ impl ChatWriter {
         self.view.clone()
     }
 
-    /// Appends `message`, numbered one past the last and posted now, after
-    /// the log's last whole line: what a crash left after it is cut first.
-    /// The line is not flushed; it counts once its newline is there.
+    /// Appends `message` after the log's last whole line: what a crash left
+    /// after it is cut first. The line is not flushed; it counts once its
+    /// newline is there.
     ///
     /// # Errors
     ///
@@ -289,8 +295,7 @@ impl ChatWriter {
             name,
             app,
             text,
-            written,
-            translation,
+            forms,
             source,
             client_message_id,
         } = message;
@@ -301,8 +306,7 @@ impl ChatWriter {
             at: Timestamp::now(),
             app,
             text,
-            written,
-            translation,
+            forms,
             source,
             client_message_id,
         };

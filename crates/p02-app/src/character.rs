@@ -21,7 +21,7 @@ use p02_config::{
 };
 use p02_contracts::{CharacterStorage, FileStoreBackend, Rang, RoleModelAdapter};
 use p02_core::{
-    AppNames, Calendar, ConversationId, MessageId, SpeakerName, Timestamp, VisibleMessage,
+    AppNames, Calendar, ConversationId, Member, MessageId, SpeakerName, Timestamp, VisibleMessage,
     VisibleMessageRole, VisibleText,
 };
 use p02_phone::SetRing;
@@ -1274,8 +1274,8 @@ impl Mind for Current<'_> {
             .await?;
 
         Ok(Posted {
-            message: message.visible(&self.chat),
-            translation: message.translation,
+            message: message.visible(&self.chat, &Member::character(self.her.id.clone())),
+            translation: message.form(&Member::local_user()).cloned(),
         })
     }
 

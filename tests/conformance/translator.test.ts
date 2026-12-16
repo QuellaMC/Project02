@@ -1,3 +1,6 @@
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
@@ -108,9 +111,10 @@ function committed(frames: readonly Frame[]): unknown[] {
     .map(frame => dataOf(frame)['message']);
 }
 
-it("translator.both-ways: the person's line reaches her in her language and her message is committed with theirs beside it; her model is given her language alone, the line under its heading and on her phone as she read it, the stream and the scrollback carry both forms, and the translator is asked for each with what came before", async () => {
+it("translator.both-ways: the person's line reaches her in her language and her message is committed with theirs beside it; her model is given her language alone, the line under its heading and on her phone as she read it, the stream and the scrollback carry both forms, the translator is asked for each with what came before, and the chat's log keeps each line as its sender wrote it, with the other's form beside it", async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(kanaHome(model));
+  const home = kanaHome(model);
+  const daemon = await startDaemon(home);
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const say = await converse(wire, 'kana');
@@ -176,6 +180,38 @@ it("translator.both-ways: the person's line reaches her in her language and her 
       },
     ],
   });
+  expect(
+    readFileSync(join(home, 'chats', conversationId, 'log.jsonl'), 'utf8')
+      .trimEnd()
+      .split('\n')
+      .map(line => JSON.parse(line) as Record<string, unknown>)
+      .filter(line => line['kind'] === 'message'),
+  ).toEqual([
+    {
+      kind: 'message',
+      n: 1,
+      from: {kind: 'user', id: 'local-user'},
+      name: 'Sam',
+      at: expect.any(String) as string,
+      app: 'messages',
+      text: written,
+      forms: [{for: {kind: 'character', id: 'kana'}, text: 'お茶はいかが？'}],
+      source: 'web',
+      clientMessageId: 'tea',
+    },
+    {
+      kind: 'message',
+      n: 2,
+      from: {kind: 'character', id: 'kana'},
+      name: 'Kana',
+      at: expect.any(String) as string,
+      app: 'messages',
+      text: 'いただきます。',
+      forms: [
+        {for: {kind: 'user', id: 'local-user'}, text: 'I would love some.'},
+      ],
+    },
+  ]);
 });
 
 it('translator.already: an answer that is the message as it was written leaves each one form, the line as written and her message alone, and the person is told nothing', async () => {

@@ -27,7 +27,7 @@ mod test_process;
 pub use character_data::CharacterData;
 pub use chatgpt::ChatgptTokens;
 pub use chats::{
-    ChatCatalog, ChatState, ChatView, ChatWriter, LeftOutChat, NewMessage, StoredMessage,
+    ChatCatalog, ChatState, ChatView, ChatWriter, Form, LeftOutChat, NewMessage, StoredMessage,
 };
 pub use daemon::DaemonLease;
 pub use database::OpenDatabaseError;

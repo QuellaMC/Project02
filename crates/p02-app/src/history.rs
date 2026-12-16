@@ -6,7 +6,7 @@
 
 use std::num::NonZeroU64;
 
-use p02_core::{Conversation, MessageId};
+use p02_core::{Conversation, Member, MessageId};
 use p02_shared::Identifier;
 use p02_store::{ChatState, StoredMessage};
 use p02_wire::{ChatMessage, HistoryOutcome, HistoryRefusal};
@@ -92,8 +92,6 @@ fn read(asked: &HistoryPage, held: usize) -> Option<(usize, usize)> {
     Some((limit, end))
 }
 
-/// `message` of `chat` as a client reads it, with when the other member
-/// read it, as its log `state` says.
 pub(crate) fn shown(
     chat: &Conversation,
     state: &ChatState,
@@ -103,15 +101,18 @@ pub(crate) fn shown(
         .members()
         .iter()
         .find(|member| **member != message.from);
+    let hers = chat
+        .character()
+        .and_then(|her| message.form(&Member::character(her.clone())));
 
     ChatMessage {
         message_id: MessageId::new(chat.id().clone(), message.n),
         role: message.from.kind,
         speaker_id: message.from.id.clone(),
         speaker_name: message.name.clone(),
-        text: message.text.clone(),
-        written: message.written.clone(),
-        translation: message.translation.clone(),
+        text: hers.unwrap_or(&message.text).clone(),
+        written: hers.map(|_| message.text.clone()),
+        translation: message.form(&Member::local_user()).cloned(),
         sent_at: message.at.clone(),
         read_at: other
             .and_then(|other| state.read_at(other, message.n))

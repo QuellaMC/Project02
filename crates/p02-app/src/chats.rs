@@ -20,7 +20,9 @@ use p02_core::{
 };
 use p02_runtime::Taken;
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
-use p02_store::{ChatState, ChatView, ChatWriter, Home, NewMessage, StorageError, StoredMessage};
+use p02_store::{
+    ChatState, ChatView, ChatWriter, Form, Home, NewMessage, StorageError, StoredMessage,
+};
 use p02_wire::{
     ChatSummary, Event, HistoryOutcome, HistoryRefusal, NotificationsOutcome, NotificationsRefusal,
     OpenOutcome, OpenRefusal, ReadOutcome, ReadRefusal, SubmitOutcome, TurnRefusal,
@@ -449,8 +451,8 @@ impl Daemon {
                         .unread_by(&reader)
                         .filter_map(|message| {
                             Some(Taken {
-                                message: message.visible(chat.conversation.id()),
-                                written: message.written.clone(),
+                                message: message.visible(chat.conversation.id(), &reader),
+                                written: message.form(&reader).map(|_| message.text.clone()),
                                 source: message.source.clone()?,
                                 client_message_id: message.client_message_id.clone()?,
                             })
@@ -618,40 +620,43 @@ impl Daemon {
             };
         };
         let theirs = from.is_local_user();
-        let (text, written, translation) = match &speakers.translator {
-            None => (text, None, None),
+        let forms = match &speakers.translator {
+            None => Vec::new(),
             Some(translator) => {
                 let (recent, newest) = chat
                     .view
                     .read(|state| (recent(state), person_wrote(state).cloned()));
                 let before = said(&recent);
-
-                if theirs {
-                    match translator.for_her(self, &text, &before).await {
-                        Translation::Translated(hers) => (hers, Some(text), None),
-                        Translation::Already => (text, None, None),
-                        Translation::Failed(reason) => {
-                            return PostOutcome::Refused {
-                                reason: TurnRefusal::LineNotTranslated,
-                                message: sentence(&format!(
-                                    "Your message did not reach {}, because it could not be put \
-                                     into her language: {reason}",
-                                    speakers.hers
-                                )),
-                            };
-                        }
-                    }
+                let (reader, translation) = if theirs {
+                    (
+                        Member::character(her.clone()),
+                        translator.for_her(self, &text, &before).await,
+                    )
                 } else {
-                    match translator
-                        .for_person(self, &text, &before, newest.as_ref())
-                        .await
-                    {
-                        Translation::Translated(theirs) => (text, None, Some(theirs)),
-                        Translation::Already => (text, None, None),
-                        Translation::Failed(reason) => {
-                            self.note_maintenance(&her, translator.between.untranslated(&reason));
-                            (text, None, None)
-                        }
+                    (
+                        Member::local_user(),
+                        translator
+                            .for_person(self, &text, &before, newest.as_ref())
+                            .await,
+                    )
+                };
+
+                match translation {
+                    Translation::Translated(form) => vec![Form { reader, text: form }],
+                    Translation::Already => Vec::new(),
+                    Translation::Failed(reason) if theirs => {
+                        return PostOutcome::Refused {
+                            reason: TurnRefusal::LineNotTranslated,
+                            message: sentence(&format!(
+                                "Your message did not reach {}, because it could not be put \
+                                 into her language: {reason}",
+                                speakers.hers
+                            )),
+                        };
+                    }
+                    Translation::Failed(reason) => {
+                        self.note_maintenance(&her, translator.between.untranslated(&reason));
+                        Vec::new()
                     }
                 }
             }
@@ -665,8 +670,7 @@ impl Daemon {
             from: from.clone(),
             app,
             text,
-            written,
-            translation,
+            forms,
             source: stamps.as_ref().map(|stamps| stamps.source.clone()),
             client_message_id: stamps.map(|stamps| stamps.client_message_id),
         };
@@ -790,24 +794,21 @@ fn recent(state: &ChatState) -> Vec<StoredMessage> {
     messages[messages.len().saturating_sub(BEFORE_TRANSLATED)..].to_vec()
 }
 
-/// `messages`, each as its author wrote it: the person's in their own
-/// words, and hers as she wrote it.
 fn said(messages: &[StoredMessage]) -> Vec<Said<'_>> {
     messages
         .iter()
         .map(|message| Said {
             role: message.from.kind,
-            text: message.written.as_ref().unwrap_or(&message.text),
+            text: &message.text,
         })
         .collect()
 }
 
-/// The person's newest message in a chat as they wrote it.
 fn person_wrote(state: &ChatState) -> Option<&VisibleText> {
     state
         .messages()
         .iter()
         .rev()
         .find(|message| message.from.is_local_user())
-        .map(|message| message.written.as_ref().unwrap_or(&message.text))
+        .map(|message| &message.text)
 }
