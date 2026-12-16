@@ -5,7 +5,6 @@ publish.workspace = true
 rust-version.workspace = true
 
 [features]
-# The HTTP client seam, for the crates that call services.
 http = ["dep:reqwest", "dep:rustls"]
 
 [dependencies]

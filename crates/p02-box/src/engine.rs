@@ -1,8 +1,3 @@
-//! A script in QuickJS: a runtime and a context of its own for each call,
-//! the language and its host's global all it reaches, and the limits it
-//! runs under. A call whose host ended its run stops as one out of time
-//! does, with what no script catches.
-
 use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
@@ -17,18 +12,12 @@ use rquickjs::{
 
 use crate::host::Host;
 
-/// How long a call may run, from making its engine to its answer.
 const TIME_LIMIT: Duration = Duration::from_secs(1);
-/// How much memory a call's engine may hold.
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
-/// How deep a call may reach into its thread's stack.
 const STACK_LIMIT: usize = 256 * 1024;
-/// How deep a manifest may nest: as deep as JSON text is read.
+/// As deep as JSON text is read.
 const MANIFEST_DEPTH: usize = 128;
 
-/// The language: QuickJS's base objects and ECMAScript's intrinsics, and
-/// none of what it offers beside them (`atob`, `btoa`, `performance` and
-/// `DOMException`).
 type Language = (
     Date,
     Eval,
@@ -41,36 +30,24 @@ type Language = (
     WeakRef,
 );
 
-/// What a call answered: a JSON value, or why its answer is none.
 pub type Answer = Result<serde_json::Value, String>;
 
-/// Why a call gave no answer.
 #[derive(Debug)]
 pub enum Failure {
-    /// The script refused, in its own words: the message of a plain
-    /// `Error` it threw.
     Refused(String),
-    /// What else the script threw, as `String(value)` gives it.
     Threw(String),
     TookTooLong,
     OutOfMemory,
 }
 
-/// What a script exports, once it ran.
 #[derive(Debug)]
 pub struct Exports {
-    /// Its manifest as JSON: none when it exports none, and where the
-    /// manifest stops being plain data when it is not.
     pub manifest: Option<Result<serde_json::Value, String>>,
-    /// The names of the functions it exports.
     pub functions: Vec<String>,
 }
 
-/// Why a call stopped short, before it is said as a [`Failure`].
 enum Stop {
-    /// The engine's error; a value thrown waits in the context.
     Engine(rquickjs::Error),
-    /// A promise that did not settle in time, or can never settle.
     Unsettled,
 }
 
@@ -91,8 +68,6 @@ impl fmt::Display for Failure {
     }
 }
 
-/// What `script` exports, once it ran, its host's global working on
-/// `host`.
 pub fn exports<H: Host>(script: &str, host: &Rc<H>) -> Result<Exports, Failure> {
     run(script, host, |ctx, exports, _| {
         let manifest: Value<'_> = exports.get("manifest")?;
@@ -120,10 +95,6 @@ pub fn exports<H: Host>(script: &str, host: &Rc<H>) -> Result<Exports, Failure> 
     })
 }
 
-/// `value` as JSON when it is plain data, which JSON keeps whole: null, a
-/// boolean, a finite number, text, or an array or a plain object of plain
-/// data, nested no deeper than `depth`. Otherwise where in it plain data
-/// stops, as a path from it: `.views[0].icon`.
 fn plain<'js>(
     ctx: &Ctx<'js>,
     value: &Value<'js>,
@@ -176,8 +147,6 @@ fn plain<'js>(
     Ok(Ok(plain))
 }
 
-/// Whether `object` is a plain one, as an object literal makes: its
-/// prototype is the language's own `Object.prototype`, or it has none.
 fn is_plain<'js>(ctx: &Ctx<'js>, object: &Object<'js>) -> rquickjs::Result<bool> {
     Ok(match object.get_prototype() {
         None => true,
@@ -185,8 +154,6 @@ fn is_plain<'js>(ctx: &Ctx<'js>, object: &Object<'js>) -> rquickjs::Result<bool>
     })
 }
 
-/// What `script`'s exported `function` answers `argument`, its host's
-/// global working on `host`.
 pub fn call<H: Host>(
     script: &str,
     host: &Rc<H>,
@@ -210,11 +177,6 @@ pub fn call<H: Host>(
     })
 }
 
-/// Makes the runtime and the context of one call, puts the host's global
-/// in it, runs `script` and hands `work` its exports, under the limits. A
-/// call the time limit stopped anywhere fails, whatever it went on to do,
-/// and one whose host ended its run stops at the next check; its caller
-/// asks the host how it ended.
 fn run<H: Host, T, F>(script: &str, host: &Rc<H>, work: F) -> Result<T, Failure>
 where
     F: for<'js> FnOnce(&Ctx<'js>, &Object<'js>, Instant) -> Result<T, Stop>,
@@ -257,9 +219,6 @@ where
     })
 }
 
-/// `value`, or what it settles to when it is a promise: the jobs it waits
-/// on run until it does. One that is not settled by `deadline` or before
-/// `host` ended the run, or that nothing is left to settle, stops the call.
 fn settled<'js>(
     ctx: &Ctx<'js>,
     value: Value<'js>,
@@ -280,7 +239,6 @@ fn settled<'js>(
     }
 }
 
-/// What `stop` says of the call.
 fn failure(ctx: &Ctx<'_>, stop: Stop) -> Failure {
     match stop {
         Stop::Engine(rquickjs::Error::Exception) => thrown(ctx, ctx.catch()),
@@ -290,8 +248,8 @@ fn failure(ctx: &Ctx<'_>, stop: Stop) -> Failure {
     }
 }
 
-/// What a thrown `value` says. Out of memory, QuickJS throws its own
-/// error, or `null` when it has no memory left to make that error.
+/// Out of memory, QuickJS throws its own error, or `null` when it has no
+/// memory left to make that error.
 fn thrown<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Failure {
     if value.is_null() {
         return Failure::OutOfMemory;
@@ -307,8 +265,6 @@ fn thrown<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Failure {
     }
 }
 
-/// The words of a plain `Error` the script threw, which is how a script
-/// refuses; an error of any other name is the script failing.
 fn refusal(value: &Value<'_>) -> Option<String> {
     let error = value.as_object().filter(|_| value.is_error())?;
     let name: String = error.get("name").ok()?;

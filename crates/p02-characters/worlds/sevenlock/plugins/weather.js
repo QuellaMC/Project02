@@ -1,8 +1,3 @@
-// Weather: how it is outside in Sevenlock now. The season says what the
-// weather can be, the world's date picks the day's weather among it, and the
-// hour words it for the part of the day, so that a day reads the same
-// whenever it is read. It keeps nothing.
-
 export const manifest = {
   format: 'project02.world-plugin.v1',
   id: 'weather',
@@ -13,8 +8,6 @@ export const manifest = {
   tint: 'blue',
 };
 
-// Each weather a day can have, as it is in each part of the day. In the heart
-// of winter the canal is frozen.
 const HARD_FROST = {
   morning:
     'Hard frost lies white on the towpath, and the canal is frozen from lock to lock.',
@@ -126,9 +119,6 @@ const GALE = {
     'The wind is dropping with the dark, and leaves lie heaped against the lock gates.',
   night: 'The wind howls round the chimneys tonight.',
 };
-// The weathers each season can bring: a hard frost and the canal frozen in
-// the heart of winter, rain and wind in spring and autumn, heat and still
-// water in summer.
 const FROZEN = [HARD_FROST, SNOW, ICE_WIND];
 const WINTER = [SLEET, FROST, MIST];
 const SPRING = [SHOWERS, WIND, FOG];
@@ -142,7 +132,6 @@ export function tells() {
   return [weathers[pick(dateOf(now), weathers.length)][partOf(now.hour)]];
 }
 
-// The weathers of the season a reading of the world's clock falls in.
 function seasonOf(now) {
   if (frozen(now)) {
     return FROZEN;
@@ -156,13 +145,10 @@ function seasonOf(now) {
   return now.month <= 8 ? SUMMER : AUTUMN;
 }
 
-// Whether the canal is frozen: through the heart of winter, the world's
-// January.
 function frozen({month}) {
   return month === 1;
 }
 
-// The part of the day an hour is in.
 function partOf(hour) {
   if (hour < 6 || hour >= 21) {
     return 'night';
@@ -173,15 +159,11 @@ function partOf(hour) {
   return hour < 17 ? 'afternoon' : 'evening';
 }
 
-// A day of the world's calendar as text: 212-3-21.
 function dateOf({year, month, day}) {
   return `${year}-${month}-${day}`;
 }
 
-// A whole number from 0 to below `count`, always the same for the same
-// `seed`, a text, and as if by chance from one seed to the next: the text
-// hashed (FNV-1a), then its bits mixed as MurmurHash3 ends a hash, so that
-// seeds alike pick apart.
+// FNV-1a, then MurmurHash3's finalizer, so that seeds alike pick apart.
 function pick(seed, count) {
   let hash = 0x811c9dc5;
 

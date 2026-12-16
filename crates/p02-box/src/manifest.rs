@@ -1,13 +1,7 @@
-//! What every script's manifest says of itself, whichever host reads it:
-//! its id, its name, a summary, its version, and the icon and the tint it
-//! is drawn with; the rules they keep, and the sentence each broken rule is
-//! said in. What else a manifest says is its host's to read.
-
 use std::fmt;
 
 use p02_shared::Identifier;
 
-/// What a script's manifest says of itself, as its host read it.
 #[derive(Debug)]
 pub struct Itself<'a> {
     pub id: &'a Identifier,
@@ -18,25 +12,15 @@ pub struct Itself<'a> {
     pub tint: &'a str,
 }
 
-/// The rule a member of a script's manifest breaks.
 #[derive(Debug)]
 pub enum MemberError {
     IdCase,
-    /// A member that must hold words, by its place in the manifest.
     Blank(String),
-    /// A member that must hold one line of words, by its place in the
-    /// manifest.
     NotOneLine(String),
     Version,
 }
 
 impl Itself<'_> {
-    /// Refuses what the manifest says of itself for the first rule it
-    /// breaks: an id in lowercase, since an id names the files its host
-    /// keeps for the script and a volume that folds case, the default on
-    /// macOS and Windows, would give two ids one file; a name that is not
-    /// blank; a summary of one line that is not blank; a version of three
-    /// numbers; and an icon and a tint that are not blank.
     pub fn check(&self) -> Result<(), MemberError> {
         if self.id.as_str() != self.id.collision_key() {
             return Err(MemberError::IdCase);
@@ -73,7 +57,6 @@ impl fmt::Display for MemberError {
 
 impl std::error::Error for MemberError {}
 
-/// Refuses `text`, what the manifest holds at `place`, when it is blank.
 pub fn not_blank(place: &str, text: &str) -> Result<(), MemberError> {
     if is_blank(text) {
         Err(MemberError::Blank(place.to_owned()))
@@ -82,8 +65,6 @@ pub fn not_blank(place: &str, text: &str) -> Result<(), MemberError> {
     }
 }
 
-/// Refuses `text`, what the manifest holds at `place`, unless it is one
-/// line that is not blank.
 pub fn one_line(place: &str, text: &str) -> Result<(), MemberError> {
     if is_one_line(text) {
         Ok(())
@@ -97,14 +78,11 @@ pub fn is_blank(text: &str) -> bool {
     text.trim().is_empty()
 }
 
-/// Whether `text` is one line that is not blank.
 #[must_use]
 pub fn is_one_line(text: &str) -> bool {
     !is_blank(text) && !text.contains(['\n', '\r'])
 }
 
-/// The three numbers of `version`, as `1.0.0` writes them with dots, each
-/// written as the number it is; none for anything else.
 #[must_use]
 pub fn version_numbers(version: &str) -> Option<[u32; 3]> {
     let mut read = [0; 3];

@@ -9,51 +9,24 @@ use serde_json::{Map, Value};
 
 const FORMAT: &str = "project02.character.v1";
 
-/// The most a descriptor may weigh.
 pub(crate) const MAX_DESCRIPTOR_BYTES: usize = 64 * 1024;
 
-/// A character as her package defines her: who she is, one line about her
-/// when it gives one, the language she speaks when it names one, the
-/// persona the model is given, the version of that content, the plugins
-/// she expects, her translation notes, the world she lives in when it
-/// names one, her needs when it says she has any, when she sleeps when it
-/// says, and the file of her portrait when it holds one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterDefinition {
     pub profile: CharacterProfile,
-    /// What a person adding her from a file reads of her before she is
-    /// added; nothing else reads it.
     pub about: Option<String>,
-    /// The language she speaks, as her package writes its tag, when her
-    /// story fixes one: it becomes her own setting, where the person can
-    /// change it.
     pub language: Option<LanguageTag>,
     pub persona: Persona,
     pub version: CharacterVersion,
-    /// Whether she starts switched off: her own switch is then off until
-    /// the person switches her on.
     pub starts_off: bool,
     pub plugins: PluginExpectations,
     pub translation: TranslationNotes,
-    /// The id of the world she lives in: a world package of that id is what
-    /// the home makes its living world from, the first time it is read.
     pub world: Option<Identifier>,
-    /// What her package says of her needs: only a package that names a
-    /// world says she has any.
     pub needs: Option<NeedsDefinition>,
-    /// When she winds down and when she gets up: her phone's Clock takes
-    /// them as its own once, and from then on they are hers.
     pub sleep: Option<SleepTimes>,
-    /// The file of her folder that holds her portrait, the first of its
-    /// names the folder holds: only its name is known here, and the
-    /// picture is read when it is asked for.
     pub portrait: Option<&'static str>,
 }
 
-/// A character's persona: one section or more, in order, none blank, those
-/// her descriptor gives and then those of her description's files.
-/// Persona only: the runtime's own instructions are not a package's to
-/// change.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Persona(Vec<String>);
 
@@ -64,15 +37,10 @@ impl Persona {
     }
 }
 
-/// The version of a character's content, three numbers of 1 to 9 digits
-/// such as `1.0.0` as her package states it. It is recorded in her data,
-/// read back as it was recorded, and compared as written: any other version
-/// is an upgrade.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct CharacterVersion(String);
 
-/// Why a text is not a [`CharacterVersion`].
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("not a character version: three numbers of 1 to 9 digits joined by '.', such as 1.0.0")]
 pub struct ParseCharacterVersionError;
@@ -104,10 +72,6 @@ impl fmt::Display for CharacterVersion {
     }
 }
 
-/// The plugins a character's package lists: required ones and recommended
-/// ones, and values for their settings, by plugin. Shape only: whether they
-/// are installed, and whether the values fit, is judged against the
-/// installed plugins when she starts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PluginExpectations {
     required: Vec<Identifier>,
@@ -116,16 +80,12 @@ pub struct PluginExpectations {
 }
 
 impl PluginExpectations {
-    /// Each plugin's values, keyed as the package wrote them.
     #[must_use]
     pub fn config(&self) -> &BTreeMap<Identifier, Map<String, Value>> {
         &self.config
     }
 }
 
-/// Her translation notes as her package gives them, each when it does: how
-/// some of her words are put for the person, and how she sounds. Shape
-/// only: her settings judge them when they become hers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TranslationNotes {
     words: Option<Value>,
@@ -144,7 +104,6 @@ impl TranslationNotes {
     }
 }
 
-/// The first rule a descriptor breaks, in the order they are checked.
 #[derive(Debug, thiserror::Error)]
 pub enum ParseDescriptorError {
     #[error("character package descriptor exceeds the size limit of 64 KiB")]
@@ -206,8 +165,6 @@ pub enum ParseDescriptorError {
 }
 
 impl ParseDescriptorError {
-    /// The rule broken, in plain words, for a person who chose the file
-    /// rather than wrote it.
     #[must_use]
     pub fn plainly(&self) -> &'static str {
         match self {
@@ -262,10 +219,6 @@ impl ParseDescriptorError {
 }
 
 impl CharacterDefinition {
-    /// What her descriptor `bytes`, UTF-8 JSON of at most 64 KiB, says of
-    /// her, which her package's other files go on from: her persona has the
-    /// sections it gives, none when it has no persona, and she has no
-    /// portrait. What it holds that a descriptor does not know is not read.
     pub(crate) fn read_descriptor(bytes: &[u8]) -> Result<Self, ParseDescriptorError> {
         if bytes.len() > MAX_DESCRIPTOR_BYTES {
             return Err(ParseDescriptorError::TooLarge);
@@ -306,7 +259,6 @@ impl CharacterDefinition {
         })
     }
 
-    /// Her description going on with `sections` after her persona's own.
     pub(crate) fn with_description(
         mut self,
         sections: Vec<String>,
@@ -320,9 +272,6 @@ impl CharacterDefinition {
         Ok(self)
     }
 
-    /// The plugins her package switches on, each once: those it requires,
-    /// then those it recommends, which do alike, and the world's exactly
-    /// when it names a world, since she lives in it through that plugin.
     #[must_use]
     pub fn expected_plugins(&self) -> Vec<Identifier> {
         let mut expected: Vec<Identifier> = Vec::new();
@@ -362,7 +311,6 @@ fn profile(descriptor: &Map<String, Value>) -> Result<CharacterProfile, ParseDes
     })
 }
 
-/// One line about her, held to the bound of her name.
 fn about(descriptor: &Map<String, Value>) -> Result<Option<String>, ParseDescriptorError> {
     object(descriptor.get("identity"), "identity")?
         .get("about")
@@ -376,7 +324,6 @@ fn about(descriptor: &Map<String, Value>) -> Result<Option<String>, ParseDescrip
         .transpose()
 }
 
-/// The language she speaks, when her package names one.
 fn language(descriptor: &Map<String, Value>) -> Result<Option<LanguageTag>, ParseDescriptorError> {
     object(descriptor.get("identity"), "identity")?
         .get("language")
@@ -389,8 +336,6 @@ fn language(descriptor: &Map<String, Value>) -> Result<Option<LanguageTag>, Pars
         .transpose()
 }
 
-/// The sections of her persona, none when her descriptor has none: her
-/// description's files may say who she is.
 fn persona(descriptor: &Map<String, Value>) -> Result<Vec<String>, ParseDescriptorError> {
     if descriptor.get("persona").is_none() {
         return Ok(Vec::new());
@@ -421,8 +366,6 @@ fn version(descriptor: &Map<String, Value>) -> Result<CharacterVersion, ParseDes
         .ok_or(ParseDescriptorError::InvalidVersion)
 }
 
-/// Whether she starts switched off, which she does not when her package
-/// does not say.
 fn starts_off(descriptor: &Map<String, Value>) -> Result<bool, ParseDescriptorError> {
     match object(descriptor.get("meta"), "meta")?.get("startsOff") {
         None => Ok(false),
@@ -445,7 +388,6 @@ fn plugins(descriptor: &Map<String, Value>) -> Result<PluginExpectations, ParseD
     })
 }
 
-/// The ids of list `list`, each once, in the order the package lists them.
 fn plugin_ids(
     value: Option<&Value>,
     list: &'static str,
@@ -495,8 +437,6 @@ fn plugin_config(
         .collect()
 }
 
-/// Her translation notes, read as a plugin's values are: each kept as
-/// written.
 fn translation(descriptor: &Map<String, Value>) -> Result<TranslationNotes, ParseDescriptorError> {
     if descriptor.get("translation").is_none() {
         return Ok(TranslationNotes::default());
@@ -510,9 +450,8 @@ fn translation(descriptor: &Map<String, Value>) -> Result<TranslationNotes, Pars
     })
 }
 
-/// The id of the world she lives in, when her package names one: the id
-/// itself, or the `id` of the world a package once held whole in her
-/// descriptor, which is all of it read now.
+/// A package once held its whole world here; only that world's `id` is read
+/// now.
 fn world(descriptor: &Map<String, Value>) -> Result<Option<Identifier>, ParseDescriptorError> {
     descriptor
         .get("world")
@@ -524,8 +463,6 @@ fn world(descriptor: &Map<String, Value>) -> Result<Option<Identifier>, ParseDes
         .transpose()
 }
 
-/// Her needs, when her package says she has any, read by their own rules:
-/// a package that names no `world` says nothing of them.
 fn needs(
     descriptor: &Map<String, Value>,
     world: Option<&Identifier>,
@@ -543,8 +480,6 @@ fn needs(
         .map_err(ParseDescriptorError::Needs)
 }
 
-/// When she sleeps, when her package says: both times, each as a package
-/// writes a time of day, whether or not it names a world.
 fn sleep(descriptor: &Map<String, Value>) -> Result<Option<SleepTimes>, ParseDescriptorError> {
     if descriptor.get("sleep").is_none() {
         return Ok(None);
@@ -563,7 +498,6 @@ fn sleep(descriptor: &Map<String, Value>) -> Result<Option<SleepTimes>, ParseDes
     }))
 }
 
-/// The object `value` holds, or the refusal naming `part`.
 fn object<'a>(
     value: Option<&'a Value>,
     part: &'static str,
@@ -838,8 +772,6 @@ mod tests {
             "feels": ["You would like some.", "You want some.", "You are craving some."],
             "easedBy": ["cake", "chocolate"],
         });
-        // Her package with a world, and `replacement` at `pointer` among
-        // her needs.
         let needs = |pointer: &str, replacement: Value| {
             let mut value = descriptor();
 

@@ -1,8 +1,3 @@
-//! What a character's settings make of her plugins beyond each section's
-//! own judgment: the plugins her package expects that she does not run,
-//! the world's when she lives in no world here, and those she has switched
-//! on before their setup is finished.
-
 use p02_characters::CharacterDefinition;
 use p02_wire::{Code, Diagnostic, Namespace};
 use p02_world::WORLD_PLUGIN;
@@ -10,10 +5,6 @@ use p02_world::WORLD_PLUGIN;
 use crate::resolve::{Section, Status};
 use crate::world::LivesIn;
 
-/// The plugins `character`'s package expects that she does not run,
-/// `resolved` being her sections: a warning each, and she starts without
-/// them. One she has switched on before its setup is finished is
-/// [`not_set_up`]'s to say.
 pub(crate) fn expected(
     character: &CharacterDefinition,
     resolved: &[Section<'_>],
@@ -51,11 +42,6 @@ pub(crate) fn expected(
         .collect()
 }
 
-/// The world's plugin, when `resolved`, her sections, switch it on but
-/// she lives in no world here, as `lives_in` says where she lives: her
-/// package names none, or the one she lives in is not here. She lives
-/// through the plugin in her world, so it does not run, and a warning says
-/// why.
 pub(crate) fn worldless(
     lives_in: Option<&LivesIn>,
     resolved: &mut [Section<'_>],
@@ -95,9 +81,6 @@ pub(crate) fn worldless(
     )
 }
 
-/// The plugins she has switched on before their setup is finished,
-/// `resolved` being her sections: a warning each, in the words of the
-/// settings page, and she starts without them.
 pub(crate) fn not_set_up(resolved: &[Section<'_>]) -> Vec<Diagnostic> {
     resolved
         .iter()

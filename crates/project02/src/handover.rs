@@ -1,11 +1,7 @@
-//! A second serve on a home another process holds, which is then a client
-//! of the daemon there: it hands back that daemon's address when it
-//! answers as this home's, the person wanted the app and has it. A holder
-//! that does not answer is on its way out, since its socket closes before
-//! its lease goes, on its way up, since its lease is taken before its
-//! socket binds, or gone: for a while, every half second, the lease is
-//! tried and the address asked again, so a stop then a start takes the
-//! home over and a start twice hands the address back.
+//! A holder that does not answer is on its way out, since its socket
+//! closes before its lease goes, on its way up, since its lease is taken
+//! before its socket binds, or gone: it is waited for, so a stop then a
+//! start takes the home over and a start twice hands the address back.
 
 use std::num::NonZeroU32;
 use std::process::ExitCode;
@@ -21,38 +17,27 @@ use tokio_util::sync::CancellationToken;
 use crate::Console;
 use crate::serve::{address_line, failed};
 
-/// Between two tries of the lease.
 const RETRY: Duration = Duration::from_millis(500);
 
-/// How long a second serve waits for a holder that does not answer.
 const HOLD: Duration = Duration::from_secs(30);
 
-/// How long one question to that holder waits for its answer.
 const PROBE: Duration = Duration::from_secs(5);
 
-/// How a second serve ended, or the home it took over.
 #[derive(Debug)]
 pub(crate) enum HandedOver {
     Claimed(Claim),
     Ended(ExitCode),
 }
 
-/// What the holder said to one question.
 enum Asked {
     Running {
         line: String,
         pid: Option<NonZeroU32>,
     },
     Stopping,
-    /// It did not answer as this home's daemon.
     Silent,
 }
 
-/// Hands back the address of the daemon serving `home`, as its `record`
-/// names it, or waits for that daemon for the hold, each question given
-/// the probe, and takes the home over once its lease goes. Each wait is
-/// said once; a stop while waiting ends it quietly and never claims the
-/// home on the way out.
 pub(crate) async fn hand_over(
     home: &Home,
     mut record: Option<DaemonRecord>,
@@ -113,8 +98,6 @@ pub(crate) async fn hand_over(
     }
 }
 
-/// One question to the daemon `record` names, `GET /api/health` with its
-/// token, under the probe and the stop: running here, stopping, or neither.
 async fn ask(
     client: &reqwest::Client,
     home: &Home,

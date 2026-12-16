@@ -1,5 +1,3 @@
-//! The settings as the daemon's other parts reach them: through the
-//! crate's public API, on homes in temporary directories.
 #![expect(
     clippy::unwrap_used,
     reason = "a test, and the world it builds, fail by panicking, as in the unit tests"

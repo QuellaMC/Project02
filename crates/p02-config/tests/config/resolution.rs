@@ -1,6 +1,3 @@
-//! The settings in effect: each value from the nearest document its scope
-//! lets the target read, else its default, and what is wrong with them.
-
 use p02_wire::Code;
 use serde_json::json;
 
@@ -269,7 +266,6 @@ fn what_she_runs_on_changes_only_with_her_own_values_and_the_plugins_she_runs() 
         assert_eq!(settings(), before, "{unchanged}");
     }
 
-    // A plugin she does not run is none of what she runs on.
     world.write_overlay(
         "mira",
         &document(json!({

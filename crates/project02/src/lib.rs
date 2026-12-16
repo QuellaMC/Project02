@@ -29,8 +29,6 @@ pub use crate::serve::ADDRESS_PREFIX;
 pub use crate::stop::listen_for_stop;
 pub use crate::switches::Switches;
 
-/// The binary: the command line `args`, the program's name left out, run
-/// to its end on the terminal.
 #[must_use]
 pub fn run(args: &[OsString]) -> ExitCode {
     let mut console = Console::terminal();
@@ -47,8 +45,6 @@ pub fn run(args: &[OsString]) -> ExitCode {
     }
 }
 
-/// The daemon as the binary runs it: on the switches its environment sets,
-/// until the process is signalled.
 #[expect(
     clippy::disallowed_methods,
     reason = "the binary reads the test switches"
@@ -60,11 +56,6 @@ fn serve_until_signalled(flags: ServeFlags, console: &mut Console) -> ExitCode {
     }
 }
 
-/// The daemon, on a runtime of its own, until the stop `stop` makes on that
-/// runtime: the process's signals for the binary, or a token its caller
-/// cancels for a program that runs the daemon in its own process. What it
-/// says goes to `console`, the address on a line that begins with
-/// [`ADDRESS_PREFIX`].
 pub fn serve(
     flags: ServeFlags,
     switches: Switches,
@@ -77,9 +68,8 @@ pub fn serve(
     }
 }
 
-/// Runs `work` to its end on a runtime of its own. Whatever then still runs
-/// on the blocking pool, such as a name lookup, is nothing the command
-/// waited for, so the exit does not wait for it either.
+/// Whatever then still runs on the blocking pool, such as a name lookup, is
+/// nothing the command waited for, so the exit does not wait for it either.
 pub(crate) fn on_runtime<T>(work: impl Future<Output = T>) -> io::Result<T> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -90,39 +80,29 @@ pub(crate) fn on_runtime<T>(work: impl Future<Output = T>) -> io::Result<T> {
     Ok(output)
 }
 
-/// The home `store` names, or `.project02` in the working directory, bound
-/// to its real path, so a link that later points elsewhere cannot move a
-/// running home, nor what a report says it read.
+/// Bound to its real path, so a link that later points elsewhere cannot
+/// move a running home, nor what a report says it read.
 pub(crate) fn home_of(store: Option<PathBuf>) -> Result<Home, ResolvePathError> {
     let path = store.unwrap_or_else(|| PathBuf::from(DEFAULT_HOME));
 
     canonical_path(&path, DanglingLinks::Follow).map(Home::new)
 }
 
-/// A package discovery could not publish, a character's or a world's,
-/// where and why.
 pub(crate) fn package_problem(package: &PackageReport) -> String {
     format!("Package {}: {}", package.path, package.message)
 }
 
-/// Where a command speaks: `out` carries the address and what a person
-/// reads of the run, `err` every problem. Each line is handed on as it is
-/// said, since a program's writer, unlike a terminal, may keep it back
-/// until flushed. A writer that stopped listening stops nothing, so what
-/// it would have read is let go.
 pub struct Console {
     out: Box<dyn Write + Send>,
     err: Box<dyn Write + Send>,
 }
 
 impl Console {
-    /// The terminal the command runs in: stdout and stderr.
     #[must_use]
     pub fn terminal() -> Self {
         Self::new(io::stdout(), io::stderr())
     }
 
-    /// The two streams a program keeps the lines in, such as its log files.
     #[must_use]
     pub fn new(out: impl Write + Send + 'static, err: impl Write + Send + 'static) -> Self {
         Self {
@@ -135,7 +115,6 @@ impl Console {
         deliver(self.out.as_mut(), format_args!("{line}\n"));
     }
 
-    /// A question, the answer typed on its line.
     pub(crate) fn ask(&mut self, question: &str) {
         deliver(self.out.as_mut(), format_args!("{question}"));
     }
@@ -144,7 +123,6 @@ impl Console {
         deliver(self.err.as_mut(), format_args!("{line}\n"));
     }
 
-    /// Says why the command ends here.
     pub(crate) fn failed(&mut self, why: &dyn Display) -> ExitCode {
         self.warn(&format!("Error: {why}"));
         ExitCode::FAILURE
@@ -173,9 +151,6 @@ mod tests {
 
     use super::*;
 
-    /// The address is on the console's out, the daemon answers there, and
-    /// cancelling the stop ends serve with exit 0 and no running process in
-    /// daemon.json.
     #[test]
     fn a_program_runs_the_daemon_on_its_own_console_until_it_cancels_the_stop() {
         let home = tempfile::tempdir().unwrap();
@@ -221,7 +196,6 @@ mod tests {
         );
     }
 
-    /// What a program's writer was given, read while the console holds it.
     #[derive(Clone, Default)]
     struct Kept(Arc<Mutex<Vec<u8>>>);
 

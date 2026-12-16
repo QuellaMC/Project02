@@ -1,12 +1,3 @@
-// Fishing: a rod by the bench at the quay. Whoever casts has her line in the
-// water until a fish bites, twenty to forty minutes on, and the fish is left
-// at the quay in place of her last, so that what she does not eat never
-// heaps up there. While the canal is frozen, there is nowhere to cast.
-//
-// Each line in the water is a ring for her alone, under her id, set for the
-// bite. It keeps, in world.storage, `caught`: by the id of each who caught
-// one, the name of her last fish.
-
 export const manifest = {
   format: 'project02.world-plugin.v1',
   id: 'fishing',
@@ -22,7 +13,6 @@ export const manifest = {
 const QUAY = 'quay';
 const ROD = 'Fishing rod';
 const MINUTE = 60 * 1000;
-// What lives in the canal, and how many times each is enough for.
 const FISH = [
   {name: 'Perch', enough: 2},
   {name: 'Roach', enough: 1},
@@ -35,8 +25,6 @@ export function began() {
   world.things.put({place: QUAY, name: ROD, icon: 'fish', tint: 'cyan'});
 }
 
-// She takes up the rod and casts, the instant picking how long until the
-// bite; a fish she caught has nothing to answer.
 export function used({her, thing}) {
   if (thing.name !== ROD) {
     return null;
@@ -58,8 +46,6 @@ export function used({her, thing}) {
   return 'You cast your line into the canal.';
 }
 
-// A fish bites, the instant picking which: it is left at the quay in place
-// of her last, when that still lies there, and her line is out of the water.
 export function rang({her}) {
   const caught = world.storage.get('caught') ?? {};
   const fish = FISH[pick(String(world.time.now()), FISH.length)];
@@ -84,21 +70,15 @@ export function tells({her}) {
   return [];
 }
 
-// Whether her line is in the water: a bite is coming for her.
 function inWater(her) {
   return world.rings.list().some(ring => ring.id === her);
 }
 
-// Whether the canal is frozen: through the heart of winter, the world's
-// January.
 function frozen({month}) {
   return month === 1;
 }
 
-// A whole number from 0 to below `count`, always the same for the same
-// `seed`, a text, and as if by chance from one seed to the next: the text
-// hashed (FNV-1a), then its bits mixed as MurmurHash3 ends a hash, so that
-// seeds alike pick apart.
+// FNV-1a, then MurmurHash3's finalizer, so that seeds alike pick apart.
 function pick(seed, count) {
   let hash = 0x811c9dc5;
 

@@ -1,7 +1,3 @@
-//! What a host is made from: the one global a script reaches beside the
-//! language, an object of the host's functions, which read their arguments
-//! strictly and hand the script plain values.
-
 use std::cell::RefMut;
 use std::fmt::{self, Display};
 use std::rc::Rc;
@@ -14,40 +10,23 @@ use serde_json::Map;
 
 use crate::time::Now;
 
-/// The one thing a script reaches beside the language, for one call: a
-/// global whose functions work on what the script keeps under its keys and
-/// on the time the call is given, the box's `storage` and `time` among
-/// them. A host may end the run.
 pub trait Host: 'static {
-    /// The name the script reaches the global by, which the refusals of
-    /// its functions begin with: `phone`.
     const NAME: &'static str;
-    /// The name the script's module goes by, as the places in its errors
-    /// say it: `app.js`.
     const MODULE: &'static str;
 
-    /// The global: an object of the host's functions, as [`object`] makes
-    /// them.
     fn global<'js>(self: &Rc<Self>, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>>;
 
-    /// What the script keeps under its keys: a copy, which the call's
-    /// caller saves or drops.
+    /// A copy, which the call's caller saves or drops.
     fn storage(&self) -> RefMut<'_, Map<String, serde_json::Value>>;
 
-    /// The time the call is given.
     fn now(&self) -> &Now;
 
-    /// Why the call only reads, as the refusal of a function that writes
-    /// says it: `a screen only reads`; none when the call may change what
-    /// the script keeps.
     fn only_reads(&self) -> Option<&'static str>;
 
-    /// Whether the host ended the run: from then on, it stops at once.
     fn ended(&self) -> bool {
         false
     }
 
-    /// Refuses `function` when the call only reads.
     fn writes(&self, ctx: &Ctx<'_>, function: impl Display) -> rquickjs::Result<()> {
         match self.only_reads() {
             None => Ok(()),
@@ -59,10 +38,8 @@ pub trait Host: 'static {
     }
 }
 
-/// A function of a host's global, given the arguments it was called with.
 pub type Method<H> = for<'js> fn(&H, &Ctx<'js>, &[Value<'js>]) -> rquickjs::Result<Value<'js>>;
 
-/// An object whose functions are `methods` of `host`.
 pub fn object<'js, H: Host>(
     host: &Rc<H>,
     ctx: &Ctx<'js>,
@@ -83,8 +60,6 @@ pub fn object<'js, H: Host>(
     Ok(object)
 }
 
-/// The argument as `T` reads it from JSON, an absent or undefined one as
-/// `null`.
 pub fn argument<'js, T: DeserializeOwned>(
     ctx: &Ctx<'js>,
     value: Option<&Value<'js>>,
@@ -102,12 +77,10 @@ pub fn argument<'js, T: DeserializeOwned>(
         .ok_or_else(|| Exception::throw_type(ctx, &takes.to_string()))
 }
 
-/// `words` as a refusal of `H`'s functions says them: after its name.
 pub(crate) fn named<H: Host>(words: &str) -> impl Display {
     fmt::from_fn(move |formatter| write!(formatter, "{}.{words}", H::NAME))
 }
 
-/// `value` as the script meets it.
 pub fn to_script<'js>(ctx: &Ctx<'js>, value: &impl Serialize) -> rquickjs::Result<Value<'js>> {
     ctx.json_parse(serde_json::to_string(value).expect("a host's own values are JSON"))
 }

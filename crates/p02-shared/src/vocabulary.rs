@@ -1,6 +1,3 @@
-/// A closed vocabulary: each value beside its one spelling, which the wire,
-/// the records and the messages share. A crate that spells one depends on
-/// serde, schemars and ts-rs, which describe it as it does.
 #[macro_export]
 macro_rules! vocabulary {
     (
@@ -17,7 +14,6 @@ macro_rules! vocabulary {
         }
 
         impl $name {
-            /// Every value, in the contract's order.
             pub const ALL: &[Self] = &[$(Self::$variant,)+];
 
             #[must_use]
@@ -27,7 +23,6 @@ macro_rules! vocabulary {
                 }
             }
 
-            /// The value spelled `text`, if the vocabulary has one.
             #[must_use]
             pub fn parse(text: &str) -> Option<Self> {
                 Self::ALL.iter().copied().find(|value| value.as_str() == text)

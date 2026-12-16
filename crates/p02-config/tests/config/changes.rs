@@ -1,6 +1,3 @@
-//! The one way settings change, as a page, a pairing or a race of two
-//! reaches it.
-
 use std::sync::Barrier;
 
 use p02_config::create_home_document;
@@ -256,10 +253,6 @@ fn a_host_value_its_rule_refuses_is_refused_and_the_refusal_never_repeats_it() {
     }
 }
 
-/// Her words are at most 100 pairs, each exactly her word and how it is
-/// shown, each one line of 1 to 200 characters with no blank space at
-/// either end; how she sounds is 1 to 1,000 characters with none at either
-/// end, lines and all.
 #[test]
 fn her_translation_notes_are_refused_past_their_rules_and_taken_at_their_edges() {
     let world = World::new();
@@ -544,7 +537,6 @@ fn a_change_that_fails_after_her_packages_settings_are_settled_leaves_them_as_sh
     }
 }
 
-/// Each character's write ends in conflict when the home's landed first.
 #[test]
 fn a_home_write_and_character_writes_racing_each_other_serialize_without_deadlock() {
     for round in 0..16 {

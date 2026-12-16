@@ -1,7 +1,3 @@
-//! The Barge, Sevenlock's packet barge: the Heron comes up the locks on
-//! Thursday mornings, unless the canal is frozen, and leaves the post and
-//! the week's things at the quay, taking away what is left of last week's.
-
 use jiff::civil::date;
 use p02_core::Timestamp;
 use p02_shared::Identifier;
@@ -11,8 +7,6 @@ use crate::support::{
     Files, at, at_the_quay, first_morning, read, told, use_at_the_quay, wakes, wren,
 };
 
-/// What of the Barge's is at the quay at `now`, each thing as she reads it:
-/// its name, its kind, and how many times of it are left when it runs out.
 fn left_by_the_barge(files: &mut Files, now: &Timestamp) -> Vec<String> {
     let barge = Hand::Plugin(Identifier::new("barge").unwrap());
 
@@ -31,10 +25,6 @@ fn left_by_the_barge(files: &mut Files, now: &Timestamp) -> Vec<String> {
         .collect()
 }
 
-/// From its first Saturday the Heron is awaited on Thursday at ten; that
-/// morning it has left the post and the week's things, and she is told so;
-/// on Wednesday she is told it is due; and the next Thursday what was left
-/// of last week's is gone, and this week's is there.
 #[test]
 fn on_thursday_mornings_the_heron_leaves_the_post_and_the_weeks_things_and_takes_last_weeks_away() {
     let mut files = Files::default();
@@ -85,9 +75,6 @@ fn on_thursday_mornings_the_heron_leaves_the_post_and_the_weeks_things_and_takes
     );
 }
 
-/// The Heron came last on the last day of the year; in the heart of
-/// winter, a Thursday morning brings nothing and takes nothing away, and
-/// it is awaited on the next.
 #[test]
 fn while_the_canal_is_frozen_the_heron_brings_nothing_and_no_boat_comes() {
     let mut files = Files::default();
@@ -119,9 +106,6 @@ fn while_the_canal_is_frozen_the_heron_brings_nothing_and_no_boat_comes() {
     );
 }
 
-/// The sack of post holds the week's letters, and now and then one with no
-/// street on it; what she eats or drinks of what the Heron brought, it says
-/// nothing of.
 #[test]
 fn she_opens_the_sack_of_post_and_reads_what_is_in_it() {
     let mut files = Files::default();

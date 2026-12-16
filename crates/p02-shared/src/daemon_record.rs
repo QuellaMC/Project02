@@ -9,33 +9,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::fs::read_text_lossy;
 
-/// The home when none is named: where the daemon serves, and where a client
-/// looks for it.
 pub const DEFAULT_HOME: &str = ".project02";
 
-/// The daemon record's name in its home.
 pub const DAEMON_RECORD_FILE: &str = "daemon.json";
 
-/// The daemon's record on its home, `<home>/daemon.json`, written whole and
-/// owner-only by the daemon that holds the home's lease and by nothing else.
-/// The token and the port belong to the home and outlive a run; `running`
-/// names the run that last wrote the record and is dropped by a clean stop.
 /// A reader never trusts `running` without asking the address: after a crash
 /// it names a process that is gone, and the lease, not the record, is what
 /// says a daemon is alive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DaemonRecord {
-    /// The protocol the daemon that wrote the record speaks.
     pub protocol_version: u32,
     pub token: DaemonToken,
-    /// The port the last run bound, for the next run to bind again.
     pub port: NonZeroU16,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub running: Option<DaemonRun>,
 }
 
-/// The run that last wrote a [`DaemonRecord`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DaemonRun {
@@ -43,16 +33,13 @@ pub struct DaemonRun {
     pub started_at: String,
 }
 
-/// The bearer token a client presents to the daemon: minted once per home,
-/// and held to the characters that both the address's fragment and a
-/// bearer header carry as themselves, RFC 3986's unreserved ones, since the
-/// page reads it from the one and presents it in the other. Its `Debug`
-/// never shows it.
+/// Held to the characters that both the address's fragment and a bearer
+/// header carry as themselves, RFC 3986's unreserved ones, since the page
+/// reads it from the one and presents it in the other.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct DaemonToken(String);
 
-/// Why a text is not a [`DaemonToken`].
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("not a daemon token, which holds only ASCII letters, digits, '-', '.', '_' and '~'")]
 pub struct ParseDaemonTokenError;
@@ -68,8 +55,7 @@ impl DaemonToken {
         }
     }
 
-    /// The token a home is minted from 32 bytes a secure generator drew,
-    /// spelled base64url without padding, whose letters are all unreserved.
+    /// `random` must come from a secure generator.
     #[must_use]
     pub fn from_random(random: [u8; 32]) -> Self {
         Self(URL_SAFE_NO_PAD.encode(random))
@@ -95,7 +81,6 @@ impl fmt::Debug for DaemonToken {
     }
 }
 
-/// Why a daemon record that is there could not be taken as one.
 #[derive(Debug, thiserror::Error)]
 pub enum ReadDaemonRecordError {
     #[error("could not read the daemon record {path}")]
@@ -104,7 +89,6 @@ pub enum ReadDaemonRecordError {
         #[source]
         source: io::Error,
     },
-    /// Hand-edited, truncated, or written by something else.
     #[error("could not decode the daemon record {path}")]
     Decode {
         path: PathBuf,
@@ -113,8 +97,6 @@ pub enum ReadDaemonRecordError {
     },
 }
 
-/// Reads the daemon record of the home at `home`: `None` when there is
-/// none.
 pub fn read_daemon_record(home: &Path) -> Result<Option<DaemonRecord>, ReadDaemonRecordError> {
     let path = home.join(DAEMON_RECORD_FILE);
     let text = match read_text_lossy(&path) {

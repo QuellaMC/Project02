@@ -1,18 +1,10 @@
-//! The person's home: one folder per operating system, outside the app and
-//! the same for every version, so an update or a reinstall finds it where
-//! the last one left it.
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// The home under the platform's data folder `data`, as Tauri's
-/// `data_dir()` names it: `%APPDATA%` on Windows, `~/Library/Application
-/// Support` on macOS, and `$XDG_DATA_HOME`, else `~/.local/share`, on
-/// Linux. `Project02` there, `project02` on Linux. Never one of the app's
-/// own data folders, which the webview writes into before a store could be
-/// made there, which the store then refuses; and not Windows' local data
-/// folder, where the per-user installer puts the app itself under this
-/// same name.
+/// Never one of the app's own data folders, which the webview writes into
+/// before a store could be made there, which the store then refuses; and
+/// not Windows' local data folder, where the per-user installer puts the app
+/// itself under this same name.
 #[must_use]
 pub fn per_user(data: &Path) -> PathBuf {
     data.join(if cfg!(target_os = "linux") {
@@ -22,9 +14,6 @@ pub fn per_user(data: &Path) -> PathBuf {
     })
 }
 
-/// The home the shell's own command line names, `--store <dir>`, which
-/// takes the per-user home's place; none when the line is empty, as when a
-/// person opens the app.
 pub fn named(args: &[OsString]) -> Result<Option<PathBuf>, &'static str> {
     match args {
         [] => Ok(None),

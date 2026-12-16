@@ -1,6 +1,3 @@
-//! What every reader but a section's owner sees of the settings: secrets,
-//! and values under names shaped like a credential's, as `[redacted]`.
-
 use p02_contracts::ConfigField;
 use p02_shared::{is_credential_key, redact_credentials};
 use p02_wire::Namespace;
@@ -11,9 +8,6 @@ use crate::host::host_field;
 
 const REDACTED: &str = "[redacted]";
 
-/// What a view shows of field `name`'s value: `[redacted]` for a secret or
-/// for a name shaped like a credential's, and otherwise the value with each
-/// credential-named value inside it redacted.
 pub(crate) fn conceal(name: &str, secret: bool, value: &Value) -> Value {
     if secret || is_credential_key(name) {
         return Value::from(REDACTED);
@@ -25,9 +19,8 @@ pub(crate) fn conceal(name: &str, secret: bool, value: &Value) -> Value {
     shown
 }
 
-/// A document as a fingerprint takes it: every field's value concealed as
-/// a view conceals it, so a secret's presence counts and its value never
-/// does, and every other key as written.
+/// Concealed as a view conceals it, so a secret's presence counts in a
+/// fingerprint and its value never does.
 pub(crate) fn conceal_document(document: &Map<String, Value>, sections: &Sections) -> Value {
     Value::Object(
         document
@@ -74,7 +67,6 @@ fn conceal_stanzas(
     )
 }
 
-/// One section's stanza as a fingerprint takes it.
 pub(crate) fn conceal_stanza(
     namespace: Namespace,
     id: &str,
