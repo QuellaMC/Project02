@@ -341,23 +341,16 @@ impl Phone {
         Ok(Taken::Answered(answer))
     }
 
-    /// Every ring that may wake her, of all her phone's apps, soonest first,
-    /// read without running any: an app's rings while it says it wakes her
-    /// and the person did not say it may not. Any other app's stay set, and
+    /// An app that stopped saying it wakes her keeps the rings it set;
     /// nothing tells them to her.
     ///
     /// # Errors
     ///
     /// The store's, when it fails.
     pub fn rings(&self, files: &dyn LeasedFiles) -> Result<Vec<SetRing>, StoreError> {
-        let on_phone = self.listed(files)?;
         let mut set = Vec::new();
 
-        for app in on_phone
-            .apps
-            .iter()
-            .filter(|app| app.asks.wakes && on_phone.may_wake(app))
-        {
+        for app in self.listed(files)?.apps.iter().filter(|app| app.asks.wakes) {
             set.extend(
                 Kept::read(files, &app.id)?
                     .rings()

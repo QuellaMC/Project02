@@ -123,12 +123,6 @@ export type SettingsVerbs = {
   readonly addAppFile: () => Promise<void>;
   /** Removes an app of hers, with what it kept. */
   readonly removeApp: (characterId: string, appId: string) => Promise<void>;
-  /** The person's say on whether an app of hers may wake her. */
-  readonly letAppWake: (
-    characterId: string,
-    appId: string,
-    allowed: boolean,
-  ) => Promise<void>;
   /** The person's say on how an app of hers that asks a model is signed in: whether her phone kept it. */
   readonly signInApp: (
     characterId: string,
@@ -146,12 +140,6 @@ export type SettingsVerbs = {
   readonly removePlugin: (
     characterId: string,
     pluginId: string,
-  ) => Promise<void>;
-  /** The person's say on whether a plugin of her world may wake her. */
-  readonly letPluginWake: (
-    characterId: string,
-    pluginId: string,
-    allowed: boolean,
   ) => Promise<void>;
   /** Starts signing the home in to a ChatGPT plan: health says the code to approve, and moves on once it is. */
   readonly startChatgptSignIn: () => Promise<void>;
@@ -189,12 +177,10 @@ export const noSettingsVerbs: SettingsVerbs = {
   chooseAppFile: () => Promise.resolve(),
   addAppFile: () => Promise.resolve(),
   removeApp: () => Promise.resolve(),
-  letAppWake: () => Promise.resolve(),
   signInApp: () => Promise.resolve(false),
   choosePluginFile: () => Promise.resolve(),
   addPluginFile: () => Promise.resolve(),
   removePlugin: () => Promise.resolve(),
-  letPluginWake: () => Promise.resolve(),
   startChatgptSignIn: () => Promise.resolve(),
   cancelChatgptSignIn: () => Promise.resolve(),
   signOutOfChatgpt: () => Promise.resolve(),
@@ -646,19 +632,13 @@ function herWorldReads(tab: Tab): PageReads {
   };
 }
 
-/** Her apps: given from the App Store, added from a file, removed, let wake her or not, and signed in or out. */
 function appVerbs({
   client,
   getState,
   apply,
 }: Tab): Pick<
   SettingsVerbs,
-  | 'giveApp'
-  | 'chooseAppFile'
-  | 'addAppFile'
-  | 'removeApp'
-  | 'letAppWake'
-  | 'signInApp'
+  'giveApp' | 'chooseAppFile' | 'addAppFile' | 'removeApp' | 'signInApp'
 > {
   return {
     async giveApp(characterId, appId) {
@@ -700,19 +680,6 @@ function appVerbs({
 
       apply(current => appRemoveEnded(current, characterId, appId, outcome));
     },
-    async letAppWake(characterId, appId, allowed) {
-      apply(noticeSpent);
-
-      const outcome = await client
-        .letAppWake(characterId, appId, allowed)
-        .catch(unanswered);
-
-      // Kept, the switch shows it once her phone is read again, which the
-      // stream's word that her phone changed asks for.
-      if (outcome.status !== 'ok') {
-        apply(current => noticed(current, outcome.message));
-      }
-    },
     async signInApp(characterId, appId, signIn) {
       apply(noticeSpent);
 
@@ -731,14 +698,13 @@ function appVerbs({
   };
 }
 
-/** Her world's plugins: added from a file, removed, and let wake her or not. */
 function worldVerbs({
   client,
   getState,
   apply,
 }: Tab): Pick<
   SettingsVerbs,
-  'choosePluginFile' | 'addPluginFile' | 'removePlugin' | 'letPluginWake'
+  'choosePluginFile' | 'addPluginFile' | 'removePlugin'
 > {
   return {
     choosePluginFile: scriptFiles(apply, 'plugin', {
@@ -772,19 +738,6 @@ function worldVerbs({
       apply(current =>
         pluginRemoveEnded(current, characterId, pluginId, outcome),
       );
-    },
-    async letPluginWake(characterId, pluginId, allowed) {
-      apply(noticeSpent);
-
-      const outcome = await client
-        .letPluginWake(characterId, pluginId, allowed)
-        .catch(unanswered);
-
-      // Kept, the switch shows it once her world is read again, which the
-      // stream's word that her world changed asks for.
-      if (outcome.status !== 'ok') {
-        apply(current => noticed(current, outcome.message));
-      }
     },
   };
 }

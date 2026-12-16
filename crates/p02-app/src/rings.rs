@@ -3,7 +3,7 @@
 //! hers and whenever her chats change; the rings that may wake her, read
 //! whenever she is built, since her settings say whether she runs a phone,
 //! and again after every turn of hers and whenever the person changes her
-//! phone, since those alone set, clear or quiet one; and the rings a moment
+//! phone, since those alone set or clear one; and the rings a moment
 //! told that did not leave her phone, which wait for a turn of hers that
 //! completes. Beside them, when a plugin of her world next wakes her, which
 //! she waits for by the wall clock as for a ring, and when her last moment

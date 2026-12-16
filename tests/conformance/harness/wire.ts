@@ -140,13 +140,6 @@ export function wireOf(daemon: Address) {
         `/api/characters/${segment(characterId)}/phone/apps/${segment(appId)}`,
         'AppRemoveOutcome',
       ),
-    letAppWake: (characterId: string, appId: string, allowed: boolean) =>
-      call(
-        'POST',
-        `/api/characters/${segment(characterId)}/phone/apps/${segment(appId)}/wake`,
-        'AppWakeOutcome',
-        {allowed},
-      ),
     signInApp: (
       characterId: string,
       appId: string,
@@ -192,13 +185,6 @@ export function wireOf(daemon: Address) {
         'DELETE',
         `/api/characters/${segment(characterId)}/world/places/${segment(placeId)}`,
         'RemovePlaceOutcome',
-      ),
-    letPluginWake: (characterId: string, pluginId: string, allowed: boolean) =>
-      call(
-        'POST',
-        `/api/characters/${segment(characterId)}/world/plugins/${segment(pluginId)}/wake`,
-        'PluginWakeOutcome',
-        {allowed},
       ),
     previewPlugin: (characterId: string, file: string) =>
       call(

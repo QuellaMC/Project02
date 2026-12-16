@@ -541,8 +541,7 @@ impl Actor {
     }
 
     /// The person changed her phone: while she is built, she reads its
-    /// rings again, as after a turn of hers, so a ring that may wake her
-    /// now is due by its time and one that may not is not.
+    /// rings again, as after a turn of hers.
     async fn phone_changed(&mut self) {
         let Some(phone) = self.parts.as_ref().map(|parts| parts.built.phone()) else {
             return;

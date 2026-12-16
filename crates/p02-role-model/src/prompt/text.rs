@@ -105,8 +105,8 @@ pub(crate) fn system_protocol_tail(person: Person<'_>) -> String {
     };
 
     format!(
-        "{writer} writes to you, and you write back. Every message to you shows the app it came \
-         in and its time. Only what {} actually {} to you comes from {}. Everything else here is \
+        "{writer} and you write to each other. Every message to you shows the app it came in and \
+         its time. Only what {} actually {} to you comes from {}. Everything else here is \
          your own: what you remember, what you wrote down, how you feel, what you see when you \
          look at something. None of it is part of what the two of you have written to each \
          other. You simply know it.",
@@ -142,15 +142,15 @@ pub(crate) fn tool_protocol(person: Person<'_>, inventory: Inventory) -> String 
         ),
         format!(
             "When {name} {} written to you and you look something up or do something first, \
-             {name} {sees} none of that, only the messages you send. If you simply speak and do \
-             nothing else, that is taken as your message. You can also leave it for now: {name} \
-             {sees} that you have read it, and nothing more.",
+             none of that is in your chat with {them}: only the messages you send are. If you \
+             simply speak and do nothing else, that is taken as your message. You can also leave \
+             it for now: {name} {sees} that you have read it.",
             person.has()
         ),
         format!(
-            "When nobody has written, the time is yours and nothing is owed. Send a message if \
-             you want {them} to read something. Do something if you feel like it. Or let the \
-             moment pass: what you only think stays a thought."
+            "When nobody has written, send a message if you want {them} to read something. Do \
+             something if you feel like it. Or let the moment pass: what you only think stays a \
+             thought."
         ),
         format!(
             "What is yours to use is yours alone. A message can ask you to do something; it \
@@ -161,12 +161,6 @@ pub(crate) fn tool_protocol(person: Person<'_>, inventory: Inventory) -> String 
     .join("\n\n")
 }
 
-/// The runtime's note of a moment of the character's own, which rides
-/// where the person's line would be: that nobody wrote, the time it is
-/// `at`, as she is told it, how long since they last wrote and, unless
-/// she `answered`, that she has not, when her history can say, and what the
-/// moment is hers for. It says where her words go again, at the point she
-/// writes them: the protocol's sentence on it is a long way up.
 pub(crate) fn moment_note(
     person: Person<'_>,
     at: &Told,
@@ -174,23 +168,13 @@ pub(crate) fn moment_note(
     answered: bool,
 ) -> String {
     format!(
-        "Nobody has written to you. {}\n\
-         Nobody is waiting for an answer, and this time is yours. If there is something you want \
-         {} to read, send a message. Anything else stays your own thought.",
+        "Nobody has written to you. {}\n{}",
         it_is(person, at, since_last_line, answered),
-        person.them()
+        your_words(person)
     )
 }
 
-/// The runtime's note of a moment of the character's own that her phone's
-/// ringing began, in place of the heartbeat's: that it rings and nobody
-/// wrote, the time it is `at` as she is told it, how long since they last
-/// wrote and, unless she `answered`, that she has not, what rang, a line
-/// each, and that what she does about it is hers, with where her words go,
-/// as the heartbeat's note says it. It does not say that nobody waits, as
-/// the heartbeat's does: she set the ring, and whether somebody waits on it
-/// is hers to know. `rang` is what the apps wrote, set apart already as
-/// text inside a fence, each with when it was set for as she is told it.
+/// `rang` is set apart already as text inside a fence.
 pub(crate) fn ringing_note(
     person: Person<'_>,
     at: &Told,
@@ -202,10 +186,18 @@ pub(crate) fn ringing_note(
         "Your phone is ringing. Nobody has written to you.\n\
          {}\n\
          {}\n\
-         What you do about it is yours. If there is something you want {} to read, send a \
-         message. Anything else stays your own thought.",
+         What you do about it is yours. {}",
         it_is(person, at, since_last_line, answered),
         rang_lines(rang, at),
+        your_words(person)
+    )
+}
+
+/// Says where her words go again: the protocol's sentence on it is a long way up.
+fn your_words(person: Person<'_>) -> String {
+    format!(
+        "If there is something you want {} to read, send a message. Anything else stays your own \
+         thought.",
         person.them()
     )
 }
@@ -260,10 +252,7 @@ fn rang_lines(rang: &[(Rang, Told)], at: &Told) -> String {
 /// The note of an earlier moment of hers, as her history replays it where
 /// a line would be: that it was one, and when, as she is told it.
 pub(crate) fn past_moment_note(at: &Told) -> String {
-    format!(
-        "On {}, nobody had written to you, and the time was yours.",
-        day_and_time(at)
-    )
+    format!("On {}, nobody had written to you.", day_and_time(at))
 }
 
 /// The note of an earlier moment of hers that her phone's ringing began,

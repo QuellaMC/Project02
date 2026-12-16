@@ -1,11 +1,10 @@
 //! Her apps in the person's hands, whether she runs or not: the App Store's
 //! catalog as they browse it for her, an app given to her from it or from
-//! a file, an app removed, their say on whether one may wake her, and how
-//! one that asks a model is signed in. Each is their own act, which asks
-//! nobody, made on her phone under a lease of its store, and no request is
-//! made under a lease. Each that changed her phone says so on the stream,
-//! and has her actor, while she runs, read its rings again, as after a turn
-//! of hers.
+//! a file, an app removed, and how one that asks a model is signed in.
+//! Each is their own act, which asks nobody, made on her phone under a
+//! lease of its store, and no request is made under a lease. Each that
+//! changed her phone says so on the stream, and has her actor, while she
+//! runs, read its rings again, as after a turn of hers.
 
 use std::sync::Arc;
 
@@ -14,8 +13,8 @@ use p02_plugins::{Installable, NotInstallable, installable};
 use p02_shared::{Identifier, sentence};
 use p02_wire::{
     AppInstallOutcome, AppInstallRefusal, AppPreviewOutcome, AppRemoveOutcome, AppRemoveRefusal,
-    AppSignInOutcome, AppSignInRefusal, AppWakeOutcome, AppWakeRefusal, Event, PhoneRefusal,
-    RoleModelProvider, StoreApp, StoreOutcome,
+    AppSignInOutcome, AppSignInRefusal, Event, PhoneRefusal, RoleModelProvider, StoreApp,
+    StoreOutcome,
 };
 
 use crate::connections::Linked;
@@ -156,9 +155,6 @@ impl Daemon {
         self.give(her, text, Source::File).await
     }
 
-    /// Removes `app` from the phone of `character`: what it keeps, with its
-    /// rings, and what the person said of it go with it, and when she had it
-    /// in front, her home screen is.
     pub async fn remove_app(&self, character: &str, app: &str) -> AppRemoveOutcome {
         let app = app.to_owned();
 
@@ -170,29 +166,6 @@ impl Daemon {
                     reason: match refusal {
                         PhoneError::ComesWithPhone(_) => AppRemoveRefusal::ComesWithPhone,
                         _ => AppRemoveRefusal::UnknownApp,
-                    },
-                    message: sentence(&refusal.to_string()),
-                }),
-            })
-        })
-        .await
-    }
-
-    /// Lets `app` on the phone of `character` wake her, or not, as the
-    /// person says: kept with her phone until the app is removed. While it
-    /// may not, its rings stay set and nothing tells them to her; once it
-    /// may again, one whose time passed rings, late.
-    pub async fn let_app_wake(&self, character: &str, app: &str, allowed: bool) -> AppWakeOutcome {
-        let app = app.to_owned();
-
-        self.change(character, move |her| {
-            her.with(|phone, files| match phone.let_wake(files, &app, allowed) {
-                Ok(()) => Ok(AppWakeOutcome::Ok),
-                Err(PhoneError::Store(error)) => Err(Unread::Failed(unread(&error))),
-                Err(refusal) => Ok(AppWakeOutcome::Refused {
-                    reason: match refusal {
-                        PhoneError::CannotWake(_) => AppWakeRefusal::CannotWake,
-                        _ => AppWakeRefusal::UnknownApp,
                     },
                     message: sentence(&refusal.to_string()),
                 }),
@@ -338,12 +311,6 @@ impl Changed for AppRemoveOutcome {
     }
 }
 
-impl Changed for AppWakeOutcome {
-    fn changed(&self) -> bool {
-        matches!(self, Self::Ok)
-    }
-}
-
 impl Changed for AppSignInOutcome {
     fn changed(&self) -> bool {
         matches!(self, Self::Ok)
@@ -472,22 +439,6 @@ impl From<Unread> for AppRemoveOutcome {
             },
             Unread::NoPhone(message) => Self::Refused {
                 reason: AppRemoveRefusal::NoPhone,
-                message,
-            },
-            Unread::Failed(message) => Self::Failed { message },
-        }
-    }
-}
-
-impl From<Unread> for AppWakeOutcome {
-    fn from(unread: Unread) -> Self {
-        match unread {
-            Unread::UnknownCharacter(message) => Self::Refused {
-                reason: AppWakeRefusal::UnknownCharacter,
-                message,
-            },
-            Unread::NoPhone(message) => Self::Refused {
-                reason: AppWakeRefusal::NoPhone,
                 message,
             },
             Unread::Failed(message) => Self::Failed { message },

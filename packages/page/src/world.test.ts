@@ -183,7 +183,7 @@ const shared: HerWorld = {
 /** Health that lists Mira, speaking `language` when one is given. */
 function health(language?: string): GatewayHealth {
   return {
-    protocolVersion: 21,
+    protocolVersion: 22,
     homeRoot: '/home/person/.project02',
     userDisplayName: 'Sam',
     config: {diagnostics: []},
@@ -207,7 +207,7 @@ function health(language?: string): GatewayHealth {
 /** The stream's first frame, health as `said`. */
 function ready(said: GatewayHealth = health()): GatewayReady {
   return {
-    protocolVersion: 21,
+    protocolVersion: 22,
     health: said,
     confirmations: [],
     pairings: [],

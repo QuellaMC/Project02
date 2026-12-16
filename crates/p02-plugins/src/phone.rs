@@ -35,7 +35,7 @@ use p02_contracts::{
 use p02_core::{Calendar, SleepTimes, SpeakerName};
 use p02_phone::{
     Account, AccountKind, Acted, Acting, Action, Ask, Catalog, Chats, Exchange, Fetch, Fetched,
-    Listed, Now, OnPhone, Opened, Phone, PhoneError, Question, STORE, SignedIn, View,
+    Listed, Now, Opened, Phone, PhoneError, Question, STORE, SignedIn, View,
 };
 use p02_shared::{Identifier, error_chain, sentence};
 use serde::Deserialize;
@@ -276,9 +276,8 @@ impl RuntimePlugin for PhonePlugin {
     /// none, as nobody's deed; then says her phone is hers, a gift from the
     /// person while her settings say so, that the two of them write to each
     /// other on it, and names her apps, as her phone lists them without
-    /// running any, each that the person said may not wake her saying so;
-    /// what of the lists her phone keeps does not read is passed over and
-    /// said in the note's record.
+    /// running any; what of the lists her phone keeps does not read is
+    /// passed over and said in the note's record.
     async fn before_role_model_call(
         &self,
         context: &HookContext,
@@ -303,11 +302,7 @@ impl RuntimePlugin for PhonePlugin {
         })?;
         let note = Identifier::new("apps")
             .map_err(|error| PluginError::with_source("the note of her apps needs an id", error))?;
-        let apps: Vec<String> = on_phone
-            .apps
-            .iter()
-            .map(|app| noted(app, &on_phone, person.as_ref()))
-            .collect();
+        let apps: Vec<String> = on_phone.apps.iter().map(noted).collect();
         let evidence = match on_phone.passed_over.as_slice() {
             [] => EvidenceNote::new(
                 EvidenceKind::BeforeRoleModelCall,
@@ -648,23 +643,8 @@ fn whose(person: Option<&SpeakerName>) -> String {
     )
 }
 
-/// `app`, on her phone as `on_phone` has it, as her note names it: by its
-/// name and id, beside them that `person` said it may not wake her when
-/// they did, since she would otherwise set a ring in it and trust it, and
-/// the line she knows it by.
-fn noted(app: &Listed, on_phone: &OnPhone, person: Option<&SpeakerName>) -> String {
-    let id = &app.id;
-    let named = if app.asks.wakes() && !on_phone.may_wake(app) {
-        format!(
-            "{} (\"{id}\", which {} said may not wake you)",
-            app.name,
-            whom(person)
-        )
-    } else {
-        named(&app.name, id)
-    };
-
-    format!("{named} — {}", app.summary)
+fn noted(app: &Listed) -> String {
+    format!("{} — {}", named(&app.name, &app.id), app.summary)
 }
 
 /// What she reads of an app she opened: which it is, the view it shows,

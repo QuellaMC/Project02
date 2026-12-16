@@ -158,7 +158,7 @@ it('memory.character-state-store: a state she patches is still hers after a rest
   model.answer(reply('Still curious.'));
   await again('How are you?', 'after');
   expect(runtimeNotesOf(model.requests.at(-1))).toMatch(
-    /You last noted how you felt, [a-z0-9 ]+: curious\./,
+    /You last noted how you felt, [a-z0-9 ]+: "curious"\./,
   );
 });
 

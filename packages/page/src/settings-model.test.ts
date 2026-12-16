@@ -409,7 +409,7 @@ function health(
   accounts: GatewayHealth['accounts'] = [],
 ): GatewayHealth {
   return {
-    protocolVersion: 21,
+    protocolVersion: 22,
     homeRoot: '/home/person/.project02',
     userDisplayName: 'Sam',
     config: {diagnostics: []},

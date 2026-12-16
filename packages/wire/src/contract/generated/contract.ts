@@ -128,19 +128,6 @@ export type AppSource = "built_in" | "catalog" | "file";
 export type AppView = { id: Identifier, title: string, icon: string, };
 
 /**
- * The person's say on whether an app may wake her.
- */
-export type AppWakeBody = { allowed: boolean, };
-
-/**
- * What came of the person's say on whether an app may wake her: it is
- * kept; or why it is not.
- */
-export type AppWakeOutcome = { "status": "ok" } | { "status": "refused", reason: AppWakeRefusal, message: string, } | { "status": "failed", message: string, };
-
-export type AppWakeRefusal = "unknown_character" | "no_phone" | "unknown_app" | "cannot_wake";
-
-/**
  * What the target's own document holds for a field.
  */
 export type Authored = { configured: boolean, value?: JsonValue, };
@@ -462,7 +449,7 @@ message?: string, } | { "kind": "health_changed", health: GatewayHealth, } | { "
 /**
  * The daemon's whole state in one read.
  */
-export type GatewayHealth = { protocolVersion: 21, homeRoot: string, 
+export type GatewayHealth = { protocolVersion: 22, homeRoot: string, 
 /**
  * You until they choose one.
  */
@@ -496,7 +483,7 @@ export type GatewayMessage = { conversationId: Short, text: Text, source: Client
  * The first frame of a stream that cannot be caught up: the state every
  * later frame moves on from.
  */
-export type GatewayReady = { protocolVersion: 21, health: GatewayHealth, confirmations: ReadonlyArray<PendingConfirmation>, pairings: ReadonlyArray<PairingRequest>, turns: ReadonlyArray<RunningTurn>, 
+export type GatewayReady = { protocolVersion: 22, health: GatewayHealth, confirmations: ReadonlyArray<PendingConfirmation>, pairings: ReadonlyArray<PairingRequest>, turns: ReadonlyArray<RunningTurn>, 
 /**
  * In the order they were made.
  */
@@ -810,13 +797,8 @@ turn?: TurnIdentity, };
 export type PersonAccount = { id: Identifier, name: string, hasKey: boolean, keyFrom: string, };
 
 /**
- * An app on her phone as her window draws it and her settings show it:
- * the line she knows it by, its version and where it came from; whether
- * she and the person write to each other in it; its icon and the tint of
- * its tile, names of the page's own set, which falls back for one it does
- * not know; whether it says it wakes her, and whether the person lets it;
- * what it may do, and the person's account it uses, or how it signs in;
- * its views, in its order; and the view it opens on.
+ * An app on her phone: its icon and tint are names of the page's own set,
+ * which falls back for one it does not know.
  */
 export type PhoneApp = { id: Identifier, name: string, summary: string, version: string, source: AppSource, 
 /**
@@ -825,15 +807,6 @@ export type PhoneApp = { id: Identifier, name: string, summary: string, version:
  * an app as their conversation, what went through it.
  */
 messaging: boolean, icon: string, tint: string, 
-/**
- * Whether it says it wakes her: only such an app sets a ring.
- */
-wakes: boolean, 
-/**
- * Whether the person lets it wake her: yes unless they said it may
- * not.
- */
-mayWake: boolean, 
 /**
  * What it may do, a line each, as the App Store says it.
  */
@@ -953,25 +926,12 @@ export type PluginPreviewOutcome = { "status": "ok", id: Identifier, name: strin
 
 /**
  * What came of removing a plugin the person added from her world: it is
- * gone, with what it kept and what they said of it, and the things it
- * left are the world's own; or why it was not removed.
+ * gone, with what it kept, and the things it left are the world's own; or
+ * why it was not removed.
  */
 export type PluginRemoveOutcome = { "status": "ok" } | { "status": "refused", reason: PluginRemoveRefusal, message: string, } | { "status": "failed", message: string, };
 
 export type PluginRemoveRefusal = "unknown_character" | "no_world" | "unknown_plugin" | "comes_with_world";
-
-/**
- * The person's say on whether a plugin of her world may wake her.
- */
-export type PluginWakeBody = { allowed: boolean, };
-
-/**
- * What came of the person's say on whether a plugin of her world may wake
- * her: it is kept; or why it is not.
- */
-export type PluginWakeOutcome = { "status": "ok" } | { "status": "refused", reason: PluginWakeRefusal, message: string, } | { "status": "failed", message: string, };
-
-export type PluginWakeRefusal = "unknown_character" | "no_world" | "unknown_plugin" | "cannot_wake";
 
 /**
  * A portrait: its media type, `image/png`, `image/jpeg` or `image/webp`,
@@ -1486,23 +1446,10 @@ export type WorldPlace = { id: Identifier, name: WorldWords, icon: string, tint:
 comesWithWorld: boolean, };
 
 /**
- * A plugin of a world, the world read for her: its id, name, summary and
- * version; its icon and tint, names of the page's own set, which falls
- * back for one it does not know; what it may do, a line each; whether it
- * says it wakes her, and whether the person lets it; and whether the
- * person added it from a file.
+ * A plugin of a world: its icon and tint are names of the page's own set,
+ * which falls back for one it does not know.
  */
 export type WorldPlugin = { id: Identifier, name: string, summary: string, version: string, icon: string, tint: string, itMay: ReadonlyArray<string>, 
-/**
- * Whether it says it wakes her: only such a plugin's rings give her a
- * moment of her own.
- */
-wakes: boolean, 
-/**
- * Whether the person lets it wake her: yes unless they said it may
- * not.
- */
-mayWake: boolean, 
 /**
  * Whether the person added it: only such a plugin can be removed.
  */

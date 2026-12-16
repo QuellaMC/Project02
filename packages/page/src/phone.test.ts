@@ -59,8 +59,6 @@ const clock: PhoneApp = {
   messaging: false,
   icon: 'clock',
   tint: 'graphite',
-  wakes: true,
-  mayWake: true,
   itMay: ['Keep its own data', 'Wake her when something is due'],
   views: [
     {id: 'world', title: 'World Clock', icon: 'globe'},
@@ -79,7 +77,7 @@ const now = Date.parse('2026-11-11T09:00:00.000Z');
 
 function health(...characters: readonly CharacterSummary[]): GatewayHealth {
   return {
-    protocolVersion: 21,
+    protocolVersion: 22,
     homeRoot: '/home/person/.project02',
     userDisplayName: 'Sam',
     config: {diagnostics: []},
@@ -97,7 +95,7 @@ function ready(
   ...confirmations: readonly PendingConfirmation[]
 ): GatewayReady {
   return {
-    protocolVersion: 21,
+    protocolVersion: 22,
     health: said,
     confirmations,
     pairings: [],
@@ -165,8 +163,6 @@ const store: PhoneApp = {
   messaging: false,
   icon: 'bag',
   tint: 'blue',
-  wakes: false,
-  mayWake: true,
   itMay: ['Keep its own data'],
   views: [{id: 'apps', title: 'App Store', icon: 'bag'}],
   opensOn: 'apps',

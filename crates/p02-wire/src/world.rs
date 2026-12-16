@@ -2,10 +2,10 @@
 //! where, doing what or asleep, what happened there, its plugins and what
 //! is known about it, read whether she runs or not; and what came of the
 //! person's hand in it, a thing left in a place with a note, a thing
-//! removed, or a place, their say on whether a plugin of it may wake her,
-//! and a plugin added from a file, looked at first, or removed. Each is
-//! the person's own act, which asks nobody, and nothing tells her of it:
-//! she finds what was left when she is next told what is around her there.
+//! removed, or a place, and a plugin added from a file, looked at first,
+//! or removed. Each is the person's own act, which asks nobody, and
+//! nothing tells her of it: she finds what was left when she is next told
+//! what is around her there.
 //! Its names and notes, and what she says she is doing, are in her
 //! language, and each carries the person's form beside it when they read
 //! another, as a message does; what is known about it is as its package
@@ -234,11 +234,8 @@ pub struct WorldKind {
     pub runs_out: bool,
 }
 
-/// A plugin of a world, the world read for her: its id, name, summary and
-/// version; its icon and tint, names of the page's own set, which falls
-/// back for one it does not know; what it may do, a line each; whether it
-/// says it wakes her, and whether the person lets it; and whether the
-/// person added it from a file.
+/// A plugin of a world: its icon and tint are names of the page's own set,
+/// which falls back for one it does not know.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct WorldPlugin {
@@ -249,12 +246,6 @@ pub struct WorldPlugin {
     pub icon: String,
     pub tint: String,
     pub it_may: Vec<String>,
-    /// Whether it says it wakes her: only such a plugin's rings give her a
-    /// moment of her own.
-    pub wakes: bool,
-    /// Whether the person lets it wake her: yes unless they said it may
-    /// not.
-    pub may_wake: bool,
     /// Whether the person added it: only such a plugin can be removed.
     pub added: bool,
 }
@@ -410,46 +401,6 @@ pub enum RemovePlaceRefusal {
     SomeoneThere,
 }
 
-/// The person's say on whether a plugin of her world may wake her.
-#[derive(Debug, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(deny_unknown_fields)]
-pub struct PluginWakeBody {
-    pub allowed: bool,
-}
-
-/// What came of the person's say on whether a plugin of her world may wake
-/// her: it is kept; or why it is not.
-#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
-#[serde(
-    tag = "status",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
-pub enum PluginWakeOutcome {
-    Ok,
-    Refused {
-        reason: PluginWakeRefusal,
-        message: String,
-    },
-    /// Her world could not be read or written: it is as it was.
-    Failed {
-        message: String,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum PluginWakeRefusal {
-    UnknownCharacter,
-    /// She lives in no world here, her settings do not run it, or she is
-    /// switched off.
-    NoWorld,
-    /// Her world has no plugin of that id.
-    UnknownPlugin,
-    /// The plugin does not say it wakes her: its rings give her no moment.
-    CannotWake,
-}
-
 /// What a plugin's file would add to her world, judged as adding it judges
 /// it, with nothing written: what the plugin is and what it may do, a line
 /// each; or why the file adds none.
@@ -519,8 +470,8 @@ pub enum PluginAddRefusal {
 }
 
 /// What came of removing a plugin the person added from her world: it is
-/// gone, with what it kept and what they said of it, and the things it
-/// left are the world's own; or why it was not removed.
+/// gone, with what it kept, and the things it left are the world's own; or
+/// why it was not removed.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(
     tag = "status",

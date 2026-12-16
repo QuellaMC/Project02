@@ -1,22 +1,15 @@
 // The Clock: alarms, timers, a stopwatch and the time in other places, and
 // her sleep times.
 //
-// It keeps, in phone.storage: `alarms`, `timers`, `stopwatch` and `cities`;
-// `sleep`, once it has her sleep times, when she winds down and when she
-// wakes up, each an hour and a minute; `recents`, the lengths of the last
-// timers started, newest first; and `issued`, how many ids of each kind it
-// has given, so that none is given twice. An alarm that is on, and a timer
-// that is running, has one ring, under its own id, and each sleep time one
-// every day, under the name it is kept by. While it keeps no `sleep`, her
-// phone hands it the sleep times her package gives through
-// set_sleep_times, as nobody's deed.
+// While it keeps no `sleep`, her phone hands it the sleep times her package
+// gives through set_sleep_times, as nobody's deed.
 
 export const manifest = {
   format: 'project02.app.v1',
   id: 'clock',
   name: 'Clock',
   summary: 'Alarms, timers, and the time anywhere',
-  version: '1.1.0',
+  version: '1.2.0',
   icon: 'clock',
   tint: 'graphite',
   wakes: true,
@@ -119,7 +112,7 @@ export const manifest = {
     {
       name: 'set_sleep_times',
       description:
-        'Set when you wind down for bed, when you wake up, or both: each rings every day.',
+        'Set when you wind down for bed, when you wake up, or both, or switch either on or off: each rings every day while it is on.',
       did: 'Set her sleep times',
       view: 'alarms',
       input: {
@@ -136,8 +129,9 @@ export const manifest = {
                 description: 'On a 24-hour clock.',
               },
               minute: {type: 'integer', minimum: 0, maximum: 59},
+              on: {type: 'boolean', description: 'Whether it is switched on.'},
             },
-            required: ['hour', 'minute'],
+            dependencies: {hour: ['minute'], minute: ['hour']},
             additionalProperties: false,
           },
           wakeUp: {
@@ -151,8 +145,9 @@ export const manifest = {
                 description: 'On a 24-hour clock.',
               },
               minute: {type: 'integer', minimum: 0, maximum: 59},
+              on: {type: 'boolean', description: 'Whether it is switched on.'},
             },
-            required: ['hour', 'minute'],
+            dependencies: {hour: ['minute'], minute: ['hour']},
             additionalProperties: false,
           },
         },
@@ -359,21 +354,25 @@ export function delete_alarm({id}) {
 
 export function set_sleep_times(given) {
   const kept = phone.storage.get('sleep');
+  const sleep = Object.fromEntries(
+    Object.keys(SLEEP_TIMES).map(key => [key, {...kept?.[key], ...given[key]}]),
+  );
 
-  if (kept === null && Object.keys(given).length < 2) {
+  if (Object.values(sleep).some(time => time.hour === undefined)) {
     throw new Error(
       'There are no sleep times yet: give both, when you wind down and when you wake up.',
     );
   }
 
-  const sleep = {...kept, ...given};
-
   phone.storage.set('sleep', sleep);
-  for (const [key, time] of Object.entries(given)) {
-    setSleepRing(key, time);
+  for (const key of Object.keys(given)) {
+    setSleepRing(key, sleep[key]);
   }
   return Object.fromEntries(
-    Object.keys(SLEEP_TIMES).map(key => [key, clockTime(sleep[key])]),
+    Object.keys(SLEEP_TIMES).map(key => [
+      key,
+      {time: clockTime(sleep[key]), on: isOn(sleep[key])},
+    ]),
   );
 }
 
@@ -489,7 +488,7 @@ function alarmList() {
       times: Object.entries(SLEEP_TIMES).map(([key, {name, tile}]) => ({
         tile,
         name,
-        time: clockTime(sleep[key]),
+        time: sleepTime(sleep[key]),
       })),
     },
     rows.length > 0
@@ -579,14 +578,25 @@ function setRing(alarm) {
   });
 }
 
-// Sets the ring of her sleep time kept as `key` for the next time the clock
-// reads `time`.
 function setSleepRing(key, time) {
+  if (!isOn(time)) {
+    phone.rings.cancel(key);
+    return;
+  }
+
   phone.rings.set({
     id: key,
-    at: phone.time.next(time),
+    at: phone.time.next({hour: time.hour, minute: time.minute}),
     title: SLEEP_TIMES[key].name,
   });
+}
+
+function sleepTime(time) {
+  return isOn(time) ? clockTime(time) : 'Off';
+}
+
+function isOn(time) {
+  return time.on !== false;
 }
 
 function aboutAlarm(alarm) {

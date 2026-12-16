@@ -491,7 +491,7 @@ it('storage.damaged-segment-tolerance: a committed line that is no record, in an
   );
 });
 
-it("storage.plugin-store-damage: a plugin's damaged state is passed over and said, and her turns go on: a line of character-state's log that is no patch, met as the log is folded once its checkpoint is gone, is passed over and the turn's record says so, an event whose states disagree with its patch counts for its patch, and a checkpoint value out of range is folded anew from the log; while a memory document that is no document leaves the curated memory out of the prompt, memory.update is refused, and the document stays as it was", async () => {
+it("storage.plugin-store-damage: a plugin's damaged state is passed over and said, and her turns go on: a line of character-state's log that is no patch, met as the log is folded once its checkpoint is gone, is passed over and the turn's record says so, an event whose states disagree with its patch counts for its patch, and a checkpoint value with no words is folded anew from the log; while a memory document that is no document leaves the curated memory out of the prompt, memory.update is refused, and the document stays as it was", async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -548,20 +548,20 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
   const disagreeing = JSON.parse(first) as {
     readonly after: Record<string, string>;
   };
-  const outOfRange = JSON.parse(kept) as {
+  const wordless = JSON.parse(kept) as {
     readonly state: Record<string, {readonly value: string}>;
   };
   // The checkpoint first, while the log still holds the lines it counts,
   // so it is read and not merely outgrown.
   const damages = [
     [
-      'a checkpoint value out of range',
+      'a checkpoint value with no words',
       `${first}\n${second}\n`,
       JSON.stringify({
-        ...outOfRange,
+        ...wordless,
         state: {
-          ...outOfRange.state,
-          mood: {...outOfRange.state['mood'], value: 'angry'},
+          ...wordless.state,
+          mood: {...wordless.state['mood'], value: ' '},
         },
       }),
       {status: 'accepted'},
@@ -603,7 +603,7 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
     ).toMatchObject({status: 'completed'});
     expect(
       messagesOf(model.requests.at(-1)).some(message =>
-        /You last noted how you felt, [a-z0-9 ]+: curious\. You last noted where your attention was, [a-z0-9 ]+: focused\./.test(
+        /You last noted how you felt, [a-z0-9 ]+: "curious"\. You last noted where your attention was, [a-z0-9 ]+: "focused"\./.test(
           message.content ?? '',
         ),
       ),

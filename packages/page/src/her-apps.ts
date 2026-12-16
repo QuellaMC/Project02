@@ -40,8 +40,6 @@ import {
 
 /** The App Store, which her phone comes with: there is nothing of it to set. */
 const appStore = 'store';
-/** The Clock, which her phone comes with. */
-const clock = 'clock';
 
 /** Whether her settings give her a phone, as her view says. */
 export function hasPhone(view: OkView): boolean {
@@ -145,8 +143,6 @@ export type AppShown = {
   readonly app: PhoneApp;
   /** Whose phone it is on, its version and where it came from. */
   readonly line: string;
-  /** What Can Wake Her Up says under it, for an app that says it wakes her. */
-  readonly wake?: string;
   /** The App Store's newer version of it, which Update gives her. */
   readonly update?: string;
   /** Whether Remove App is offered: not for an app her phone comes with. */
@@ -236,7 +232,6 @@ export function appShownOf(
   return {
     app,
     line: `On ${her.name}'s phone. Version ${app.version}, ${sourceWords[app.source]}.`,
-    ...(app.wakes ? {wake: wakeWords(app)} : {}),
     ...(listed?.status === 'update' ? {update: listed.version} : {}),
     removable: app.source !== 'built_in',
     ...(account === undefined
@@ -307,13 +302,6 @@ function signInShown(
         ? `Each question she asks uses your ${connection.name}'s limits.`
         : `Each question she asks uses your ${connection.name} account.`,
   };
-}
-
-/** What letting an app wake her does: the Clock's alarms and timers, another app's what she sets in it. */
-function wakeWords(app: PhoneApp): string {
-  return app.id === clock
-    ? 'Her alarms and timers can start a moment of her own.'
-    : 'What she sets in it can start a moment of her own.';
 }
 
 /** How a row of Get More Apps ends: Get and Update give her the app, and Installed says it is on her phone. */

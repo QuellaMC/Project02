@@ -21,22 +21,21 @@ use p02_wire::{
     AddCharacterOutcome, AddCharacterRefusal, Answer, AnswerBody, AppAccount, AppConnection,
     AppInstallOutcome, AppInstallRefusal, AppModel, AppPreviewOutcome, AppRemoveOutcome,
     AppRemoveRefusal, AppSignIn, AppSignInBody, AppSignInOutcome, AppSignInRefusal, AppSignedIn,
-    AppSource, AppView, AppWakeBody, AppWakeOutcome, AppWakeRefusal, BotState, BotUsername,
-    BubbleFrom, CancelReason, ChangeOutcome, ChangeRefusal, CharacterFeature, CharacterInstalled,
-    CharacterPreviewOutcome, CharacterPreviewRefusal, CharacterState, CharacterSummary,
-    ChatMessage, ChatSummary, ChatgptOutcome, ChatgptSignIn, ConfigChange, ConfigHealth,
-    ConfigTarget, ConfigView, ConfirmationAnswer, ConfirmationId, ConfirmationQuestion,
-    ConnectorBot, ConnectorBotsBody, ConnectorBotsOutcome, ConnectorBotsRefusal,
-    ConnectorConfigView, ConnectorPresence, ConnectorRefusal, ErrorBody, Event, GatewayMessage,
-    Health, HistoryOutcome, HistoryRefusal, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal,
-    LiveReading, MaintenanceFailure, Need, NeedSpeed, NeedStep, NeedsOutcome, NeedsRefusal,
-    NeedsView, NotificationsBody, NotificationsOutcome, NotificationsRefusal, OpenConversationBody,
-    OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer, PairingDecision,
-    PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody, PairingSubject,
-    PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront, PhoneOutcome, PhoneRead,
-    PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, PluginAddOutcome, PluginAddRefusal,
-    PluginPreview, PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeBody,
-    PluginWakeOutcome, PluginWakeRefusal, Portrait, PortraitOutcome, PortraitRefusal,
+    AppSource, AppView, BotState, BotUsername, BubbleFrom, CancelReason, ChangeOutcome,
+    ChangeRefusal, CharacterFeature, CharacterInstalled, CharacterPreviewOutcome,
+    CharacterPreviewRefusal, CharacterState, CharacterSummary, ChatMessage, ChatSummary,
+    ChatgptOutcome, ChatgptSignIn, ConfigChange, ConfigHealth, ConfigTarget, ConfigView,
+    ConfirmationAnswer, ConfirmationId, ConfirmationQuestion, ConnectorBot, ConnectorBotsBody,
+    ConnectorBotsOutcome, ConnectorBotsRefusal, ConnectorConfigView, ConnectorPresence,
+    ConnectorRefusal, ErrorBody, Event, GatewayMessage, Health, HistoryOutcome, HistoryRefusal,
+    LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, LiveReading, MaintenanceFailure, Need,
+    NeedSpeed, NeedStep, NeedsOutcome, NeedsRefusal, NeedsView, NotificationsBody,
+    NotificationsOutcome, NotificationsRefusal, OpenConversationBody, OpenOutcome, OpenRefusal,
+    PackageReport, PackagesHealth, PairingAnswer, PairingDecision, PairingOutcome, PairingRefusal,
+    PairingRequest, PairingRequestBody, PairingSubject, PendingConfirmation, PersonAccount,
+    PhoneApp, PhoneDid, PhoneFront, PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview,
+    PlanAccount, PluginAddOutcome, PluginAddRefusal, PluginPreview, PluginPreviewOutcome,
+    PluginRemoveOutcome, PluginRemoveRefusal, Portrait, PortraitOutcome, PortraitRefusal,
     ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready, Refusal, RemoveCharacterOutcome,
     RemoveCharacterRefusal, RemovePlaceOutcome, RemovePlaceRefusal, RemoveThingOutcome,
     RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell,
@@ -91,13 +90,11 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<AppPreviewOutcome>();
     wire.written::<AppInstallOutcome>();
     wire.written::<AppRemoveOutcome>();
-    wire.written::<AppWakeOutcome>();
     wire.written::<AppSignInOutcome>();
     wire.written::<WorldOutcome>();
     wire.written::<LeaveThingOutcome>();
     wire.written::<RemoveThingOutcome>();
     wire.written::<RemovePlaceOutcome>();
-    wire.written::<PluginWakeOutcome>();
     wire.written::<PluginPreviewOutcome>();
     wire.written::<PluginAddOutcome>();
     wire.written::<PluginRemoveOutcome>();
@@ -118,10 +115,8 @@ fn walk(wire: &mut impl Wire) {
     wire.read::<ConnectorBotsBody>();
     wire.read::<ConfigChange>();
     wire.read::<ConfigTarget>();
-    wire.read::<AppWakeBody>();
     wire.read::<AppSignInBody>();
     wire.read::<LeaveThingBody>();
-    wire.read::<PluginWakeBody>();
     wire.read::<SwitchNeedsBody>();
     wire.read::<SetNeedSpeedBody>();
 }
@@ -389,7 +384,6 @@ fn read() -> Vec<(&'static str, Value)> {
                 "operation": {"kind": "section_enabled", "namespace": "plugins", "id": "mem0"},
             }),
         ),
-        reads::<AppWakeBody>("AppWakeBody", json!({"allowed": false})),
         reads::<AppSignInBody>(
             "AppSignInBody",
             json!({"connection": "openai", "model": "gpt-6.1-terra"}),
@@ -410,7 +404,6 @@ fn read() -> Vec<(&'static str, Value)> {
             "LeaveThingBody",
             json!({"name": "Tulips", "kind": "flower", "place": "studio"}),
         ),
-        reads::<PluginWakeBody>("PluginWakeBody", json!({"allowed": false})),
         reads::<SwitchNeedsBody>("SwitchNeedsBody", json!({"on": false})),
         reads::<SetNeedSpeedBody>("SetNeedSpeedBody", json!({"speed": "quickly"})),
     ]
@@ -541,8 +534,6 @@ fn written() -> Vec<(&'static str, Value)> {
         messaging: false,
         icon: "bulb".to_owned(),
         tint: "indigo".to_owned(),
-        wakes: false,
-        may_wake: true,
         it_may: vec![
             "Keep its own data".to_owned(),
             "Ask ChatGPT with a connection of yours, once you allow it".to_owned(),
@@ -1049,8 +1040,6 @@ fn written() -> Vec<(&'static str, Value)> {
                     messaging: false,
                     icon: "magnifier".to_owned(),
                     tint: "mint".to_owned(),
-                    wakes: false,
-                    may_wake: true,
                     it_may: vec![
                         "Keep its own data".to_owned(),
                         "Reach the internet at api.tavily.com".to_owned(),
@@ -1091,14 +1080,6 @@ fn written() -> Vec<(&'static str, Value)> {
             &AppRemoveOutcome::Refused {
                 reason: AppRemoveRefusal::ComesWithPhone,
                 message: "Clock comes with the phone and cannot be removed.".to_owned(),
-            },
-        ),
-        value("AppWakeOutcome", &AppWakeOutcome::Ok),
-        value(
-            "AppWakeOutcome",
-            &AppWakeOutcome::Refused {
-                reason: AppWakeRefusal::CannotWake,
-                message: "Notes cannot wake her, so there is nothing to change.".to_owned(),
             },
         ),
         value("AppSignInOutcome", &AppSignInOutcome::Ok),
@@ -1160,14 +1141,6 @@ fn written() -> Vec<(&'static str, Value)> {
             &RemovePlaceOutcome::Refused {
                 reason: RemovePlaceRefusal::SomeoneThere,
                 message: "The Shed cannot be removed while Mira is there.".to_owned(),
-            },
-        ),
-        value("PluginWakeOutcome", &PluginWakeOutcome::Ok),
-        value(
-            "PluginWakeOutcome",
-            &PluginWakeOutcome::Refused {
-                reason: PluginWakeRefusal::CannotWake,
-                message: "The Tide cannot wake her, so there is nothing to change.".to_owned(),
             },
         ),
         value(
@@ -1297,8 +1270,6 @@ fn phone() -> (PhoneApp, Screen) {
             messaging: false,
             icon: "clock".to_owned(),
             tint: "graphite".to_owned(),
-            wakes: true,
-            may_wake: false,
             it_may: vec![
                 "Keep its own data".to_owned(),
                 "Wake her when something is due".to_owned(),
@@ -1571,8 +1542,6 @@ fn world() -> (WorldView, WorldThing) {
                     "Put things in her world".to_owned(),
                     "Wake her when something happens".to_owned(),
                 ],
-                wakes: true,
-                may_wake: false,
                 added: true,
             }],
             lore: vec![WorldPassage {

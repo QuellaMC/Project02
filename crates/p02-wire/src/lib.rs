@@ -20,8 +20,7 @@ mod world;
 
 pub use apps::{
     AppInstallOutcome, AppInstallRefusal, AppPreviewOutcome, AppRemoveOutcome, AppRemoveRefusal,
-    AppSignInBody, AppSignInOutcome, AppSignInRefusal, AppWakeBody, AppWakeOutcome, AppWakeRefusal,
-    StoreApp, StoreAppStatus, StoreOutcome,
+    AppSignInBody, AppSignInOutcome, AppSignInRefusal, StoreApp, StoreAppStatus, StoreOutcome,
 };
 pub use bots::{
     BotState, ConnectorBot, ConnectorBotsBody, ConnectorBotsOutcome, ConnectorBotsRefusal,
@@ -74,9 +73,8 @@ pub use refusal::{ErrorBody, Refusal};
 pub use text::{BotUsername, ParseBotUsernameError, ParseShortError, ParseTextError, Short, Text};
 pub use world::{
     LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, PluginAddOutcome, PluginAddRefusal,
-    PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeBody,
-    PluginWakeOutcome, PluginWakeRefusal, RemovePlaceOutcome, RemovePlaceRefusal,
-    RemoveThingOutcome, RemoveThingRefusal, WorldCharacter, WorldDeed, WorldDoing, WorldEnough,
-    WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPassage, WorldPlace,
-    WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
+    PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, RemovePlaceOutcome,
+    RemovePlaceRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter, WorldDeed,
+    WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
+    WorldPassage, WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
 };

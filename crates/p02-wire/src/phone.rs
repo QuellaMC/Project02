@@ -52,13 +52,8 @@ pub enum PhoneRefusal {
     NoPhone,
 }
 
-/// An app on her phone as her window draws it and her settings show it:
-/// the line she knows it by, its version and where it came from; whether
-/// she and the person write to each other in it; its icon and the tint of
-/// its tile, names of the page's own set, which falls back for one it does
-/// not know; whether it says it wakes her, and whether the person lets it;
-/// what it may do, and the person's account it uses, or how it signs in;
-/// its views, in its order; and the view it opens on.
+/// An app on her phone: its icon and tint are names of the page's own set,
+/// which falls back for one it does not know.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
@@ -74,11 +69,6 @@ pub struct PhoneApp {
     pub messaging: bool,
     pub icon: String,
     pub tint: String,
-    /// Whether it says it wakes her: only such an app sets a ring.
-    pub wakes: bool,
-    /// Whether the person lets it wake her: yes unless they said it may
-    /// not.
-    pub may_wake: bool,
     /// What it may do, a line each, as the App Store says it.
     pub it_may: Vec<String>,
     /// The account of the person's it uses, when it uses one by a key.

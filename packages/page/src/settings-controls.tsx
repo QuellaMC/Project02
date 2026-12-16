@@ -510,26 +510,6 @@ export function NameCard({
   );
 }
 
-/** Can Wake Her Up, on the page of an app or a plugin of hers that says it wakes her, and under it what that does, when there is something to say. */
-export function WakeGroup({
-  on,
-  footer,
-  onToggle,
-}: {
-  readonly on: boolean;
-  readonly footer?: string | undefined;
-  readonly onToggle: () => void;
-}) {
-  return (
-    <Group footer={footer}>
-      <Cell kind="switch">
-        <Label name="Can Wake Her Up" />
-        <Switch on={on} label="Can Wake Her Up" onToggle={onToggle} />
-      </Cell>
-    </Group>
-  );
-}
-
 /**
  * `label`, at the bottom of the page of an app or a plugin the person
  * added, which asks first, as removing a character does: while

@@ -12,12 +12,6 @@ import {startModelServer} from '../conformance/harness/model-server.ts';
 import {wireOf} from '../conformance/harness/wire.ts';
 import {herSettings, test} from './fixture.ts';
 
-/**
- * Mira, her heartbeat off, living in the yard, a world of the home's whose
- * package holds The Barge, which says it wakes her and never rings, and
- * Weather, which does not say it wakes her; and its lore folder, holding
- * the files `lore` names, none unless it names some.
- */
 async function yardHome(lore: Readonly<Record<string, string>> = {}) {
   const model = await startModelServer();
 
@@ -99,11 +93,10 @@ async function choosePlugin(
   ).setFiles({name, mimeType: 'text/javascript', buffer: Buffer.from(text)});
 }
 
-test('page.world-plugins: her World group shows the plugins of her world, and no Lore for a world that knows nothing; each plugin opens its page, which says the world it is in, its version and that it comes with the world, and what it may do; Can Wake Her Up off is what the daemon then says of it; a plugin her world comes with has no Remove Plugin, and one that does not say it wakes her has no Can Wake Her Up', async ({
+test('page.world-plugins: her World group shows the plugins of her world, and no Lore for a world that knows nothing; a plugin opens its page, which says the world it is in, its version and that it comes with the world, and what it may do; a plugin her world comes with has no Remove Plugin', async ({
   page,
 }) => {
   const daemon = await yardHome();
-  const wake = page.getByRole('switch', {name: 'Can Wake Her Up'});
 
   await page.goto(daemon.url);
   await herPage(page);
@@ -124,23 +117,9 @@ test('page.world-plugins: her World group shows the plugins of her world, and no
     'Tell her what is happening there',
     'Wake her when something happens',
   ]);
-  await expect(wake).toBeChecked();
-  await wake.click();
-  await expect(wake).not.toBeChecked();
-  expect(await wireOf(daemon).world('mira')).toMatchObject({
-    plugins: [{id: 'barge', mayWake: false}, {id: 'weather'}],
-  });
   await expect(page.getByRole('button', {name: /^Remove Plugin/u})).toHaveCount(
     0,
   );
-
-  await page
-    .getByRole('main')
-    .getByRole('button', {name: 'Mira', exact: true})
-    .click();
-  await strip(page).filter({hasText: 'Weather'}).click();
-  await expect(page.getByRole('heading', {name: 'Weather'})).toBeVisible();
-  await expect(wake).toHaveCount(0);
 });
 
 test("page.world-lore: her World group says how many passages her world's lore holds and opens Lore, which says whose and which world's it is and lists each passage in her world's order with its first three words; a passage opens with each of its words in a pill and its text with its paragraphs as written; its way back goes to Lore, and Lore's to her page", async ({

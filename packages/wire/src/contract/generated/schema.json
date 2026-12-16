@@ -672,94 +672,6 @@
       ],
       "description": "A view of an app, which she opens it on: a tab, in the Clock."
     },
-    "AppWakeBody": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "allowed": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "allowed"
-      ],
-      "description": "The person's say on whether an app may wake her."
-    },
-    "AppWakeOutcome": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "status": {
-              "type": "string",
-              "const": "ok"
-            }
-          },
-          "required": [
-            "status"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "reason": {
-              "$ref": "#/$defs/AppWakeRefusal"
-            },
-            "message": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string",
-              "const": "refused"
-            }
-          },
-          "required": [
-            "status",
-            "reason",
-            "message"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "message": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string",
-              "const": "failed"
-            }
-          },
-          "required": [
-            "status",
-            "message"
-          ],
-          "description": "Her phone could not be read or written."
-        }
-      ],
-      "description": "What came of the person's say on whether an app may wake her: it is\nkept; or why it is not."
-    },
-    "AppWakeRefusal": {
-      "oneOf": [
-        {
-          "type": "string",
-          "enum": [
-            "unknown_character",
-            "unknown_app"
-          ]
-        },
-        {
-          "type": "string",
-          "const": "no_phone",
-          "description": "Her settings give her no phone."
-        },
-        {
-          "type": "string",
-          "const": "cannot_wake",
-          "description": "The app does not say it wakes her: it sets no ring."
-        }
-      ]
-    },
     "Authored": {
       "type": "object",
       "properties": {
@@ -2206,7 +2118,7 @@
             "kind",
             "characterId"
           ],
-          "description": "Her phone is to be read again: a call of hers to it came back\naccepted, a ring's moment of hers began or ended, or the person gave\nher an app, removed one, said whether one may wake her or how one is\nsigned in, or read a message of hers."
+          "description": "Her phone is to be read again: a call of hers to it came back\naccepted, a ring's moment of hers began or ended, or the person gave\nher an app, removed one, said how one is signed in, or read a\nmessage of hers."
         },
         {
           "type": "object",
@@ -2232,7 +2144,7 @@
       "type": "object",
       "properties": {
         "protocolVersion": {
-          "const": 21
+          "const": 22
         },
         "homeRoot": {
           "type": "string"
@@ -2315,7 +2227,7 @@
       "type": "object",
       "properties": {
         "protocolVersion": {
-          "const": 21
+          "const": 22
         },
         "health": {
           "$ref": "#/$defs/GatewayHealth"
@@ -3611,14 +3523,6 @@
         "tint": {
           "type": "string"
         },
-        "wakes": {
-          "type": "boolean",
-          "description": "Whether it says it wakes her: only such an app sets a ring."
-        },
-        "mayWake": {
-          "type": "boolean",
-          "description": "Whether the person lets it wake her: yes unless they said it may\nnot."
-        },
         "itMay": {
           "type": "array",
           "items": {
@@ -3653,13 +3557,11 @@
         "messaging",
         "icon",
         "tint",
-        "wakes",
-        "mayWake",
         "itMay",
         "views",
         "opensOn"
       ],
-      "description": "An app on her phone as her window draws it and her settings show it:\nthe line she knows it by, its version and where it came from; whether\nshe and the person write to each other in it; its icon and the tint of\nits tile, names of the page's own set, which falls back for one it does\nnot know; whether it says it wakes her, and whether the person lets it;\nwhat it may do, and the person's account it uses, or how it signs in;\nits views, in its order; and the view it opens on."
+      "description": "An app on her phone: its icon and tint are names of the page's own set,\nwhich falls back for one it does not know."
     },
     "PhoneDid": {
       "type": "object",
@@ -4166,7 +4068,7 @@
           "description": "Her world could not be read or written."
         }
       ],
-      "description": "What came of removing a plugin the person added from her world: it is\ngone, with what it kept and what they said of it, and the things it\nleft are the world's own; or why it was not removed."
+      "description": "What came of removing a plugin the person added from her world: it is\ngone, with what it kept, and the things it left are the world's own; or\nwhy it was not removed."
     },
     "PluginRemoveRefusal": {
       "oneOf": [
@@ -4190,98 +4092,6 @@
           "type": "string",
           "const": "comes_with_world",
           "description": "The plugin comes with her world: it cannot be removed."
-        }
-      ]
-    },
-    "PluginWakeBody": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "allowed": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "allowed"
-      ],
-      "description": "The person's say on whether a plugin of her world may wake her."
-    },
-    "PluginWakeOutcome": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "status": {
-              "type": "string",
-              "const": "ok"
-            }
-          },
-          "required": [
-            "status"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "reason": {
-              "$ref": "#/$defs/PluginWakeRefusal"
-            },
-            "message": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string",
-              "const": "refused"
-            }
-          },
-          "required": [
-            "status",
-            "reason",
-            "message"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "message": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string",
-              "const": "failed"
-            }
-          },
-          "required": [
-            "status",
-            "message"
-          ],
-          "description": "Her world could not be read or written: it is as it was."
-        }
-      ],
-      "description": "What came of the person's say on whether a plugin of her world may wake\nher: it is kept; or why it is not."
-    },
-    "PluginWakeRefusal": {
-      "oneOf": [
-        {
-          "type": "string",
-          "enum": [
-            "unknown_character"
-          ]
-        },
-        {
-          "type": "string",
-          "const": "no_world",
-          "description": "She lives in no world here, her settings do not run it, or she is\nswitched off."
-        },
-        {
-          "type": "string",
-          "const": "unknown_plugin",
-          "description": "Her world has no plugin of that id."
-        },
-        {
-          "type": "string",
-          "const": "cannot_wake",
-          "description": "The plugin does not say it wakes her: its rings give her no moment."
         }
       ]
     },
@@ -6360,14 +6170,6 @@
             "type": "string"
           }
         },
-        "wakes": {
-          "type": "boolean",
-          "description": "Whether it says it wakes her: only such a plugin's rings give her a\nmoment of her own."
-        },
-        "mayWake": {
-          "type": "boolean",
-          "description": "Whether the person lets it wake her: yes unless they said it may\nnot."
-        },
         "added": {
           "type": "boolean",
           "description": "Whether the person added it: only such a plugin can be removed."
@@ -6381,11 +6183,9 @@
         "icon",
         "tint",
         "itMay",
-        "wakes",
-        "mayWake",
         "added"
       ],
-      "description": "A plugin of a world, the world read for her: its id, name, summary and\nversion; its icon and tint, names of the page's own set, which falls\nback for one it does not know; what it may do, a line each; whether it\nsays it wakes her, and whether the person lets it; and whether the\nperson added it from a file."
+      "description": "A plugin of a world: its icon and tint are names of the page's own set,\nwhich falls back for one it does not know."
     },
     "WorldPreview": {
       "type": "object",

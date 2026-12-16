@@ -198,7 +198,7 @@ test("page.apps-give: her page shows the Clock among her apps and not the App St
   ).toBeVisible();
 });
 
-test("page.apps-page: on her app's page, Can Wake Her Up off is what the daemon then says of it; with a newer version in the App Store, Update replaces it; Remove App asks, then takes it from her page and her phone; and the Clock, which her phone comes with, has no Remove App", async ({
+test("page.apps-page: on her app's page, with a newer version in the App Store, Update replaces it; Remove App asks, then takes it from her page and her phone; and the Clock, which her phone comes with, has no Remove App", async ({
   page,
 }) => {
   const model = await startModelServer();
@@ -208,35 +208,18 @@ test("page.apps-page: on her app's page, Can Wake Her Up off is what the daemon 
 
   const daemon = await startDaemon(appsHome(model, reminders), catalog.env);
   const wire = wireOf(daemon);
-  const wake = page.getByRole('switch', {name: 'Can Wake Her Up'});
   const update = page.locator('.cell').filter({hasText: 'Update Available'});
 
   await page.goto(daemon.url);
   await herPage(page);
   await strip(page).filter({hasText: 'Clock'}).click();
   await expect(
-    page.getByText("On Mira's phone. Version 1.1.0, built in."),
-  ).toBeVisible();
-  await expect(
-    page.getByText('Her alarms and timers can start a moment of her own.'),
+    page.getByText("On Mira's phone. Version 1.2.0, built in."),
   ).toBeVisible();
   await expect(page.getByRole('button', {name: /^Remove App/u})).toHaveCount(0);
 
   await backToHer(page).click();
   await strip(page).filter({hasText: 'Reminders'}).click();
-  await expect(wake).toBeChecked();
-  await wake.click();
-  await expect(wake).not.toBeChecked();
-  expect(await wire.phone('mira')).toMatchObject({
-    apps: [
-      {id: 'messages'},
-      {id: 'clock'},
-      {id: 'calendar'},
-      {id: 'reminders', mayWake: false},
-      {id: 'store'},
-    ],
-  });
-
   await expect(update).toContainText('Version 1.1.0');
   await update.getByRole('button', {name: 'Update Reminders'}).click();
   await expect(

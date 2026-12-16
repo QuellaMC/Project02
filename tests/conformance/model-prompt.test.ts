@@ -152,7 +152,7 @@ it("model.line-headings: each of the person's lines reaches her under the headin
     headed('From Telegram.', 'Telegram'),
   );
   expect(fromPage?.[0]?.content).toContain(
-    ' writes to you, and you write back. Every message to you shows the app it came in and its time. Only what ',
+    ' and you write to each other. Every message to you shows the app it came in and its time. Only what ',
   );
 });
 

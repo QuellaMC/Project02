@@ -30,8 +30,8 @@ const RECORDED_REPLY: &str = "visible_reply";
 
 const SEND_MESSAGE_DESCRIPTION: &str = "Send a message to the one you write with.";
 const SEND_MESSAGE_TEXT_DESCRIPTION: &str = "The message, exactly as you write it.";
-const ANSWER_LATER_DESCRIPTION: &str = "Leave the message unanswered for now. The one who wrote it \
-     sees that you read it, and nothing else.";
+const ANSWER_LATER_DESCRIPTION: &str =
+    "Leave the message unanswered for now. The one who wrote it sees that you read it.";
 
 /// A tool as the model is offered it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

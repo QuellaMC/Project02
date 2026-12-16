@@ -35,7 +35,6 @@ import {
   SubHeader,
   Tile,
   TileStrip,
-  WakeGroup,
 } from './settings-controls.tsx';
 import {FieldRow, type Ctx} from './settings-fields.tsx';
 import {valueNow} from './settings-model.ts';
@@ -112,10 +111,9 @@ export function HerApps({
 /**
  * An app's page under hers: its tile and name, with whose phone it is on,
  * its version and where it came from; Update Available while the App
- * Store has a newer version; what it may do; Can Wake Her Up for an app
- * that says it wakes her; the person's account it uses, for one that uses
- * one by a key, or how it is signed in, for one that asks a model; and
- * Remove App for one her phone does not come with.
+ * Store has a newer version; what it may do; the person's account it
+ * uses, for one that uses one by a key, or how it is signed in, for one
+ * that asks a model; and Remove App for one her phone does not come with.
  */
 export function AppPage({
   ctx,
@@ -171,15 +169,6 @@ export function AppPage({
         </Group>
       )}
       <MayGroup title="It May" lines={app.itMay} />
-      {shown.wake === undefined ? null : (
-        <WakeGroup
-          on={app.mayWake}
-          footer={shown.wake}
-          onToggle={() => {
-            void session.letAppWake(characterId, app.id, !app.mayWake);
-          }}
-        />
-      )}
       {shown.account === undefined ? null : (
         <AccountGroup ctx={ctx} account={shown.account} />
       )}

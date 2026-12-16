@@ -32,7 +32,6 @@ import {
   SubHeader,
   Tile,
   TileStrip,
-  WakeGroup,
 } from './settings-controls.tsx';
 import {MenuRow, type Ctx} from './settings-fields.tsx';
 import {menuChoices, valueNow} from './settings-model.ts';
@@ -296,9 +295,8 @@ function languageOf(state: WebState, characterId: string): string | undefined {
 
 /**
  * A plugin's page under hers: its tile and name, with the world it is in,
- * its version and where it came from; what it may do; Can Wake Her Up for
- * a plugin that says it wakes her; and Remove Plugin for one the person
- * added.
+ * its version and where it came from; what it may do; and Remove Plugin
+ * for one the person added.
  */
 export function WorldPluginPage({
   ctx,
@@ -334,14 +332,6 @@ export function WorldPluginPage({
         line={shown.line}
       />
       <MayGroup title="It May" lines={plugin.itMay} />
-      {plugin.wakes ? (
-        <WakeGroup
-          on={plugin.mayWake}
-          onToggle={() => {
-            void session.letPluginWake(characterId, plugin.id, !plugin.mayWake);
-          }}
-        />
-      ) : null}
       {plugin.added ? (
         <RemoveAsked
           label="Remove Plugin…"

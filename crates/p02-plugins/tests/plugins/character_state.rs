@@ -76,7 +76,7 @@ async fn she_is_told_only_what_she_noted_of_herself_and_when() {
 
     assert_eq!(
         notes(&host).await,
-        ["You last noted where your attention was, just now: distracted."]
+        ["You last noted where your attention was, just now: \"distracted\"."]
     );
 }
 
@@ -103,8 +103,8 @@ async fn a_checkpoint_gone_or_outgrown_is_folded_anew_from_her_log() {
     patch(&host, "p2", json!({"mood": "curious"})).await;
     delete(&checkpoint);
 
-    let noted = "You last noted how you felt, just now: curious. You last noted where your \
-                 attention was, 3 hours ago: focused.";
+    let noted = "You last noted how you felt, just now: \"curious\". You last noted where your \
+                 attention was, 3 hours ago: \"focused\".";
 
     assert_eq!(notes(&host).await, [noted]);
     assert!(
@@ -127,8 +127,8 @@ async fn a_checkpoint_gone_or_outgrown_is_folded_anew_from_her_log() {
     assert_eq!(
         notes(&host).await,
         [
-            "You last noted how you felt, just now: curious. You last noted where your attention \
-          was, just now: present."
+            "You last noted how you felt, just now: \"curious\". You last noted where your \
+             attention was, just now: \"present\"."
         ]
     );
 }
@@ -173,7 +173,8 @@ async fn a_line_kept_while_her_state_held_more_reads_as_her_mood_and_attention()
 
     assert_eq!(
         prepared.runtime_notes[0].text(),
-        "You last noted how you felt: tired. You last noted where your attention was: distracted."
+        "You last noted how you felt: \"tired\". You last noted where your attention was: \
+         \"distracted\"."
     );
     assert_eq!(noted.status(), EvidenceStatus::Accepted);
 }

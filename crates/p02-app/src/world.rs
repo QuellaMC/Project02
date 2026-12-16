@@ -8,17 +8,16 @@
 //! keeper reads it and writes in it; her needs, as her page reads them; and
 //! the person's hand in it, a thing left in a place with a note, a thing
 //! removed, whoever it is from, a place removed, her needs switched off or
-//! on, the speed one of them grows at, whether a plugin of it may wake her,
-//! and a plugin they add from a file, looked at first, or one they added
-//! removed. Each is their own act, which asks nobody, made under a lease of
-//! the world's files, and each that changed the world says so on the
-//! stream, as do a call of hers that changed it, what her keeper wrote of
-//! her words, and any read of it that finds something happened there by
-//! itself, a look of the daemon's or a turn of hers; the actor of each
-//! character who runs hears it too, so that one who lives there reads again
-//! when it next wakes her. Nothing tells her: she finds what was left when
-//! she is next told what is around her there, and feels her needs as they
-//! are.
+//! on, the speed one of them grows at, and a plugin they add from a file,
+//! looked at first, or one they added removed. Each is their own act,
+//! which asks nobody, made under a lease of the world's files, and each
+//! that changed the world says so on the stream, as do a call of hers that
+//! changed it, what her keeper wrote of her words, and any read of it that
+//! finds something happened there by itself, a look of the daemon's or a
+//! turn of hers; the actor of each character who runs hears it too, so
+//! that one who lives there reads again when it next wakes her. Nothing
+//! tells her: she finds what was left when she is next told what is around
+//! her there, and feels her needs as they are.
 //!
 //! While her translator stands between her and the person, by the rule
 //! that says so for their messages, her world is in her language and the
@@ -41,11 +40,10 @@ use p02_shared::{Identifier, error_chain, error_sentence, joined, sentence};
 use p02_wire::{
     Event, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, Need, NeedSpeed, NeedStep,
     NeedsOutcome, NeedsRefusal, NeedsView, PluginAddOutcome, PluginAddRefusal,
-    PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeOutcome,
-    PluginWakeRefusal, RemovePlaceOutcome, RemovePlaceRefusal, RemoveThingOutcome,
-    RemoveThingRefusal, WorldCharacter, WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand,
-    WorldKind, WorldNamed, WorldOutcome, WorldPassage, WorldPlace, WorldPlugin, WorldRefusal,
-    WorldThing, WorldView, WorldWords,
+    PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, RemovePlaceOutcome,
+    RemovePlaceRefusal, RemoveThingOutcome, RemoveThingRefusal, WorldCharacter, WorldDeed,
+    WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
+    WorldPassage, WorldPlace, WorldPlugin, WorldRefusal, WorldThing, WorldView, WorldWords,
 };
 use p02_world::{
     Deed, Entry, FULL, Hand, Kind, LeaveError, Leaving, LivingWorld, Named, NeedsDefinition,
@@ -239,47 +237,6 @@ impl Daemon {
         .await
     }
 
-    /// Lets `plugin` of the world `character` lives in wake her, or not, as
-    /// the person says: kept with her world. While it may not, its rings
-    /// still ring when her world is read, and none of them wakes her.
-    pub async fn let_plugin_wake(
-        &self,
-        character: &str,
-        plugin: &str,
-        allowed: bool,
-    ) -> PluginWakeOutcome {
-        let her = match self.her_world(character).await {
-            Ok((her, _)) => her,
-            Err(unreached) => return PluginWakeOutcome::from(unreached),
-        };
-        let plugin = plugin.to_owned();
-
-        her.change(move |her| {
-            her.with(|_, files, _| {
-                match p02_world::let_wake(
-                    files,
-                    her.world.package.as_ref(),
-                    &her.id,
-                    &plugin,
-                    allowed,
-                ) {
-                    Ok(()) => Ok(PluginWakeOutcome::Ok),
-                    Err(WorldPluginError::Store(error)) => {
-                        Err(Unreached::Failed(unreached(&error)))
-                    }
-                    Err(refusal) => Ok(PluginWakeOutcome::Refused {
-                        reason: match refusal {
-                            WorldPluginError::CannotWake(_) => PluginWakeRefusal::CannotWake,
-                            _ => PluginWakeRefusal::UnknownPlugin,
-                        },
-                        message: sentence(&refusal.to_string()),
-                    }),
-                }
-            })
-        })
-        .await
-    }
-
     /// What the plugin `file` holds would add to the world `character`
     /// lives in, judged as adding it judges it, with nothing written: what
     /// the plugin is and may do.
@@ -356,8 +313,8 @@ impl Daemon {
     }
 
     /// Removes `plugin`, one the person added, from the world `character`
-    /// lives in: what it keeps, with its rings, and what they said of it go
-    /// with it, and the things it left stay, the world's own.
+    /// lives in: what it keeps, with its rings, goes with it, and the things
+    /// it left stay, the world's own.
     pub async fn remove_plugin(&self, character: &str, plugin: &str) -> PluginRemoveOutcome {
         let her = match self.her_world(character).await {
             Ok((her, _)) => her,
@@ -936,11 +893,7 @@ fn passage_shown(passage: &Passage) -> WorldPassage {
 
 /// A plugin of her world as her page shows it.
 fn plugin_shown(shown: PluginView) -> WorldPlugin {
-    let PluginView {
-        plugin,
-        added,
-        may_wake,
-    } = shown;
+    let PluginView { plugin, added } = shown;
 
     WorldPlugin {
         id: plugin.id().clone(),
@@ -950,8 +903,6 @@ fn plugin_shown(shown: PluginView) -> WorldPlugin {
         icon: plugin.icon().to_owned(),
         tint: plugin.tint().to_owned(),
         it_may: it_may(slice::from_ref(&plugin)),
-        wakes: plugin.wakes(),
-        may_wake,
         added,
     }
 }
@@ -1317,12 +1268,6 @@ impl Changed for NeedsLook {
     }
 }
 
-impl Changed for PluginWakeOutcome {
-    fn changed(&self) -> bool {
-        matches!(self, Self::Ok)
-    }
-}
-
 impl Changed for PluginAddOutcome {
     fn changed(&self) -> bool {
         matches!(self, Self::Ok { .. })
@@ -1392,22 +1337,6 @@ impl From<Unreached> for RemovePlaceOutcome {
             },
             Unreached::NoWorld(message) => Self::Refused {
                 reason: RemovePlaceRefusal::NoWorld,
-                message,
-            },
-            Unreached::Failed(message) => Self::Failed { message },
-        }
-    }
-}
-
-impl From<Unreached> for PluginWakeOutcome {
-    fn from(unreached: Unreached) -> Self {
-        match unreached {
-            Unreached::UnknownCharacter(message) => Self::Refused {
-                reason: PluginWakeRefusal::UnknownCharacter,
-                message,
-            },
-            Unreached::NoWorld(message) => Self::Refused {
-                reason: PluginWakeRefusal::NoWorld,
                 message,
             },
             Unreached::Failed(message) => Self::Failed { message },

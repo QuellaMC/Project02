@@ -108,17 +108,15 @@ function conversationIn(
   );
 }
 
-/** A moment's note as the model reads it where a line would be, telling `when` after "It is", then what the moment is hers for. */
 function momentNote(when: string): RegExp {
   return new RegExp(
-    `^<time_of_your_own>\\nNobody has written to you\\. It is ${when}\\nNobody is waiting for an answer, and this time is yours\\. If there is something you want Sam to read, send a message\\. Anything else stays your own thought\\.\\n</time_of_your_own>$`,
+    `^<time_of_your_own>\\nNobody has written to you\\. It is ${when}\\nIf there is something you want Sam to read, send a message\\. Anything else stays your own thought\\.\\n</time_of_your_own>$`,
     'u',
   );
 }
 
-/** An earlier moment's note as a later prompt replays it: when it was, and that the time was hers. */
 const pastMoment =
-  /^<time_of_your_own>\nOn [^\n]+, at \d\d:\d\d, nobody had written to you, and the time was yours\.\n<\/time_of_your_own>$/u;
+  /^<time_of_your_own>\nOn [^\n]+, at \d\d:\d\d, nobody had written to you\.\n<\/time_of_your_own>$/u;
 
 /** `answer_later` as she is offered it. */
 const answerLater = {
@@ -126,7 +124,7 @@ const answerLater = {
   function: {
     name: 'answer_later',
     description:
-      'Leave the message unanswered for now. The one who wrote it sees that you read it, and nothing else.',
+      'Leave the message unanswered for now. The one who wrote it sees that you read it.',
     parameters: {
       type: 'object',
       properties: {},
@@ -375,7 +373,7 @@ it("heartbeat.tools: a moment in which she uses a tool and says nothing ends wit
     messagesOf(prompt).some(
       message =>
         message.role === 'system' &&
-        /You last noted how you felt, [a-z0-9 ]+: curious\./.test(
+        /You last noted how you felt, [a-z0-9 ]+: "curious"\./.test(
           message.content ?? '',
         ),
     ),
