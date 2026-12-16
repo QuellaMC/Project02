@@ -13,6 +13,7 @@ import type {
   AppPreviewOutcome,
   CharacterPreviewOutcome,
   CharacterSummary,
+  ChatMessage,
   ConfigTarget,
   ConfigView,
   ConfirmationCancelReason,
@@ -32,11 +33,17 @@ import type {
   RuntimeConfigSectionNamespace,
   StoreOutcome,
   SubmitOutcome,
-  TurnStatus,
-  VisibleMessageRole,
   WorldOutcome,
 } from '@project02/wire/contract';
 import type {HistoryPage} from '@project02/wire/client';
+import {
+  chatChanged,
+  chatsListed,
+  messageJoined,
+  noChats,
+  readSaid,
+  type ChatList,
+} from './chats.ts';
 import {
   askArrived,
   askEnded,
@@ -58,28 +65,6 @@ export type Connection =
 
 /** A surface's value, the chat's or a window of hers: how its connection stands moves the same way for each. */
 type Connected = {readonly connection: Connection};
-
-/**
- * A committed message as the page shows it, with when it was sent and the
- * id of the app it is in; a person's own is told by its role. Once the one
- * it went to read it, it says when: the person's, when her turn took it
- * in; hers, on her phone, when the person read it or a later one.
- */
-export type Message = {
-  readonly messageId: string;
-  readonly role: VisibleMessageRole;
-  readonly speakerName: string;
-  /** The message as she read it or wrote it. */
-  readonly text: string;
-  /** The person's line as they wrote it, when she read it in her own language. */
-  readonly written?: string;
-  /** Her message in the person's language, when she speaks another. */
-  readonly translation?: string;
-  readonly sentAt: string;
-  readonly readAt?: string;
-  readonly app: string;
-  readonly clientMessageId?: string;
-};
 
 /**
  * How far a line the log has not shown got: the page sent it and has no
@@ -111,9 +96,9 @@ export type Thread = {
    * replacing the thread, so what `messages` holds arrived after it was
    * asked for. Absent, the thread is simply what it has read.
    */
-  readonly stale?: readonly Message[] | undefined;
+  readonly stale?: readonly ChatMessage[] | undefined;
   /** Chronological, unique by message id. */
-  readonly messages: readonly Message[];
+  readonly messages: readonly ChatMessage[];
   /** The cursor while older messages exist. */
   readonly earlier?: string | undefined;
   /** Why the thread's last page could not be read; gone once one can be. */
@@ -331,13 +316,16 @@ export type Settings = {
  */
 export type WebState = Asking &
   HerWindows &
-  Portraits & {
+  Portraits &
+  ChatList & {
     readonly connection: Connection;
     readonly health?: GatewayHealth;
     /** The one open DM. */
     readonly thread?: Thread;
     /** The settings window or the welcome, when one is open in front of the chat. */
     readonly settings?: Settings;
+    readonly focused: boolean;
+    readonly endInView: boolean;
     /**
      * The window's Advanced switch: what most people never need is shown
      * while it is on. The window remembers it, not the home.
@@ -364,13 +352,6 @@ export type WebState = Asking &
      */
     readonly phoning: ReadonlySet<string>;
     /**
-     * The characters with a reply this tab has not shown: one committed to
-     * a conversation that was not the thread on screen, whatever began her
-     * turn. Her name carries a dot, one however many wait, until her chat
-     * opens. The tab's own, so a reload starts without.
-     */
-    readonly unseen: ReadonlySet<string>;
-    /**
      * What the page has to say that belongs to no thread: how a turn did
      * not complete, a confirmation that expired, a verb the daemon refused.
      * A person who sees the whole roster is told about the whole roster, so
@@ -383,14 +364,6 @@ export type WebState = Asking &
     readonly notices: readonly string[];
   };
 
-/** How a line ended, from the daemon's answer to it or from the stream. */
-export type LineEnding = {
-  readonly status: TurnStatus;
-  /** Whether the line is in the log; the daemon says, and only it knows. */
-  readonly committed: boolean;
-  readonly message?: string;
-};
-
 export type Opened = Extract<OpenOutcome, {status: 'opened'}>;
 
 /** The plugin that puts her phone in her hands: a tool it provides is one of her phone's. */
@@ -401,6 +374,8 @@ export const webSource = 'web';
 
 export const initialState: WebState = {
   connection: {status: 'connecting'},
+  focused: true,
+  endInView: true,
   advanced: false,
   confirmations: [],
   pairings: [],
@@ -411,7 +386,7 @@ export const initialState: WebState = {
   phoning: new Set(),
   ...noWindows,
   ...noPortraits,
-  unseen: new Set(),
+  ...noChats,
   notices: [],
 };
 
@@ -470,8 +445,9 @@ export function doingIn(
 }
 
 /**
- * Every `ready` is the truth: the roster, the waiting confirmations and
- * pairing requests, and the turns in progress replace what the tab held —
+ * Every `ready` is the truth: the roster, the person's chats, the waiting
+ * confirmations and pairing requests, and the turns in progress replace
+ * what the tab held —
  * how a turn ended is still news, and whether she is using her phone in
  * one is the stream's to say again — and what the thread shows is set
  * aside for the newest page the session reads next, kept on screen and
@@ -483,7 +459,7 @@ export function installSnapshot(
 ): WebState {
   const waiting = new Set(snapshot.confirmations.map(pending => pending.id));
   let next: WebState = {
-    ...rosterSaid(state, snapshot.health),
+    ...chatsListed(rosterSaid(state, snapshot.health), snapshot.chats),
     connection: {status: 'live'},
     confirmations: snapshot.confirmations,
     pairings: snapshot.pairings,
@@ -541,6 +517,17 @@ export function streamResumed<State extends Connected>(state: State): State {
   return state.connection.status === 'connecting'
     ? {...state, connection: {status: 'live'}}
     : state;
+}
+
+export function focusChanged(state: WebState, focused: boolean): WebState {
+  return state.focused === focused ? state : {...state, focused};
+}
+
+export function endInViewChanged(
+  state: WebState,
+  endInView: boolean,
+): WebState {
+  return state.endInView === endInView ? state : {...state, endInView};
 }
 
 /**
@@ -603,18 +590,13 @@ export function threadUnread(thread: Thread, message: string): Thread {
 
 /**
  * The thread opens for its newest page, with what its last turn left to
- * say, and what she wrote while it was not on screen is in front of the
- * person now. Opening the thread already on screen — a person clicking
- * the character they are reading — sets it aside rather than emptying
- * it, as a reconnect does, so a page that cannot be read leaves the
- * conversation in front of them.
+ * say. Opening the thread already on screen — a person clicking the
+ * character they are reading — sets it aside rather than emptying it, as
+ * a reconnect does, so a page that cannot be read leaves the conversation
+ * in front of them.
  */
 export function threadOpened(state: WebState, opened: Opened): WebState {
-  const unseen = new Set(state.unseen);
-
-  unseen.delete(opened.characterId);
-
-  return {...state, thread: threadFor(state.thread, opened), unseen};
+  return {...state, thread: threadFor(state.thread, opened)};
 }
 
 /**
@@ -677,13 +659,12 @@ export function threadRead(
     return threadUnread(thread, outcome.message);
   }
 
-  const messages = outcome.messages.map(messageOf);
   // A page answers whatever the thread last said about being read.
   const read: Thread = {...thread, unread: undefined};
 
   return request.before === undefined
-    ? newestPage(read, messages, outcome.earlier)
-    : earlierPage(read, messages, outcome.earlier);
+    ? newestPage(read, outcome.messages, outcome.earlier)
+    : earlierPage(read, outcome.messages, outcome.earlier);
 }
 
 /**
@@ -711,7 +692,7 @@ export function linesTaken(state: WebState, outcome: HistoryOutcome): WebState {
 /** In front of the thread, once; the cursor moves on to what precedes it. */
 function earlierPage(
   thread: Thread,
-  messages: readonly Message[],
+  messages: readonly ChatMessage[],
   earlier: string | undefined,
 ): Thread {
   const shown = new Set(thread.messages.map(message => message.messageId));
@@ -729,7 +710,7 @@ function earlierPage(
 /** The thread itself, with the earlier pages before it and what came live after. */
 function newestPage(
   thread: Thread,
-  messages: readonly Message[],
+  messages: readonly ChatMessage[],
   earlier: string | undefined,
 ): Thread {
   const onPage = new Set(messages.map(message => message.messageId));
@@ -796,11 +777,10 @@ export function lineSent(state: WebState, clientMessageId: string): WebState {
 }
 
 /**
- * The daemon's answer to a send of a line. In her inbox, now or already,
- * a line on its way is delivered; one whose end came first stays as it
- * ended. A refusal or a failure is the line's end, as `lineEnded` takes
- * it: a duplicate is the one refusal whose line is in the log, as a turn
- * took it under this same id.
+ * The daemon's answer to a send of a line. Posted in her chat, now or
+ * already, a line on its way is delivered; one whose end came first stays
+ * as it ended. A refusal or a failure is the line's end, with nothing
+ * posted.
  */
 export function lineAnswered(
   state: WebState,
@@ -808,7 +788,7 @@ export function lineAnswered(
   clientMessageId: string,
   outcome: SubmitOutcome,
 ): WebState {
-  if (outcome.status === 'queued' || outcome.status === 'already_queued') {
+  if (outcome.status === 'posted' || outcome.status === 'already_posted') {
     const line = state.pending.get(clientMessageId);
 
     return line?.state === 'sending'
@@ -816,50 +796,23 @@ export function lineAnswered(
       : state;
   }
 
-  return lineEnded(state, characterId, clientMessageId, {
-    status: outcome.status,
-    committed:
-      outcome.status === 'refused' && outcome.reason === 'duplicate_submission',
-    message: outcome.message,
-  });
+  return lineEnded(state, characterId, clientMessageId, outcome.message);
 }
 
-/**
- * A line's end, however it reaches the tab — the daemon's refusal of a
- * send, or the stream's word on its turn — said at once, naming its
- * character, this tab's line or another surface's. The end says whether
- * the line is in the log: one that is not did not reach her, and stays in
- * the thread it was written in, open or not, until the person takes it
- * back; one that is is the thread's, settled here, and the page or the
- * frame shows it where it landed — which may be far back, for a line the
- * daemon took long before. The page works none of this out — an answer
- * can beat the frame that would show the line, a stream is ordered only
- * within one connection, and a page of the log is a hundred messages, not
- * the whole of it — the daemon says. `completed` says only that.
- */
 export function lineEnded(
   state: WebState,
   characterId: string,
   clientMessageId: string,
-  ending: LineEnding,
+  message: string,
 ): WebState {
   const line = state.pending.get(clientMessageId);
-  let next = state;
 
-  if (line !== undefined) {
-    next = ending.committed
-      ? settled(state, clientMessageId)
-      : lineGot(state, clientMessageId, line, 'not_delivered');
-  }
-
-  return ending.status === 'completed'
-    ? next
-    : noticed(
-        next,
-        `${characterName(state, characterId)}: ${
-          ending.message ?? `The turn was ${ending.status}.`
-        }`,
-      );
+  return noticed(
+    line === undefined
+      ? state
+      : lineGot(state, clientMessageId, line, 'not_delivered'),
+    `${characterName(state, characterId)}: ${message}`,
+  );
 }
 
 /**
@@ -901,8 +854,7 @@ export function linesOnTheirWay(
 
 /**
  * A line a tab kept, as the browser gave it back: data, read as such, and
- * none unless it is a line. One kept without a state, by an earlier build,
- * is on its way.
+ * none unless it is a line.
  */
 export function keptLine(kept: unknown): PendingLine | undefined {
   if (typeof kept !== 'object' || kept === null) {
@@ -1113,11 +1065,18 @@ export function applyEvent(state: WebState, event: GatewayEvent): WebState {
             askEnded(state, pairingKey(event.code), answerOf(event.decision)),
             event.code,
           );
+    case 'chat_message':
+      return messaged(state, event);
+    case 'chat_read':
+      // A message's id names its chat, so only the thread showing it changes.
+      return withThread(state, thread =>
+        readSaid(thread, event.messageId, event.readAt),
+      );
+    case 'chat_changed':
+      return chatChanged(state, event.chat);
     case 'turn_progress':
-      return progressed(state, event);
+      return phoneUse(state, event);
     case 'turn_running': {
-      // The daemon's word on the turn replaces the tab's copy whole, and
-      // her writing again is her going on.
       const running = {
         ...state,
         turns: new Map(state.turns).set(event.conversationId, runningOf(event)),
@@ -1125,26 +1084,8 @@ export function applyEvent(state: WebState, event: GatewayEvent): WebState {
 
       return running;
     }
-    case 'turn_completed': {
-      const ended = sheWentOn(
-        withoutTurnEnded(state, event),
-        event.characterId,
-      );
-
-      // A turn of her own, which no line began, ends unsaid: nobody asked
-      // for anything.
-      return event.clientMessageId === undefined
-        ? ended
-        : lineEnded(ended, event.characterId, event.clientMessageId, {
-            status: event.status,
-            committed: event.committed,
-            ...(event.message === undefined
-              ? event.reason === undefined
-                ? {}
-                : {message: event.reason}
-              : {message: event.message}),
-          });
-    }
+    case 'turn_completed':
+      return turnEnded(state, event);
   }
 }
 
@@ -1153,35 +1094,39 @@ function answerOf(decision: Answer): Answered {
   return decision === 'approved' ? 'allowed' : 'not_allowed';
 }
 
-/**
- * A step of a turn, in whichever conversation it ran: a line the daemon
- * took settles, whichever thread it went to; whether she is using her
- * phone moves with the turn's tool calls and replies, and a reply of hers
- * is her going on; a committed message joins the thread on screen; and a
- * reply of hers committed anywhere else is one the person has not seen.
- */
-function progressed(
+/** How many wait unread is the daemon's, told after it. */
+function messaged(
   state: WebState,
-  event: Extract<GatewayEvent, {kind: 'turn_progress'}>,
+  {conversationId, message}: Extract<GatewayEvent, {kind: 'chat_message'}>,
 ): WebState {
-  const {progress} = event;
-  const taken =
-    progress.kind === 'user_message' &&
-    state.pending.has(progress.clientMessageId)
-      ? settled(state, progress.clientMessageId)
-      : state;
-  const used =
-    progress.kind === 'visible_reply'
-      ? sheWentOn(phoneUse(taken, event), event.characterId)
-      : phoneUse(taken, event);
+  const {clientMessageId} = message;
+  const said =
+    message.role === 'character'
+      ? sheWentOn(withoutPhoning(state, conversationId), message.speakerId)
+      : clientMessageId !== undefined && state.pending.has(clientMessageId)
+        ? settled(state, clientMessageId)
+        : state;
 
-  if (state.thread?.conversationId === event.conversationId) {
-    return withThread(used, thread => committed(thread, progress));
-  }
+  return state.thread?.conversationId === conversationId
+    ? withThread(said, thread => messageJoined(thread, message))
+    : said;
+}
 
-  return progress.kind === 'visible_reply'
-    ? replyUnseen(used, event.characterId)
-    : used;
+/** The line that began it settled at its message; a turn no line began ends unsaid. */
+function turnEnded(
+  state: WebState,
+  event: Extract<GatewayEvent, {kind: 'turn_completed'}>,
+): WebState {
+  const ended = sheWentOn(withoutTurnEnded(state, event), event.characterId);
+
+  return event.clientMessageId === undefined || event.status === 'completed'
+    ? ended
+    : noticed(
+        ended,
+        `${characterName(state, event.characterId)}: ${
+          event.message ?? event.reason ?? `The turn was ${event.status}.`
+        }`,
+      );
 }
 
 /**
@@ -1194,10 +1139,6 @@ function phoneUse(
   state: WebState,
   {conversationId, progress}: Extract<GatewayEvent, {kind: 'turn_progress'}>,
 ): WebState {
-  if (progress.kind === 'visible_reply') {
-    return withoutPhoning(state, conversationId);
-  }
-
   return progress.kind === 'tool_call_completed' &&
     progress.pluginId === phonePlugin &&
     state.turns.has(conversationId) &&
@@ -1217,32 +1158,6 @@ function withoutPhoning(state: WebState, conversationId: string): WebState {
   phoning.delete(conversationId);
 
   return {...state, phoning};
-}
-
-/** A reply of hers landed where the person was not looking: one dot beside her name, however many land. */
-function replyUnseen(state: WebState, characterId: string): WebState {
-  return state.unseen.has(characterId)
-    ? state
-    : {...state, unseen: new Set(state.unseen).add(characterId)};
-}
-
-/** A committed message of the thread joins it; the log holds the rest. */
-export function committed(
-  thread: Thread,
-  progress: Extract<GatewayEvent, {kind: 'turn_progress'}>['progress'],
-): Thread {
-  return progress.kind === 'user_message' || progress.kind === 'visible_reply'
-    ? {
-        ...thread,
-        messages: appendMessage(
-          thread.messages,
-          messageOf({
-            ...progress,
-            role: progress.kind === 'user_message' ? 'user' : 'character',
-          }),
-        ),
-      }
-    : thread;
 }
 
 function withThread(
@@ -1485,45 +1400,4 @@ function pairingOf(
     requestedAt: event.requestedAt,
     expiresAt: event.expiresAt,
   };
-}
-
-/** A committed message from a frame or a page, each of its forms as the wire means it. */
-function messageOf(source: {
-  readonly messageId: string;
-  readonly role: VisibleMessageRole;
-  readonly speakerName: string;
-  readonly text: string;
-  readonly written?: string;
-  readonly translation?: string;
-  readonly sentAt: string;
-  readonly readAt?: string;
-  readonly app: string;
-  readonly clientMessageId?: string;
-}): Message {
-  return {
-    messageId: source.messageId,
-    role: source.role,
-    speakerName: source.speakerName,
-    text: source.text,
-    ...(source.written === undefined ? {} : {written: source.written}),
-    ...(source.translation === undefined
-      ? {}
-      : {translation: source.translation}),
-    sentAt: source.sentAt,
-    ...(source.readAt === undefined ? {} : {readAt: source.readAt}),
-    app: source.app,
-    ...(source.clientMessageId === undefined
-      ? {}
-      : {clientMessageId: source.clientMessageId}),
-  };
-}
-
-/** A message the page already shows — from a page, or the same frame twice — is shown once. */
-function appendMessage(
-  messages: readonly Message[],
-  message: Message,
-): readonly Message[] {
-  return messages.some(shown => shown.messageId === message.messageId)
-    ? messages
-    : [...messages, message];
 }

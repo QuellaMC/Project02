@@ -10,7 +10,7 @@ import {
   sessionLog,
   snapshot,
 } from './harness/home.ts';
-import {conversationOf, converse, wireOf} from './harness/wire.ts';
+import {converse, wireOf} from './harness/wire.ts';
 
 const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 
@@ -30,11 +30,10 @@ it("inspect.session-records: inspect --session prints the session's records as i
   const home = createHome();
   const wire = wireOf(await startDaemon(home, fixedReplies));
   const say = await converse(wire, 'mira');
-  const {conversationId} = await conversationOf(wire, 'mira');
 
   await say('Hello.', 'hello');
 
-  const session = `${conversationId}.1`;
+  const session = 'mira.1';
   const run = inspect(['--store', home, '--session', session]);
 
   expect(await run.exit(), run.stderr()).toBe(0);

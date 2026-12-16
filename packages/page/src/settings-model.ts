@@ -1,10 +1,3 @@
-/**
- * What each page of the settings window shows, worked out from the views,
- * health and what is typed: which rows a card draws, which control a row
- * takes, the words a value is said in, the sidebar's values and dots, and
- * where each finding is said. The components draw what these say and
- * decide nothing of their own. Nothing here touches the DOM.
- */
 import type {
   AccessName,
   CharacterFeature,
@@ -999,7 +992,7 @@ export function sidebarOf(
   const connected = connections(view);
 
   return {
-    you: nameInEffect(settings),
+    you: health?.userDisplayName ?? 'You',
     characters: characters.map(character => ({
       id: character.id,
       page: {kind: 'character', characterId: character.id},
@@ -1057,15 +1050,6 @@ export function sidebarOf(
       ),
     },
   };
-}
-
-/** The person's name as the home's view has it in effect, or You. */
-export function nameInEffect(settings: Settings): string {
-  const name = viewOf(settings, home)?.project02.find(
-    field => field.name === 'userDisplayName',
-  )?.effective.value;
-
-  return typeof name === 'string' ? name : 'You';
 }
 
 function modelEntry(view: OkView | undefined): {

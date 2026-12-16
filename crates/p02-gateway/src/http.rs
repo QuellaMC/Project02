@@ -23,8 +23,8 @@ use p02_core::SpeakerName;
 use p02_shared::DaemonToken;
 use p02_wire::{
     AnswerBody, AppSignInBody, AppWakeBody, ConfigChange, ConfigTarget, ConnectorBotsBody,
-    ErrorBody, GatewayMessage, LeaveThingBody, OpenConversationBody, PairingRequestBody,
-    PluginWakeBody, ReadBody, Refusal, SetNeedSpeedBody, SwitchNeedsBody,
+    ErrorBody, GatewayMessage, LeaveThingBody, NotificationsBody, OpenConversationBody,
+    PairingRequestBody, PluginWakeBody, ReadBody, Refusal, SetNeedSpeedBody, SwitchNeedsBody,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -194,6 +194,10 @@ pub(crate) fn router(app: App) -> Router {
         .route("/api/turns", post(turn))
         .route("/api/conversations/{id}/messages", get(history))
         .route("/api/conversations/{id}/read", post(read_hers))
+        .route(
+            "/api/conversations/{id}/notifications",
+            post(set_notifications),
+        )
         .route("/api/confirmations", get(confirmations))
         .route("/api/confirmations/{id}", post(answer_confirmation))
         .route("/api/config", get(config_view).post(config_change))
@@ -569,7 +573,7 @@ async fn history(
         limit: parameter(query.as_deref(), "limit"),
     };
 
-    answer(&app.0.daemon.history(&id, page).await)
+    answer(&app.0.daemon.history(&id, &page))
 }
 
 async fn read_hers(
@@ -581,6 +585,17 @@ async fn read_hers(
         Ok(ReadBody { message_id }) => {
             answer(&app.0.daemon.read_hers(&id, message_id.as_str()).await)
         }
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+async fn set_notifications(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match read::<NotificationsBody>("The switch", body) {
+        Ok(NotificationsBody { on }) => answer(&app.0.daemon.set_notifications(&id, on).await),
         Err(refusal) => refusal.into_response(),
     }
 }

@@ -28,6 +28,8 @@ import {
   type LeaveThingBody,
   type LeaveThingOutcome,
   type NeedsOutcome,
+  type NotificationsBody,
+  type NotificationsOutcome,
   type OpenConversationBody,
   type OpenOutcome,
   type PairingRequest,
@@ -281,8 +283,8 @@ export type GatewayClient = {
     options?: GatewayCallOptions,
   ): Promise<OpenOutcome>;
   /**
-   * Answers once the line is in the character's inbox, or refused; how
-   * its turn ends, the stream tells.
+   * Answers once the line is posted in its chat, as the message it
+   * became, or refused; how her turn on it ends, the stream tells.
    */
   deliver(
     message: GatewayMessage,
@@ -295,14 +297,19 @@ export type GatewayClient = {
   ): Promise<HistoryOutcome>;
   /**
    * Says the person read a message of hers in a conversation, the newest
-   * the chat showed them, which her phone's Messages keeps; a read of an
-   * older one than it keeps changes nothing.
+   * the chat showed them, which the chat keeps and her phone's Messages
+   * shows; a read of an older one than it keeps changes nothing.
    */
   readHers(
     conversationId: string,
     messageId: string,
     options?: GatewayCallOptions,
   ): Promise<ReadOutcome>;
+  setNotifications(
+    conversationId: string,
+    on: boolean,
+    options?: GatewayCallOptions,
+  ): Promise<NotificationsOutcome>;
   pendingConfirmations(
     options?: GatewayCallOptions,
   ): Promise<readonly PendingConfirmation[]>;
@@ -381,6 +388,9 @@ const characterFileType = 'application/octet-stream';
 const scriptFileType = 'text/javascript';
 /** Every kind of event the contract declares: one it adds fails to compile here until it is named. */
 const eventKinds: Readonly<Record<GatewayEvent['kind'], true>> = {
+  chat_message: true,
+  chat_read: true,
+  chat_changed: true,
   turn_progress: true,
   turn_running: true,
   turn_completed: true,
@@ -514,6 +524,12 @@ export function createGatewayClient(
       route.post<ReadOutcome>(
         `/api/conversations/${segment(conversationId)}/read`,
         {messageId} satisfies ReadBody,
+        callOptions,
+      ),
+    setNotifications: (conversationId, on, callOptions) =>
+      route.post<NotificationsOutcome>(
+        `/api/conversations/${segment(conversationId)}/notifications`,
+        {on} satisfies NotificationsBody,
         callOptions,
       ),
     pendingConfirmations: callOptions =>

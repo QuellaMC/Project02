@@ -46,11 +46,11 @@ function stampFilesOf(locks: string): string[] {
 }
 
 /**
- * The session writers a character's stamps name. Her inbox's lock and her
- * plugins' files' are stamped beside them, taken and let go around every
- * turn, so while her daemon runs only her writers' stamps stand still. A
- * stamp is written as a note: one met half written, or gone since it was
- * listed, names no holder, as a waiter reads it.
+ * The session writers a character's stamps name. Her plugins' files' locks
+ * are stamped beside them, taken and let go around every turn, so while
+ * her daemon runs only her writers' stamps stand still. A stamp is written
+ * as a note: one met half written, or gone since it was listed, names no
+ * holder, as a waiter reads it.
  */
 function writersOf(locks: string): string[] {
   return stampFilesOf(locks)
@@ -91,64 +91,47 @@ function contentsOf(path: string): string | string[] {
     : readFileSync(path, 'utf8');
 }
 
-/**
- * The session ids a character's catalog names, by segment: the catalog
- * orders its rows by when each was made, which the wall clock decides, and
- * a clock that steps back reorders them.
- */
 function catalogOf(home: string, characterId: string): string[] {
   return readFileSync(
-    join(home, 'character-data', characterId, 'sessions.jsonl'),
+    join(home, 'character-data', characterId, 'turn-log', 'sessions.jsonl'),
     'utf8',
   )
     .trimEnd()
     .split('\n')
-    .map(row => (JSON.parse(row) as {readonly sessionId: string}).sessionId)
-    .sort((left, right) => left.localeCompare(right, 'en', {numeric: true}));
+    .map(row => (JSON.parse(row) as {readonly sessionId: string}).sessionId);
 }
 
-it("storage.layout: a character's history lives under character-data/<id>: the sessions catalog, a directory per segment <conversationId>.N holding its raw events, the taken-lines record, her inbox and the locks; the conversation lives at conversations/<id>/conversation.json", async () => {
+it("storage.layout: a character's history lives under character-data/<id>: her turn log, turn-log/, holding the sessions catalog and a directory per session <id>.N holding its raw events, and the locks; a chat lives at chats/<id>/, its record chat.json beside its log, log.jsonl", async () => {
   const home = createHome({'config.json': rotatingEveryTurn});
   const wire = wireOf(await startDaemon(home, fixedReplies));
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
   const data = join(home, 'character-data', 'mira');
-  const segments = [`${conversationId}.1`, `${conversationId}.2`];
+  const turnLog = join(data, 'turn-log');
+  const chat = join(home, 'chats', conversationId);
+  const sessions = ['mira.1', 'mira.2'];
 
   await say('Hello.', 'hello');
   expect(readdirSync(data)).toEqual(
-    expect.arrayContaining([
-      'sessions.jsonl',
-      'sessions',
-      'taken-lines',
-      'inbox.jsonl',
-      '.locks',
-    ]),
+    expect.arrayContaining(['turn-log', '.locks']),
   );
-  expect(catalogOf(home, 'mira')).toEqual(segments);
-  expect(readdirSync(join(data, 'sessions')).sort()).toEqual(segments);
+  expect(catalogOf(home, 'mira')).toEqual(sessions);
+  expect(readdirSync(turnLog).sort()).toEqual([...sessions, 'sessions.jsonl']);
 
-  for (const segment of segments) {
-    expect(readdirSync(join(data, 'sessions', segment)), segment).toEqual([
+  for (const session of sessions) {
+    expect(readdirSync(join(turnLog, session)), session).toEqual([
       'raw-events.jsonl',
     ]);
   }
 
-  expect(readdirSync(join(data, 'taken-lines'))).toEqual([
-    `${conversationId}.json`,
-  ]);
-  expect(readdirSync(join(home, 'conversations'))).toEqual([conversationId]);
+  expect(readdirSync(join(home, 'chats'))).toEqual([conversationId]);
+  expect(readdirSync(chat).sort()).toEqual(['chat.json', 'log.jsonl']);
   expect(
-    JSON.parse(
-      readFileSync(
-        join(home, 'conversations', conversationId, 'conversation.json'),
-        'utf8',
-      ),
-    ),
+    JSON.parse(readFileSync(join(chat, 'chat.json'), 'utf8')),
   ).toMatchObject({id: conversationId});
 });
 
-it("storage.per-character-isolation: each character's segments and their writers' locks live in her own data directory, a lock file each with its holder's stamp beside it; after a clean stop the lock files stay where they are, no stamp is left, and the home's lock directory holds no session writer's lock", async () => {
+it("storage.per-character-isolation: each character's sessions and their writers' locks live in her own data directory, a lock file each with its holder's stamp beside it; after a clean stop the lock files stay where they are, no stamp is left, and the home's lock directory holds no session writer's lock", async () => {
   const home = createHome({
     characters: {
       zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},
@@ -160,14 +143,14 @@ it("storage.per-character-isolation: each character's segments and their writers
 
   for (const characterId of ['mira', 'zeta']) {
     const say = await converse(wire, characterId);
-    const {conversationId} = await conversationOf(wire, characterId);
     const data = join(home, 'character-data', characterId);
-    const writer = `session-writer:${conversationId}.1`;
+    const session = `${characterId}.1`;
+    const writer = `session-writer:${session}`;
 
     await say('Hello.', characterId);
-    expect(readdirSync(join(data, 'sessions')), characterId).toEqual([
-      `${conversationId}.1`,
-    ]);
+    expect(readdirSync(join(data, 'turn-log')).sort(), characterId).toEqual(
+      [session, 'sessions.jsonl'].sort(),
+    );
     expect(writersOf(join(data, '.locks')), characterId).toEqual([writer]);
     writers.push(lockOf(join(data, '.locks'), writer).file);
   }
@@ -190,28 +173,19 @@ it("storage.per-character-isolation: each character's segments and their writers
   ).toEqual([]);
 });
 
-it("storage.conversation-record: a conversation's record names its participants, the character before the person, and the next open finds it again whatever order they were written in", async () => {
+it("storage.chat-record: a chat's record names its members, the character before the person, and the next open finds it again whatever order they were written in", async () => {
   const home = createHome();
   const first = await startDaemon(home, fixedReplies);
-  const firstWire = wireOf(first);
-
-  await firstWire.start('mira');
-
-  const {conversationId} = await conversationOf(firstWire, 'mira');
-  const record = join(
-    home,
-    'conversations',
-    conversationId,
-    'conversation.json',
-  );
+  const {conversationId} = await conversationOf(wireOf(first), 'mira');
+  const record = join(home, 'chats', conversationId, 'chat.json');
   const written = JSON.parse(readFileSync(record, 'utf8')) as {
-    readonly participants: readonly {
+    readonly members: readonly {
       readonly kind: string;
       readonly id: string;
     }[];
   };
 
-  expect(written.participants.map(({kind, id}) => [kind, id])).toEqual([
+  expect(written.members.map(({kind, id}) => [kind, id])).toEqual([
     ['character', 'mira'],
     ['user', 'local-user'],
   ]);
@@ -219,109 +193,95 @@ it("storage.conversation-record: a conversation's record names its participants,
   await first.exit();
   writeFileSync(
     record,
-    JSON.stringify({
-      ...written,
-      participants: [...written.participants].reverse(),
-    }),
+    JSON.stringify({...written, members: [...written.members].reverse()}),
   );
 
   const wire = wireOf(await startDaemon(home, fixedReplies));
 
-  await wire.start('mira');
   await expect(wire.open('mira')).resolves.toMatchObject({
     status: 'opened',
     conversationId,
   });
-  expect(readdirSync(join(home, 'conversations'))).toEqual([conversationId]);
+  expect(readdirSync(join(home, 'chats'))).toEqual([conversationId]);
 });
 
-it('storage.session-segments: a conversation is segments .1, .2, ... made in order and only the newest goes on, and its first segment is never made again over the records it holds', async () => {
+it('storage.session-segments: her turn log is sessions mira.1, mira.2, … made in order; only the newest goes on, and the first is never made again over its records', async () => {
   const home = createHome({'config.json': rotatingEveryTurn});
   const first = await startDaemon(home, fixedReplies);
-  const firstWire = wireOf(first);
-  const say = await converse(firstWire, 'mira');
-  const {conversationId} = await conversationOf(firstWire, 'mira');
+  const say = await converse(wireOf(first), 'mira');
+  const turnLog = join(home, 'character-data', 'mira', 'turn-log');
   const segmentLog = (segment: number) =>
-    join(
-      home,
-      'character-data',
-      'mira',
-      'sessions',
-      `${conversationId}.${String(segment)}`,
-      'raw-events.jsonl',
-    );
+    join(turnLog, `mira.${String(segment)}`, 'raw-events.jsonl');
 
   await say('One.', 'one');
 
   const closed = readFileSync(segmentLog(1), 'utf8');
 
-  expect(await say('Two.', 'two')).toMatchObject({
-    messages: [{messageId: `${conversationId}.2:message-1`}, {}],
-  });
+  expect(await say('Two.', 'two')).toMatchObject({status: 'completed'});
   expect(readFileSync(segmentLog(1), 'utf8')).toBe(closed);
-  expect(catalogOf(home, 'mira')).toEqual(
-    [1, 2, 3].map(segment => `${conversationId}.${String(segment)}`),
-  );
+  expect(catalogOf(home, 'mira')).toEqual(['mira.1', 'mira.2', 'mira.3']);
   first.signal('SIGINT');
   await first.exit();
 
-  const catalog = join(home, 'character-data', 'mira', 'sessions.jsonl');
+  const catalog = join(turnLog, 'sessions.jsonl');
 
   rmSync(catalog);
 
-  const wire = wireOf(await startDaemon(home, fixedReplies));
+  const sayAgain = await converse(
+    wireOf(await startDaemon(home, fixedReplies)),
+    'mira',
+  );
 
-  await wire.start('mira');
-  await expect(wire.open('mira')).resolves.toMatchObject({
+  expect(await sayAgain('Three.', 'three')).toMatchObject({
     status: 'failed',
-    code: 'missing_file',
+    message: expect.stringContaining('sessions.jsonl') as string,
   });
   expect(readFileSync(segmentLog(1), 'utf8')).toBe(closed);
   expect(existsSync(catalog)).toBe(false);
 });
 
-it("storage.continuation: once its history outgrows the window the conversation goes on silently in the next segment: the catalog names both, the new one opens with a continuation record, and the old one's writer lease is released", async () => {
+it("storage.continuation: once its history outgrows the window the conversation goes on silently in the next session: the catalog names both, the new one opens with a continuation record, and the old one's writer lease is released", async () => {
   const home = createHome({'config.json': rotatingEveryTurn});
   const daemon = await startDaemon(home, fixedReplies);
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
-  const {conversationId} = await conversationOf(wire, 'mira');
   const events = await openEvents(daemon);
 
   await say('Hello.', 'hello');
-  expect(catalogOf(home, 'mira')).toEqual([
-    `${conversationId}.1`,
-    `${conversationId}.2`,
-  ]);
-  expect(sessionLog(home, 'mira', `${conversationId}.2`)).toMatchObject([
-    {
-      kind: 'session_continued',
-      sessionContinuation: {continuedFrom: {sessionId: `${conversationId}.1`}},
-    },
+  expect(catalogOf(home, 'mira')).toEqual(['mira.1', 'mira.2']);
+  expect(sessionLog(home, 'mira', 'mira.2')).toMatchObject([
+    {kind: 'session_continued', continuedFrom: {sessionId: 'mira.1'}},
   ]);
   expect(writersOf(join(home, 'character-data', 'mira', '.locks'))).toEqual([
-    `session-writer:${conversationId}.2`,
+    'session-writer:mira.2',
   ]);
   await say('Still there?', 'still');
   await events.next(frameOf('turn_completed', {clientMessageId: 'still'}));
   expect(new Set(events.frames.map(frame => frame.event))).toEqual(
-    new Set(['ready', 'turn_progress', 'turn_running', 'turn_completed']),
+    new Set([
+      'ready',
+      'chat_message',
+      'chat_read',
+      'chat_changed',
+      'turn_running',
+      'turn_completed',
+    ]),
   );
 });
 
-it('storage.continuation-writer-failure: a rotation whose new segment cannot be given its writer leaves nothing of that segment behind, neither its row nor its directory, so the thread stays where it was and the next completed turn rotates from there without a restart', async () => {
+it('storage.continuation-writer-failure: a rotation whose new session cannot be given its writer leaves no row of that session, so the thread stays where it was and the next completed turn rotates from there without a restart', async () => {
   const home = createHome({'config.json': rotatingEveryTurn});
   const daemon = await startDaemon(home, fixedReplies);
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
-  const {conversationId} = await conversationOf(wire, 'mira');
-  const locks = join(home, 'character-data', 'mira', '.locks');
+  const data = join(home, 'character-data', 'mira');
+  const locks = join(data, '.locks');
   const segments = (...numbers: number[]) =>
-    numbers.map(segment => `${conversationId}.${String(segment)}`);
+    numbers.map(segment => `mira.${String(segment)}`);
   let failure: string | undefined;
 
   // The first rotation makes the lock file of every lock the next one
-  // takes but its new segment's writer's, which the locks directory,
+  // takes but its new session's writer's, which the locks directory,
   // taking no new file, then refuses.
   await say('One.', 'one');
 
@@ -339,30 +299,23 @@ it('storage.continuation-writer-failure: a rotation whose new segment cannot be 
   }
 
   expect(failure).toContain(
-    basename(lockOf(locks, `session-writer:${conversationId}.3`).file),
+    basename(lockOf(locks, 'session-writer:mira.3').file),
   );
   expect(catalogOf(home, 'mira')).toEqual(segments(1, 2));
-  expect(
-    readdirSync(join(home, 'character-data', 'mira', 'sessions')).sort(),
-  ).toEqual(segments(1, 2));
   expect(await say('Three.', 'three')).toMatchObject({status: 'completed'});
   expect(catalogOf(home, 'mira')).toEqual(segments(1, 2, 3));
-  expect(sessionLog(home, 'mira', `${conversationId}.3`)).toMatchObject([
-    {
-      kind: 'session_continued',
-      sessionContinuation: {continuedFrom: {sessionId: `${conversationId}.2`}},
-    },
+  expect(sessionLog(home, 'mira', 'mira.3')).toMatchObject([
+    {kind: 'session_continued', continuedFrom: {sessionId: 'mira.2'}},
   ]);
 });
 
-it('storage.round-records: each model round is its own role_model_round record of what the model wrote, how its answer ended, the tokens it took and the verdict on it, and never the prompt, named by number by its tool calls and by the terminal record, which carries the commit validation; the same tool in two turns gets two call ids, and a later refusal keeps the accepted call and its evidence', async () => {
+it('storage.round-records: each model round is its own role_model_round record of what the model wrote, how its answer ended, the tokens it took and the verdict on it, and never the prompt, named by number by its tool calls and by the terminal record; the same tool in two turns gets two call ids, and a later refusal keeps the accepted call and its evidence', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
   });
   const wire = wireOf(await startDaemon(home));
   const say = await converse(wire, 'mira');
-  const {conversationId} = await conversationOf(wire, 'mira');
 
   model.answer(
     calling(['character_state_patch', {mood: 'curious'}]),
@@ -379,7 +332,7 @@ it('storage.round-records: each model round is its own role_model_round record o
   await say('How do you feel?', 'feel');
   await say('And now?', 'now');
 
-  const records = sessionLog(home, 'mira', `${conversationId}.1`);
+  const records = sessionLog(home, 'mira', 'mira.1');
   const [completed, refused] = [
     ...new Set(records.map(record => record['eventId'])),
   ].map(eventId => records.filter(record => record['eventId'] === eventId));
@@ -401,9 +354,7 @@ it('storage.round-records: each model round is its own role_model_round record o
       round: 1,
       output: {toolCalls: [patch]},
       finishReason: 'tool_calls',
-      parsedRoleModelDecisionSnapshot: {
-        result: {status: 'accepted', decision: {toolCalls: [patch]}},
-      },
+      result: {status: 'accepted', decision: {toolCalls: [patch]}},
     },
     {
       ...turn,
@@ -411,12 +362,10 @@ it('storage.round-records: each model round is its own role_model_round record o
       output: {toolCalls: [], text: 'Curious now.'},
       finishReason: 'stop',
       usage: {promptTokens: 1200, completionTokens: 3},
-      parsedRoleModelDecisionSnapshot: {
-        result: {
-          status: 'accepted',
-          decision: {
-            toolCalls: [{name: 'visible_reply', input: {text: 'Curious now.'}}],
-          },
+      result: {
+        status: 'accepted',
+        decision: {
+          toolCalls: [{name: 'visible_reply', input: {text: 'Curious now.'}}],
         },
       },
     },
@@ -430,19 +379,15 @@ it('storage.round-records: each model round is its own role_model_round record o
     {round: 1, toolCallId: firstCall?.['toolCallId']},
   ]);
   expect(ofKind(completed, 'runtime_turn_completed')).toMatchObject([
-    {
-      round: 2,
-      toolCallIds: [firstCall?.['toolCallId']],
-      commitValidation: {
-        result: {status: 'accepted', acceptedVisibleReplyText: 'Curious now.'},
-      },
-    },
+    {round: 2},
   ]);
   expect(secondCall?.['toolCallId']).not.toBe(firstCall?.['toolCallId']);
+  expect(ofKind(refused, 'tool_call_finished')).toMatchObject([
+    {round: 1, toolCallId: secondCall?.['toolCallId']},
+  ]);
   expect(ofKind(refused, 'runtime_turn_rejected')).toMatchObject([
     {
       reason: 'malformed_output',
-      toolCallIds: [secondCall?.['toolCallId']],
       runtimePluginEvidence: expect.arrayContaining([
         expect.objectContaining({
           pluginId: 'character-state',
@@ -454,50 +399,130 @@ it('storage.round-records: each model round is its own role_model_round record o
   ]);
 });
 
-it('storage.taken-lines: after a restart a line from any earlier segment is refused duplicate_submission; without the taken-lines record the open rebuilds what it knew without writing it, and the next rotation writes it again', async () => {
-  const home = createHome({'config.json': rotatingEveryTurn});
-  const earlier = await startDaemon(home, fixedReplies);
-  const earlierWire = wireOf(earlier);
-  const sayEarlier = await converse(earlierWire, 'mira');
-  const {conversationId} = await conversationOf(earlierWire, 'mira');
-  const record = join(
-    home,
-    'character-data',
-    'mira',
-    'taken-lines',
-    `${conversationId}.json`,
-  );
+it("storage.old-shape-left: in a home an earlier build left, its conversation, her sessions beside their catalog, her taken lines, a line waiting in her inbox and the read Messages kept on her phone, her chats start empty: every old file stays byte for byte, the waiting line is never answered, and the person's first line makes a new chat, which she answers", async () => {
+  const model = await startModelServer();
+  const home = createHome({
+    'config.json': configJson({project02: model.settings}),
+  });
+  const first = await startDaemon(home);
 
-  await sayEarlier('One.', 'one');
-  await sayEarlier('Two.', 'two');
-  earlier.signal('SIGINT');
-  await earlier.exit();
-  rmSync(record);
+  await wireOf(first).start('mira');
+  first.signal('SIGINT');
+  await first.exit();
 
-  const wire = wireOf(await startDaemon(home, fixedReplies));
-  const say = await converse(wire, 'mira');
+  // Each file as the earlier build wrote it.
+  const data = join(home, 'character-data', 'mira');
+  const old = 'conv_old';
+  const at = '2026-10-21T09:00:00.000Z';
+  const line = (record: object) => `${JSON.stringify(record)}\n`;
+  const said = (n: number, role: string, speakerId: string, text: string) => ({
+    id: `${old}.1:message-${String(n)}`,
+    role,
+    speakerId,
+    speakerName: role === 'user' ? 'You' : 'Mira',
+    text,
+    sentAt: at,
+  });
+  const turn = {eventId: 'evt_1', traceId: 'trace_1', createdAt: at};
+  const left = new Map([
+    [
+      join(home, 'conversations', old, 'conversation.json'),
+      JSON.stringify({
+        id: old,
+        participants: [
+          {kind: 'character', id: 'mira'},
+          {kind: 'user', id: 'local-user'},
+        ],
+        createdAt: at,
+      }),
+    ],
+    [
+      join(data, 'sessions.jsonl'),
+      line({sessionId: `${old}.1`, createdAt: at}),
+    ],
+    [
+      join(data, 'sessions', `${old}.1`, 'raw-events.jsonl'),
+      [
+        line({
+          ...turn,
+          kind: 'runtime_event_received',
+          payloadSummary: {
+            rawInput: 'Tea?',
+            normalizedCurrentUserMessage: 'Tea?',
+          },
+        }),
+        line({
+          ...turn,
+          kind: 'visible_message_committed',
+          visibleMessageIds: [`${old}.1:message-1`],
+          visibleMessage: said(1, 'user', 'local-user', 'Tea?'),
+          source: 'web',
+          clientMessageId: 'tea',
+        }),
+        line({
+          ...turn,
+          kind: 'visible_message_committed',
+          visibleMessageIds: [`${old}.1:message-2`],
+          visibleMessage: said(2, 'character', 'mira', 'Tea, always.'),
+          app: 'messages',
+          round: 1,
+        }),
+      ].join(''),
+    ],
+    [
+      join(data, 'taken-lines', `${old}.json`),
+      JSON.stringify({segments: {1: {tea: `${old}.1:message-1`}}}),
+    ],
+    [
+      join(data, 'inbox.jsonl'),
+      line({
+        conversationId: old,
+        source: 'web',
+        clientMessageId: 'waiting',
+        text: 'Still there?',
+        sentAt: at,
+      }),
+    ],
+    [
+      join(data, 'plugin-data', 'phone', 'apps', 'messages.json'),
+      JSON.stringify({
+        storage: {read: {message: `${old}.1:message-2`, at}},
+        rings: [],
+      }),
+    ],
+  ]);
 
-  expect(existsSync(record)).toBe(false);
-
-  for (const [text, id] of [
-    ['One.', 'one'],
-    ['Two.', 'two'],
-  ] as const) {
-    expect(await say(text, id), id).toMatchObject({
-      status: 'refused',
-      reason: 'duplicate_submission',
-    });
+  for (const [path, bytes] of left) {
+    mkdirSync(join(path, '..'), {recursive: true});
+    writeFileSync(path, bytes);
   }
 
-  expect(existsSync(record)).toBe(false);
-  await say('Three.', 'three');
-  expect(JSON.parse(readFileSync(record, 'utf8'))).toEqual({
-    segments: {
-      1: {one: `${conversationId}.1:message-1`},
-      2: {two: `${conversationId}.2:message-1`},
-      3: {three: `${conversationId}.3:message-1`},
-    },
+  const daemon = await startDaemon(home);
+  const wire = wireOf(daemon);
+  const say = await converse(wire, 'mira');
+  const {conversationId} = await conversationOf(wire, 'mira');
+
+  expect(conversationId).not.toBe(old);
+  await expect(wire.history(conversationId)).resolves.toMatchObject({
+    messages: [],
   });
+  model.answer(reply('Hello again.'));
+  expect(await say('Hello?', 'hello')).toMatchObject({
+    status: 'completed',
+    conversationId,
+    messages: [
+      {messageId: `${conversationId}:message-1`},
+      {messageId: `${conversationId}:message-2`, text: 'Hello again.'},
+    ],
+  });
+  daemon.signal('SIGINT');
+  await daemon.exit();
+  expect(model.requests).toHaveLength(1);
+  expect(
+    [...left.keys()].filter(
+      path => readFileSync(path, 'utf8') !== left.get(path),
+    ),
+  ).toEqual([]);
 });
 
 it("storage.schema-marker: the home and each character's data directory carry a version 15 schema.json naming its scope, the character's her id and package version too; one an older build wrote, the TypeScript daemon's 14 among them, is read as it is, and one a newer build wrote, or one malformed or no regular file, is refused and left as it was", async () => {
@@ -605,7 +630,6 @@ it("storage.no-secrets-in-logs: a credential under a credential-shaped key the m
   });
   const wire = wireOf(await startDaemon(home));
   const say = await converse(wire, 'mira');
-  const {conversationId} = await conversationOf(wire, 'mira');
   const input = (secret: string) => ({
     mood: 'curious',
     api_key: secret,
@@ -632,7 +656,7 @@ it("storage.no-secrets-in-logs: a credential under a credential-shaped key the m
   );
   await say('Hello?', 'hello');
 
-  const records = sessionLog(home, 'mira', `${conversationId}.1`);
+  const records = sessionLog(home, 'mira', 'mira.1');
   const kept = input('[redacted]');
 
   expect(JSON.stringify(records)).not.toContain(credential);
@@ -641,9 +665,7 @@ it("storage.no-secrets-in-logs: a credential under a credential-shaped key the m
   ).toMatchObject({
     output: {toolCalls: [{name: 'character_state.patch', input: kept}]},
     usage: {promptTokens: 1, completionTokens: 1},
-    parsedRoleModelDecisionSnapshot: {
-      result: {decision: {toolCalls: [{input: kept}]}},
-    },
+    result: {decision: {toolCalls: [{input: kept}]}},
   });
 });
 
@@ -704,9 +726,8 @@ it("storage.stale-lock-reclaim: a lease a killed daemon held is the next run's a
   const killed = await startDaemon(home, fixedReplies);
   const killedWire = wireOf(killed);
   const sayKilled = await converse(killedWire, 'mira');
-  const {conversationId} = await conversationOf(killedWire, 'mira');
   const locks = join(home, 'character-data', 'mira', '.locks');
-  const writer = `session-writer:${conversationId}.1`;
+  const writer = 'session-writer:mira.1';
   const {stamp} = lockOf(locks, writer);
 
   await sayKilled('Hello.', 'hello');

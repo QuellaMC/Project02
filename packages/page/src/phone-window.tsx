@@ -9,11 +9,12 @@
 import {useEffect, useState, useSyncExternalStore} from 'react';
 
 import {AddressRefused} from './app.tsx';
+import {Face, Pictures} from './faces.tsx';
 import {lineOf} from './phone.ts';
 import {PhoneDevice} from './phone-device.tsx';
 import type {PhoneSession} from './phone-session.ts';
 import {picturesIn} from './portraits.ts';
-import {Face, Icon, Pictures} from './settings-controls.tsx';
+import {Icon} from './settings-controls.tsx';
 import {WindowBar} from './window-bar.tsx';
 
 export function PhoneWindow({session}: {readonly session: PhoneSession}) {

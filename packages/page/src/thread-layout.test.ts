@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 
-import type {LineState, Message} from './store.ts';
+import type {ChatMessage} from '@project02/wire/contract';
+import type {LineState} from './store.ts';
 import {
   drawnOf,
   labelOf,
@@ -22,10 +23,11 @@ function nyc(local: string): string {
 }
 
 /** A message of the person's, sent at `sentAt` in `app`. */
-function mine(sentAt: string, app = 'messages'): Message {
+function mine(sentAt: string, app = 'messages'): ChatMessage {
   return {
     messageId: `user ${sentAt}`,
     role: 'user',
+    speakerId: 'local-user',
     speakerName: 'Sam',
     text: 'Hi.',
     sentAt,
@@ -34,10 +36,11 @@ function mine(sentAt: string, app = 'messages'): Message {
 }
 
 /** A message of hers, sent at `sentAt` in `app`. */
-function hers(sentAt: string, app = 'messages'): Message {
+function hers(sentAt: string, app = 'messages'): ChatMessage {
   return {
     messageId: `character ${sentAt}`,
     role: 'character',
+    speakerId: 'mira',
     speakerName: 'Mira',
     text: 'Hello.',
     sentAt,
@@ -59,7 +62,7 @@ function line(clientMessageId: string, state: LineState = 'sending'): Pending {
 }
 
 /** A thread showing `messages` and nothing else. */
-function thread(...messages: readonly Message[]): Shown {
+function thread(...messages: readonly ChatMessage[]): Shown {
   return {messages, between: false, pending: []};
 }
 
@@ -257,7 +260,7 @@ describe('thread layout', () => {
 
       return [...laid.messages, ...laid.pending].map(({status}) => status);
     };
-    const readAt = (message: Message, at: string): Message => ({
+    const readAt = (message: ChatMessage, at: string): ChatMessage => ({
       ...message,
       readAt: at,
     });
@@ -340,7 +343,7 @@ describe('thread layout', () => {
       hers(nyc('2026-11-24T18:41')),
     ];
     const newest = hers(nyc('2026-11-24T18:45'));
-    const onPhone = (last: Message) =>
+    const onPhone = (last: ChatMessage) =>
       statuses(thread(...before, last), onHerPhone('messages'));
 
     expect(onPhone(newest)).toEqual([
@@ -395,12 +398,12 @@ describe('thread layout', () => {
 
   it("draws the person's line as they wrote it over what she read, hers in her words over their translation, what is in her language marked with it, and a message with one form as it is", () => {
     const sentAt = nyc('2026-11-24T14:10');
-    const read: Message = {
+    const read: ChatMessage = {
       ...mine(sentAt),
       text: 'お茶はいかが？',
       written: 'Would you like some tea?',
     };
-    const translated: Message = {
+    const translated: ChatMessage = {
       ...hers(sentAt),
       text: 'いただきます。',
       translation: 'I would love some.',

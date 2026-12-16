@@ -92,39 +92,6 @@ impl fmt::Display for VisibleText {
     }
 }
 
-/// What a person says in one turn, as visible text: their line in the
-/// dialogue, which may span several lines of text.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct UserLine(VisibleText);
-
-impl UserLine {
-    /// What a person sent, normalized as [`VisibleText::normalize`] does.
-    ///
-    /// # Errors
-    ///
-    /// [`BlankTextError`] when nothing is left.
-    pub fn new(raw: &str) -> Result<Self, BlankTextError> {
-        VisibleText::normalize(raw).map(Self)
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
-}
-
-impl From<UserLine> for VisibleText {
-    fn from(line: UserLine) -> Self {
-        line.0
-    }
-}
-
-impl fmt::Display for UserLine {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
-    }
-}
-
 /// Whether `text` is one line of 1 to `most` characters with no blank space
 /// at either end.
 #[must_use]
@@ -309,8 +276,7 @@ pub const MESSAGES: &str = "messages";
 /// The app a line of the person's came in, told by the stamp of the surface
 /// it came from: the part of the stamp before its first `:`, as `telegram`
 /// of `telegram:<bot>`; or the app's own chat, `messages`, for a stamp
-/// without one, as the page's `web`, and for a line an earlier build kept
-/// without its stamps.
+/// without one, as the page's `web`, and for none.
 #[must_use]
 pub fn app_of(source: Option<&ClientStamp>) -> &str {
     source
@@ -383,8 +349,8 @@ pub struct VisibleMessage {
     /// rename never rewrites it.
     pub speaker_name: SpeakerName,
     pub text: VisibleText,
-    /// The person's line was sent when the daemon queued it, however long
-    /// it waited for her; a reply of hers, when it was committed.
+    /// When the message was posted into its chat, however long it waited
+    /// to be read.
     pub sent_at: Timestamp,
 }
 
@@ -513,7 +479,7 @@ mod tests {
     #[test]
     fn a_visible_message_reads_back_as_it_was_written() {
         let message = json!({
-            "id": "chat-1.1:message-2",
+            "id": "conv_1:message-2",
             "role": "character",
             "speakerId": "mira",
             "speakerName": "Mira",

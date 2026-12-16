@@ -10,7 +10,7 @@ import {
 } from '../conformance/harness/home.ts';
 import {startModelServer} from '../conformance/harness/model-server.ts';
 import {wireOf} from '../conformance/harness/wire.ts';
-import {test} from './fixture.ts';
+import {herSettings, test} from './fixture.ts';
 
 /**
  * Mira, her heartbeat off, living in the yard, a world of the home's whose
@@ -63,9 +63,8 @@ async function yardHome(lore: Readonly<Record<string, string>> = {}) {
   );
 }
 
-/** Her page in the settings window, from her chat's gear. */
 async function herPage(page: Page): Promise<void> {
-  await page.getByRole('button', {name: 'Settings for Mira'}).click();
+  await herSettings(page, 'Mira');
   await expect(page.getByRole('switch', {name: 'Mira is on'})).toBeVisible();
 }
 

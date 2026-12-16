@@ -9,8 +9,8 @@
  * end at once. Only a scroll of the person's stops it following, by leaving
  * the end, where one the page makes itself, or the browser makes to keep
  * its place, says nothing; whatever scroll comes back to the end starts it
- * again. Whoever asks hears whether it follows its end, which is whether
- * that end is in view. Browser-only: the browser suite is its cover.
+ * again. Whoever asks hears whether that end is in view: while the chat
+ * follows it and is drawn. Browser-only: the browser suite is its cover.
  */
 import {useLayoutEffect, useRef, type RefObject} from 'react';
 
@@ -55,7 +55,7 @@ type Ease = {
 /**
  * Follows the chat's newest line, `page` naming the pages of its history
  * read so far: when it changes, a page landed. `onEndInView` hears whether
- * the chat follows its end, as it starts and each time that changes.
+ * the chat's end is in view, as it starts and each time that changes.
  */
 export function useFollowing(
   page: string,
@@ -109,6 +109,7 @@ function createFollower(
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const easeFrom = closingEase();
   let following = true;
+  let reported: boolean | undefined;
   /** When the person last touched the chat: a wheel, a touch, a press or a key. */
   let theirs = -Infinity;
   let pressing = false;
@@ -170,6 +171,15 @@ function createFollower(
 
     pin();
   };
+  const report = (): void => {
+    // A chat not drawn, as under Chat Info in a narrow window, has no box.
+    const inView = following && scroller.clientHeight > 0;
+
+    if (inView !== reported) {
+      reported = inView;
+      endInView(inView);
+    }
+  };
   /**
    * A scroll that comes to the end starts the chat following again, the
    * tail of a flick the person let go of among them; only one of the
@@ -182,8 +192,6 @@ function createFollower(
       return;
     }
 
-    const followed = following;
-
     if (scroller.scrollHeight - top - scroller.clientHeight <= nearEnd) {
       following = true;
     } else if (pressing || performance.now() - theirs <= theirsFor) {
@@ -191,9 +199,7 @@ function createFollower(
       settle();
     }
 
-    if (following !== followed) {
-      endInView(following);
-    }
+    report();
   };
   const touched = (): void => {
     theirs = performance.now();
@@ -213,7 +219,10 @@ function createFollower(
       touched();
     }
   };
-  const resized = new ResizeObserver(pin);
+  const resized = new ResizeObserver(() => {
+    pin();
+    report();
+  });
   // A change the page did not render, as text wrapping anew in a window
   // made narrower: gone to at once.
   const regrown = new ResizeObserver(() => {
@@ -234,7 +243,7 @@ function createFollower(
   resized.observe(scroller);
   regrown.observe(lines);
   pin();
-  endInView(following);
+  report();
 
   return {
     rendered(page) {

@@ -1,8 +1,11 @@
+import type {RefObject} from 'react';
+
 import type {CharacterSummary} from '@project02/wire/contract';
+import {Face} from './faces.tsx';
 import {hasWindow, herWindows, type HerWindow} from './her-windows.ts';
 import type {IconName} from './look.ts';
 import type {Session} from './session.ts';
-import {Face, Icon} from './settings-controls.tsx';
+import {Icon} from './settings-controls.tsx';
 import {
   characterName,
   composerText,
@@ -65,10 +68,17 @@ export function ThreadPane({
   state,
   thread,
   session,
+  info,
+  who,
+  onInfo,
 }: {
   readonly state: WebState;
   readonly thread: Thread;
   readonly session: Session;
+  readonly info: boolean;
+  /** Takes the focus back when Chat Info closes. */
+  readonly who: RefObject<HTMLButtonElement | null>;
+  readonly onInfo: () => void;
 }) {
   const character = state.health?.characters.find(
     summary => summary.id === thread.characterId,
@@ -97,8 +107,19 @@ export function ThreadPane({
   return (
     <section className="thread">
       <header className="thread-header">
-        <Face id={thread.characterId} name={name} size="chat" />
-        <h2 className="thread-name">{name}</h2>
+        <h2 className="thread-name">
+          <button
+            type="button"
+            className="thread-who"
+            aria-expanded={info}
+            ref={who}
+            onClick={onInfo}
+          >
+            <Face id={thread.characterId} name={name} size="chat" />
+            <span className="thread-who-name">{name}</span>
+            <Icon name="down" size={13} weight={2.6} />
+          </button>
+        </h2>
         {character === undefined ? null : <StatePill character={character} />}
         <span className="thread-windows">
           {herWindows.map(herWindow =>
@@ -118,6 +139,9 @@ export function ThreadPane({
           )}
         </span>
       </header>
+      {character === undefined ? null : (
+        <HerNote character={character} session={session} />
+      )}
       {thread.unread === undefined ? null : (
         <p className="notice" role="status">
           {thread.unread}
@@ -173,6 +197,61 @@ export function ThreadPane({
         <div className="slack" ref={following.slack} aria-hidden="true" />
       </div>
     </section>
+  );
+}
+
+function HerNote({
+  character,
+  session,
+}: {
+  readonly character: CharacterSummary;
+  readonly session: Session;
+}) {
+  const start = character.enabled && restingStates.has(character.state);
+  const words =
+    character.diagnostic ??
+    (start
+      ? `${character.displayName} is ${stateWords(character.state)}.`
+      : undefined);
+
+  return (
+    <>
+      {character.state === 'needs_model' ? (
+        <p className="her-note">
+          <button
+            type="button"
+            className="her-note-link"
+            onClick={() => {
+              void session.openSettings({kind: 'model'});
+            }}
+          >
+            {character.diagnostic ?? 'Choose an AI model.'}
+          </button>
+        </p>
+      ) : words === undefined ? null : (
+        <p className="her-note">
+          <span className="her-note-words">{words}</span>
+          {start ? (
+            <button
+              type="button"
+              className="ui-btn ui-btn-m ui-btn-filled"
+              onClick={() => {
+                void session.start(character.id);
+              }}
+            >
+              Start
+            </button>
+          ) : null}
+        </p>
+      )}
+      {character.maintenance === undefined ? null : (
+        <p className="her-note">
+          <span className="her-note-words">
+            {character.maintenance.message}
+          </span>
+        </p>
+      )}
+    </>
   );
 }
 

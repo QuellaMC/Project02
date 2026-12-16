@@ -169,10 +169,9 @@ async function tellMira(page: Page, line: string): Promise<void> {
   await composer.press('Enter');
 }
 
-/** Her chat, opened from the roster. */
 async function chatWith(page: Page, name: string): Promise<void> {
   await page
-    .getByRole('complementary', {name: 'Characters'})
+    .getByRole('complementary', {name: 'Chats'})
     .getByRole('button', {name: new RegExp(`^${name}\\b`, 'u')})
     .click();
   await expect(
@@ -1023,7 +1022,7 @@ test("page.phone-messages: in her phone's window, Messages, first on her home sc
     });
 });
 
-test("page.phone-read: in her phone's window, under her message in Messages, Delivered while the chat that shows it is not in front, and Read with the time the daemon kept once it is; a message of hers that comes while the person has scrolled away from the chat's end stays Delivered until they scroll back to it", async ({
+test("page.phone-read: in her phone's window, under her message in Messages, Delivered while the chat that shows it is not in front, and Read with the time their chat kept once it is; a message of hers that comes while the person has scrolled away from the chat's end stays Delivered until they scroll back to it", async ({
   page,
 }) => {
   const model = await startModelServer();
@@ -1034,10 +1033,7 @@ test("page.phone-read: in her phone's window, under her message in Messages, Del
   const status = page.locator('.phone-thread .bubble-status');
 
   // The chat's window, which has the focus only once the test says so.
-  await chat.addInitScript(`
-    window.inFront = false;
-    document.hasFocus = () => window.inFront;
-  `);
+  await chat.addInitScript('document.hasFocus = () => false;');
   model.answer(reply('Hello, Sam.'));
   await page.goto(phoneOf(daemon, 'mira'));
   await page.getByRole('button', {name: 'Messages', exact: true}).click();
@@ -1052,10 +1048,7 @@ test("page.phone-read: in her phone's window, under her message in Messages, Del
   ).toHaveText(['Hello, Sam.']);
   await expect(status).toHaveText('Delivered');
 
-  await chat.evaluate(`
-    window.inFront = true;
-    window.dispatchEvent(new Event('focus'));
-  `);
+  await chat.evaluate("window.dispatchEvent(new Event('focus'))");
   await expect(status.locator('b')).toHaveText('Read');
 
   const {read} = (await wire.phone('mira')) as {

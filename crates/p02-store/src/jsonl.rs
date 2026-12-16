@@ -8,7 +8,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use p02_shared::{FileStamp, file_stamp, read_file};
+use p02_shared::{file_stamp, read_file};
 use serde::Serialize;
 
 use crate::error::StorageError;
@@ -89,14 +89,14 @@ pub(crate) fn read_lines(path: &Path) -> Result<Vec<u8>, StorageError> {
 pub(crate) fn read_coherently<T>(
     path: &Path,
     read: impl Fn() -> Result<T, StorageError>,
-) -> Result<(Option<FileStamp>, T), StorageError> {
+) -> Result<T, StorageError> {
     for _ in 0..2 {
         let before = file_stamp(path).map_err(StorageError::read(path))?;
         let read = read();
         let after = file_stamp(path).map_err(StorageError::read(path))?;
 
         if before == after {
-            return read.map(|value| (after, value));
+            return read;
         }
     }
 
@@ -138,17 +138,19 @@ mod tests {
 
         append_line(&path, b"{}").unwrap();
 
-        let (stamp, content) = read_coherently(&path, changing(1)).unwrap();
+        let content = read_coherently(&path, changing(1)).unwrap();
 
         assert_eq!(attempts.get(), 2);
         assert_eq!(content, b"{}\n{}\n");
-        assert_eq!(stamp, file_stamp(&path).unwrap());
 
         attempts.set(0);
 
         let raced = read_coherently(&path, changing(2)).unwrap_err();
 
         assert_eq!(attempts.get(), 2);
-        assert_eq!(raced.code(), "concurrent_write");
+        assert!(
+            matches!(raced, StorageError::ConcurrentWrite { .. }),
+            "{raced}"
+        );
     }
 }

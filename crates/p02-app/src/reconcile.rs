@@ -7,18 +7,17 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared, join_all};
 use p02_characters::{CharacterDefinition, Discovery, discover};
 use p02_config::{CharacterSettings, ReadSettingsError, Resolution};
+use p02_core::{Member, SpeakerName};
 use p02_wire::Diagnostic;
 
 use crate::character::CharacterHandle;
 use crate::daemon::{Actor, Daemon, World};
 
-/// The installed roster as the disk says it is now: what discovery found,
-/// what the home's settings say of themselves, and each character's
-/// settings as resolved now.
 #[derive(Debug)]
 pub(crate) struct Roster {
     pub(crate) discovery: Discovery,
     pub(crate) home_diagnostics: Vec<Diagnostic>,
+    pub(crate) person: SpeakerName,
     /// In the order of `discovery.characters`; none for a character whose
     /// settings cannot be resolved.
     settings: Vec<Option<CharacterSettings>>,
@@ -27,11 +26,14 @@ pub(crate) struct Roster {
 impl Roster {
     pub(crate) fn read(world: &World) -> Self {
         let discovery = discover(world.home.root());
-        let home_diagnostics = match Resolution::home(&world.home, &world.sections) {
-            Ok(resolution) => resolution.diagnostics().to_vec(),
-            Err(ReadSettingsError::Unreadable(diagnostic)) => vec![*diagnostic],
+        let (home_diagnostics, person) = match Resolution::home(&world.home, &world.sections) {
+            Ok(resolution) => (
+                resolution.diagnostics().to_vec(),
+                resolution.settings().host().user_display_name.clone(),
+            ),
+            Err(ReadSettingsError::Unreadable(diagnostic)) => (vec![*diagnostic], unnamed()),
             Err(ReadSettingsError::Storage(_) | ReadSettingsError::UnknownCharacter(_)) => {
-                Vec::new()
+                (Vec::new(), unnamed())
             }
         };
         let settings = discovery
@@ -43,6 +45,7 @@ impl Roster {
         Self {
             discovery,
             home_diagnostics,
+            person,
             settings,
         }
     }
@@ -56,6 +59,10 @@ impl Roster {
             .iter()
             .zip(self.settings.iter().map(Option::as_ref))
     }
+}
+
+fn unnamed() -> SpeakerName {
+    SpeakerName::new(Member::DEFAULT_LOCAL_USER_NAME).expect("the default name is a name")
 }
 
 /// `definition`'s settings as resolved now; none when they cannot be, as a

@@ -39,9 +39,9 @@ pub use confirmation::{
     PendingConfirmation, Settlement, TurnStamp,
 };
 pub use conversation::{
-    GatewayMessage, HistoryMessage, HistoryOutcome, HistoryRefusal, OpenConversationBody,
-    OpenOutcome, OpenRefusal, ReadBody, ReadOutcome, ReadRefusal, StorageFailure, SubmitOutcome,
-    TurnRefusal,
+    ChatMessage, ChatSummary, GatewayMessage, HistoryOutcome, HistoryRefusal, NotificationsBody,
+    NotificationsOutcome, NotificationsRefusal, OpenConversationBody, OpenOutcome, OpenRefusal,
+    ReadBody, ReadOutcome, ReadRefusal, StorageFailure, SubmitOutcome, TurnRefusal,
 };
 pub use diagnostic::{Code, Diagnostic, Severity};
 pub use event::{Event, Ready, RunningTurn, ToolCallStatus, TurnProgress, TurnStatus};

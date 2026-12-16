@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use p02_characters::discover;
 use p02_config::{Sections, config_view, connector_config_view};
 use p02_core::{
-    ClientStamp, ConversationId, LanguageTag, MessageId, SpeakerName, Timestamp,
+    ClientStamp, ConversationId, LanguageTag, Member, MessageId, SpeakerName, Timestamp,
     VisibleMessageRole, VisibleText,
 };
 use p02_shared::{DanglingLinks, Identifier, canonical_path};
@@ -24,28 +24,29 @@ use p02_wire::{
     AppSource, AppView, AppWakeBody, AppWakeOutcome, AppWakeRefusal, BotState, BotUsername,
     BubbleFrom, CancelReason, ChangeOutcome, ChangeRefusal, CharacterFeature, CharacterInstalled,
     CharacterPreviewOutcome, CharacterPreviewRefusal, CharacterState, CharacterSummary,
-    ChatgptOutcome, ChatgptSignIn, ConfigChange, ConfigHealth, ConfigTarget, ConfigView,
-    ConfirmationAnswer, ConfirmationId, ConfirmationQuestion, ConnectorBot, ConnectorBotsBody,
-    ConnectorBotsOutcome, ConnectorBotsRefusal, ConnectorConfigView, ConnectorPresence,
-    ConnectorRefusal, ErrorBody, Event, GatewayMessage, Health, HistoryMessage, HistoryOutcome,
-    HistoryRefusal, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal, LiveReading,
-    MaintenanceFailure, Need, NeedSpeed, NeedStep, NeedsOutcome, NeedsRefusal, NeedsView,
-    OpenConversationBody, OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer,
-    PairingDecision, PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody,
-    PairingSubject, PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront,
-    PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, PluginAddOutcome,
-    PluginAddRefusal, PluginPreview, PluginPreviewOutcome, PluginRemoveOutcome,
-    PluginRemoveRefusal, PluginWakeBody, PluginWakeOutcome, PluginWakeRefusal, Portrait,
-    PortraitOutcome, PortraitRefusal, ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready,
-    Refusal, RemoveCharacterOutcome, RemoveCharacterRefusal, RemovePlaceOutcome,
-    RemovePlaceRefusal, RemoveThingOutcome, RemoveThingRefusal, RoleModelProvider, RosterState,
-    RunningTurn, Screen, ScreenCell, ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal,
-    ScreenRow, ScreenTile, ScreenTime, SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal,
-    StorageFailure, StoreApp, StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody,
-    ToolCallStatus, TurnProgress, TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter,
-    WorldDeed, WorldDoing, WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome,
-    WorldPassage, WorldPlace, WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing,
-    WorldView, WorldWords,
+    ChatMessage, ChatSummary, ChatgptOutcome, ChatgptSignIn, ConfigChange, ConfigHealth,
+    ConfigTarget, ConfigView, ConfirmationAnswer, ConfirmationId, ConfirmationQuestion,
+    ConnectorBot, ConnectorBotsBody, ConnectorBotsOutcome, ConnectorBotsRefusal,
+    ConnectorConfigView, ConnectorPresence, ConnectorRefusal, ErrorBody, Event, GatewayMessage,
+    Health, HistoryOutcome, HistoryRefusal, LeaveThingBody, LeaveThingOutcome, LeaveThingRefusal,
+    LiveReading, MaintenanceFailure, Need, NeedSpeed, NeedStep, NeedsOutcome, NeedsRefusal,
+    NeedsView, NotificationsBody, NotificationsOutcome, NotificationsRefusal, OpenConversationBody,
+    OpenOutcome, OpenRefusal, PackageReport, PackagesHealth, PairingAnswer, PairingDecision,
+    PairingOutcome, PairingRefusal, PairingRequest, PairingRequestBody, PairingSubject,
+    PendingConfirmation, PersonAccount, PhoneApp, PhoneDid, PhoneFront, PhoneOutcome, PhoneRead,
+    PhoneRefusal, PhoneRing, PlacePreview, PlanAccount, PluginAddOutcome, PluginAddRefusal,
+    PluginPreview, PluginPreviewOutcome, PluginRemoveOutcome, PluginRemoveRefusal, PluginWakeBody,
+    PluginWakeOutcome, PluginWakeRefusal, Portrait, PortraitOutcome, PortraitRefusal,
+    ProtocolVersion, ReadBody, ReadOutcome, ReadRefusal, Ready, Refusal, RemoveCharacterOutcome,
+    RemoveCharacterRefusal, RemovePlaceOutcome, RemovePlaceRefusal, RemoveThingOutcome,
+    RemoveThingRefusal, RoleModelProvider, RosterState, RunningTurn, Screen, ScreenCell,
+    ScreenItem, ScreenOutcome, ScreenRange, ScreenRefusal, ScreenRow, ScreenTile, ScreenTime,
+    SetNeedSpeedBody, Settlement, StartOutcome, StartRefusal, StorageFailure, StoreApp,
+    StoreAppStatus, StoreOutcome, SubmitOutcome, SwitchNeedsBody, ToolCallStatus, TurnProgress,
+    TurnRefusal, TurnStamp, TurnStatus, ViewRefusal, WorldCharacter, WorldDeed, WorldDoing,
+    WorldEnough, WorldEntry, WorldHand, WorldKind, WorldNamed, WorldOutcome, WorldPassage,
+    WorldPlace, WorldPlugin, WorldPreview, WorldRefusal, WorldStanding, WorldThing, WorldView,
+    WorldWords,
 };
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::transform::RecursiveTransform;
@@ -74,6 +75,7 @@ fn walk(wire: &mut impl Wire) {
     wire.written::<SubmitOutcome>();
     wire.written::<HistoryOutcome>();
     wire.written::<ReadOutcome>();
+    wire.written::<NotificationsOutcome>();
     wire.written::<PendingConfirmation>();
     wire.written::<ConfirmationAnswer>();
     wire.written::<ConfigView>();
@@ -110,6 +112,7 @@ fn walk(wire: &mut impl Wire) {
     wire.read::<OpenConversationBody>();
     wire.read::<GatewayMessage>();
     wire.read::<ReadBody>();
+    wire.read::<NotificationsBody>();
     wire.read::<AnswerBody>();
     wire.read::<PairingRequestBody>();
     wire.read::<ConnectorBotsBody>();
@@ -355,7 +358,8 @@ fn read() -> Vec<(&'static str, Value)> {
                 "clientMessageId": "line-1",
             }),
         ),
-        reads::<ReadBody>("ReadBody", json!({"messageId": "conv_1.1:message-2"})),
+        reads::<ReadBody>("ReadBody", json!({"messageId": "conv_1:message-2"})),
+        reads::<NotificationsBody>("NotificationsBody", json!({"on": false})),
         reads::<AnswerBody>("AnswerBody", json!({"decision": "approved"})),
         reads::<PairingRequestBody>(
             "PairingRequestBody",
@@ -421,7 +425,7 @@ fn written() -> Vec<(&'static str, Value)> {
     let conversation = ConversationId::new("conv_1").unwrap();
     let at = Timestamp::new("2026-10-21T00:00:00.000Z").unwrap();
     let mira = SpeakerName::new("Mira").unwrap();
-    let message_id = MessageId::parse("conv_1.1:message-2").unwrap();
+    let message_id = MessageId::parse("conv_1:message-2").unwrap();
     let text = VisibleText::parse("Hello.").unwrap();
     let (diagnosed, overlaid, connector) = settings();
     let maintenance = MaintenanceFailure {
@@ -431,6 +435,7 @@ fn written() -> Vec<(&'static str, Value)> {
     let health = Health {
         protocol_version: ProtocolVersion,
         home_root: "/home/person/.project02".to_owned(),
+        user_display_name: SpeakerName::new("Sam").unwrap(),
         config: ConfigHealth {
             diagnostics: match &diagnosed {
                 ConfigView::Ok { diagnostics, .. } => diagnostics.clone(),
@@ -586,23 +591,62 @@ fn written() -> Vec<(&'static str, Value)> {
         body: Some("Wake Sam".to_owned()),
         at: at.clone(),
     };
+    let line = ChatMessage {
+        message_id: message_id.clone(),
+        role: VisibleMessageRole::User,
+        speaker_id: id("local-user"),
+        speaker_name: SpeakerName::new("Sam").unwrap(),
+        text: text.clone(),
+        written: Some(text.clone()),
+        translation: None,
+        sent_at: at.clone(),
+        read_at: Some(at.clone()),
+        app: "messages".to_owned(),
+        source: Some(stamp("web")),
+        client_message_id: Some(stamp("line-1")),
+    };
+    let hers = ChatMessage {
+        message_id: MessageId::parse("conv_1:message-3").unwrap(),
+        role: VisibleMessageRole::Character,
+        speaker_id: id("mira"),
+        speaker_name: mira.clone(),
+        text: VisibleText::parse("うん、朝からずっと。").unwrap(),
+        written: None,
+        translation: Some(VisibleText::parse("Yeah, since this morning.").unwrap()),
+        sent_at: at.clone(),
+        read_at: None,
+        app: "messages".to_owned(),
+        source: None,
+        client_message_id: None,
+    };
+    let members = vec![Member::character(id("mira")), Member::local_user()];
+    let chat = ChatSummary {
+        conversation_id: conversation.clone(),
+        members: members.clone(),
+        unread: 1,
+        notifications: true,
+        newest: Some(hers.clone()),
+    };
+    let empty = ChatSummary {
+        conversation_id: ConversationId::new("conv_2").unwrap(),
+        members: vec![Member::character(id("nova")), Member::local_user()],
+        unread: 0,
+        notifications: true,
+        newest: None,
+    };
     let events = [
-        Event::TurnProgress {
-            character_id: id("mira"),
+        Event::ChatMessage {
             conversation_id: conversation.clone(),
-            progress: TurnProgress::UserMessage {
-                message_id: message_id.clone(),
-                speaker_id: id("local-user"),
-                speaker_name: SpeakerName::new("You").unwrap(),
-                text: text.clone(),
-                written: Some(text.clone()),
-                sent_at: at.clone(),
-                read_at: at.clone(),
-                app: "messages".to_owned(),
-                source: stamp("web"),
-                client_message_id: stamp("line-1"),
-            },
+            message: hers,
+            notify: true,
         },
+        Event::ChatRead {
+            conversation_id: conversation.clone(),
+            reader: Member::character(id("mira")),
+            message_id: message_id.clone(),
+            read_at: at.clone(),
+        },
+        Event::ChatChanged { chat: chat.clone() },
         Event::TurnProgress {
             character_id: id("mira"),
             conversation_id: conversation.clone(),
@@ -620,7 +664,6 @@ fn written() -> Vec<(&'static str, Value)> {
             source: Some(stamp("web")),
             client_message_id: Some(stamp("line-1")),
             status: TurnStatus::Rejected,
-            committed: true,
             reason: Some("malformed_output".to_owned()),
             message: None,
         },
@@ -631,7 +674,6 @@ fn written() -> Vec<(&'static str, Value)> {
             source: None,
             client_message_id: None,
             status: TurnStatus::Completed,
-            committed: true,
             reason: None,
             message: None,
         },
@@ -742,7 +784,6 @@ fn written() -> Vec<(&'static str, Value)> {
         value(
             "AddCharacterOutcome",
             &AddCharacterOutcome::Failed(StorageFailure {
-                code: "write_failed".to_owned(),
                 message: "The disk is full.".to_owned(),
             }),
         ),
@@ -776,18 +817,30 @@ fn written() -> Vec<(&'static str, Value)> {
                 message: "Mira is not ready.".to_owned(),
             },
         ),
-        read_back("SubmitOutcome", &SubmitOutcome::AlreadyQueued),
+        read_back(
+            "SubmitOutcome",
+            &SubmitOutcome::Posted {
+                message_id: message_id.clone(),
+            },
+        ),
+        read_back(
+            "SubmitOutcome",
+            &SubmitOutcome::AlreadyPosted {
+                message_id: message_id.clone(),
+            },
+        ),
         read_back(
             "SubmitOutcome",
             &SubmitOutcome::Refused {
-                reason: TurnRefusal::DuplicateSubmission,
-                message: "The line is taken already.".to_owned(),
+                reason: TurnRefusal::LineNotTranslated,
+                message: "Your message did not reach Mira, because it could not be put into her \
+                          language: the translator did not answer."
+                    .to_owned(),
             },
         ),
         read_back(
             "SubmitOutcome",
             &SubmitOutcome::Failed(StorageFailure {
-                code: "write_failed".to_owned(),
                 message: "The disk is full.".to_owned(),
             }),
         ),
@@ -796,20 +849,7 @@ fn written() -> Vec<(&'static str, Value)> {
             &HistoryOutcome::Ok {
                 conversation_id: conversation.clone(),
                 character_id: id("mira"),
-                messages: vec![HistoryMessage {
-                    message_id,
-                    role: VisibleMessageRole::User,
-                    speaker_id: id("local-user"),
-                    speaker_name: mira,
-                    text: text.clone(),
-                    written: Some(text),
-                    translation: None,
-                    sent_at: at.clone(),
-                    read_at: Some(at),
-                    app: "messages".to_owned(),
-                    source: Some(stamp("web")),
-                    client_message_id: None,
-                }],
+                messages: vec![line],
                 earlier: None,
             },
         ),
@@ -820,21 +860,30 @@ fn written() -> Vec<(&'static str, Value)> {
                 message: "A page takes a limit from 1 to 500.".to_owned(),
             },
         ),
-        value(
-            "HistoryOutcome",
-            &HistoryOutcome::Failed(StorageFailure {
-                code: "write_failed".to_owned(),
-                message: "The disk is full.".to_owned(),
-            }),
-        ),
         value("ReadOutcome", &ReadOutcome::Ok),
         value(
             "ReadOutcome",
             &ReadOutcome::Refused {
                 reason: ReadRefusal::UnknownMessage,
-                message: "There is no message \"conv_1.1:message-1\" of hers in conversation \
+                message: "There is no message \"conv_1:message-1\" of hers in conversation \
                           \"conv_1\"."
                     .to_owned(),
+            },
+        ),
+        value(
+            "NotificationsOutcome",
+            &NotificationsOutcome::Ok {
+                chat: Box::new(ChatSummary {
+                    notifications: false,
+                    ..chat.clone()
+                }),
+            },
+        ),
+        value(
+            "NotificationsOutcome",
+            &NotificationsOutcome::Refused {
+                reason: NotificationsRefusal::UnknownConversation,
+                message: "Conversation \"conv_x\" does not exist.".to_owned(),
             },
         ),
         read_back("PendingConfirmation", &pending),
@@ -1221,6 +1270,7 @@ fn written() -> Vec<(&'static str, Value)> {
                 confirmations: vec![pending],
                 pairings: vec![request],
                 turns: vec![running],
+                chats: vec![chat, empty],
             },
         ),
     ];

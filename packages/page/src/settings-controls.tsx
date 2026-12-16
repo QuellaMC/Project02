@@ -1,31 +1,16 @@
 /**
  * The settings window's own controls, each drawn as the approved design
- * draws it: icons and tiles, avatars, the switch, the boxes a value is
- * typed or pasted into, the segmented control, pills, a select, and the
+ * draws it: icons and tiles, the switch, the boxes a value is typed or
+ * pasted into, the segmented control, pills, a select, and the
  * cards and rows they sit in; what her apps and her world's plugins draw
- * alike; and the icons, solid tiles, faces and the way back that her
- * windows draw too. They hold no rule: what each shows comes from the
+ * alike; and the icons, solid tiles and the way back that her windows draw
+ * too. They hold no rule: what each shows comes from the
  * settings model, or a window's, and each reports a change through the
  * props it is given.
  */
-import {
-  createContext,
-  useContext,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import {useId, useRef, useState, type ReactNode} from 'react';
 
-import {
-  avatarColor,
-  iconOf,
-  iconPath,
-  initialOf,
-  tintOf,
-  type IconName,
-  type Tint,
-} from './look.ts';
+import {iconOf, iconPath, tintOf, type IconName, type Tint} from './look.ts';
 import type {Option} from './settings-model.ts';
 import {scriptFileTypes, unreadWarning, type Script} from './settings.ts';
 
@@ -127,73 +112,6 @@ export function SolidTile({
       aria-hidden="true"
     >
       <Icon name={iconOf(icon)} size={glyph.size} weight={glyph.weight} />
-    </span>
-  );
-}
-
-/**
- * How a face finds her picture by her id, in the part of the page it is
- * drawn in: among the portraits its surface keeps, or in a file before she
- * is added. None, and her face is her initial.
- */
-export const Pictures = createContext<
-  (characterId: string) => string | undefined
->(() => undefined);
-
-/**
- * A character's face, the same wherever she appears: her picture filling
- * its circle when there is one, else her initial on her colour. Her name
- * is always beside it, so a reader of the screen passes over it.
- */
-export function Face({
-  id,
-  name,
-  size,
-}: {
-  readonly id: string;
-  readonly name: string;
-  readonly size:
-    | 'crowd'
-    | 'bar'
-    | 'side'
-    | 'line'
-    | 'row'
-    | 'chat'
-    | 'page'
-    | 'welcome'
-    | 'preview';
-}) {
-  const picture = useContext(Pictures)(id);
-
-  return picture === undefined ? (
-    <span
-      className={`face face-${size}`}
-      style={{background: avatarColor(id)}}
-      aria-hidden="true"
-    >
-      {initialOf(name)}
-    </span>
-  ) : (
-    <img
-      className={`face face-${size}`}
-      src={picture}
-      alt=""
-      draggable={false}
-    />
-  );
-}
-
-/** A person's initial on gray: the person themselves, or an account. */
-export function PersonFace({
-  name,
-  size,
-}: {
-  readonly name: string;
-  readonly size: 'you' | 'row' | 'page';
-}) {
-  return (
-    <span className={`face face-${size} face-person`} aria-hidden="true">
-      {initialOf(name)}
     </span>
   );
 }

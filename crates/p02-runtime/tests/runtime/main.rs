@@ -1,6 +1,6 @@
-//! The runtime as the character's actor drives it: lines through an open
-//! thread on a home in a temporary directory, over the real store and the
-//! real plugin host, with a model whose answers are scripted.
+//! The runtime as the character's actor drives it: messages through her
+//! open turn log on a home in a temporary directory, over the real store
+//! and the real plugin host, with a model whose answers are scripted.
 #![expect(
     clippy::unwrap_used,
     reason = "a test, and the world it builds, fail by panicking, as in the unit tests"
@@ -13,5 +13,5 @@
 
 mod failures;
 mod support;
-mod threads;
+mod turn_logs;
 mod turns;

@@ -23,8 +23,6 @@ import {
 } from './harness/wire.ts';
 
 const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
-// A window this small rotates the segment after every turn.
-const rotatingEveryTurn = configJson({project02: {contextWindowTokens: 1}});
 
 async function stop(daemon: Daemon): Promise<void> {
   daemon.signal('SIGINT');
@@ -40,7 +38,7 @@ function heard(text: string): string {
   return expect.stringMatching(headed(text)) as string;
 }
 
-/** Lines from the local user on the web, onto the character's conversation. */
+/** Lines from the local user on the web, into the character's chat with them. */
 async function linesTo(wire: Wire, characterId: string) {
   const {conversationId} = await conversationOf(wire, characterId);
 
@@ -52,7 +50,7 @@ async function linesTo(wire: Wire, characterId: string) {
   });
 }
 
-it('turns.open-direct: an open on a running character answers its direct conversation, the same one on every open, after a restart too', async () => {
+it('turns.open-direct: an open answers her chat with the person, the same one on every open, after a restart too', async () => {
   const home = createHome();
   const first = await startDaemon(home, fixedReplies);
   const wire = wireOf(first);
@@ -71,7 +69,7 @@ it('turns.open-direct: an open on a running character answers its direct convers
   await expect(again.open('mira')).resolves.toEqual(opened);
 });
 
-it("turns.deliver-queued: a line is answered queued at once, and the stream tells its turn: the reply under the character's display name, then the turn completed with its line in the log", async () => {
+it("turns.posted: a line is answered posted at once with its message id, and the stream tells her turn: the reply under the character's display name, then the turn completed", async () => {
   const daemon = await startDaemon(createHome(), fixedReplies);
   const wire = wireOf(daemon);
 
@@ -82,18 +80,18 @@ it("turns.deliver-queued: a line is answered queued at once, and the stream tell
   const events = await openEvents(daemon);
 
   await expect(wire.turn(line('Hello there.', 'hello'))).resolves.toEqual({
-    status: 'queued',
+    status: 'posted',
+    messageId: `${conversationId}:message-1`,
   });
   expect(
     dataOf(
       await events.next(
-        frameOf('turn_progress', {progress: {kind: 'visible_reply'}}),
+        frameOf('chat_message', {message: {role: 'character'}}),
       ),
     ),
   ).toMatchObject({
-    characterId: 'mira',
     conversationId,
-    progress: {
+    message: {
       speakerId: 'mira',
       speakerName: 'Mira',
       text: "I'm here. Tell me what you need.",
@@ -106,7 +104,6 @@ it("turns.deliver-queued: a line is answered queued at once, and the stream tell
     source: 'web',
     clientMessageId: 'hello',
     status: 'completed',
-    committed: true,
   });
 });
 
@@ -136,15 +133,15 @@ it('turns.multi-line-message: a line of several lines, CRLF and CR made LF and b
   });
 
   const announced = await events.next(
-    frameOf('turn_progress', {progress: {kind: 'user_message'}}),
+    frameOf('chat_message', {message: {role: 'user'}}),
   );
 
   expect(JSON.parse(announced.data ?? '')).toMatchObject({
-    progress: {clientMessageId: 'lines', text: taken},
+    message: {clientMessageId: 'lines', text: taken},
   });
 });
 
-it('turns.repeat-answers: a line sent again while it is queued or running answers already_queued and runs nothing more; once she took it, a repeat answers duplicate_submission naming the message it became, the same after a restart, and it is in history once; the same id to another character is another line', async () => {
+it('turns.repeat-answers: a line sent again answers already_posted naming its message, whether or not she has read it, after a restart too, and runs nothing more; it is in history once, and the same id to another character is another line', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -158,46 +155,30 @@ it('turns.repeat-answers: a line sent again while it is queued or running answer
   const line = await linesTo(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
   const events = await openEvents(first);
+  const posted = (n: number) => ({
+    status: 'already_posted',
+    messageId: `${conversationId}:message-${String(n)}`,
+  });
   const held = model.hold();
   const one = say('One.', 'one');
 
   await held.arrived();
   await expect(wire.turn(line('Two.', 'two'))).resolves.toEqual({
-    status: 'queued',
+    status: 'posted',
+    messageId: `${conversationId}:message-2`,
   });
 
-  for (const [text, id] of [
-    ['One.', 'one'],
-    ['Two.', 'two'],
-  ] as const) {
-    await expect(wire.turn(line(text, id)), id).resolves.toEqual({
-      status: 'already_queued',
-    });
-  }
+  // She read the first as her turn took it, and not yet the second.
+  await expect(wire.turn(line('One.', 'one'))).resolves.toEqual(posted(1));
+  await expect(wire.turn(line('Two.', 'two'))).resolves.toEqual(posted(2));
 
   model.answer(reply('Second.'));
   held.release(reply('First.'));
   await expect(one).resolves.toMatchObject({status: 'completed'});
-
-  const two = dataOf(
-    await events.next(
-      frameOf('turn_progress', {
-        progress: {kind: 'user_message', clientMessageId: 'two'},
-      }),
-    ),
-  ) as {readonly progress: {readonly messageId: string}};
-
   await events.next(
     frameOf('turn_completed', {clientMessageId: 'two', status: 'completed'}),
   );
-
-  const taken = await wire.turn(line('Two.', 'two'));
-
-  expect(taken).toEqual({
-    status: 'refused',
-    reason: 'duplicate_submission',
-    message: expect.stringContaining(two.progress.messageId) as string,
-  });
+  await expect(wire.turn(line('Two.', 'two'))).resolves.toEqual(posted(2));
 
   const sayZeta = await converse(wire, 'zeta');
 
@@ -209,21 +190,27 @@ it('turns.repeat-answers: a line sent again while it is queued or running answer
   await stop(first);
 
   const again = wireOf(await startDaemon(home));
+  const sayAgain = await converse(again, 'mira');
 
-  await again.start('mira');
-  await expect(again.turn(line('Two.', 'two'))).resolves.toEqual(taken);
-  expect(model.requests).toHaveLength(3);
+  await expect(again.turn(line('Two.', 'two'))).resolves.toEqual(posted(2));
+  // The chat holds its messages in the order they were posted.
   await expect(again.history(conversationId)).resolves.toMatchObject({
     messages: [
       {clientMessageId: 'one'},
-      {text: 'First.'},
       {clientMessageId: 'two'},
+      {text: 'First.'},
       {text: 'Second.'},
     ],
   });
+  model.answer(reply('Third.'));
+  await expect(sayAgain('Three.', 'three')).resolves.toMatchObject({
+    status: 'completed',
+  });
+  expect(model.requests).toHaveLength(4);
+  expect(model.requests[3]?.text).toContain('Three.');
 });
 
-it('turns.inbox-survives-kill: a line sent while her turn is held at the model is queued at once, survives the daemon killed, and runs once she is back; the line the kill cut short is not run again, and while she cannot start, a line sent again is answered as her inbox has it', async () => {
+it('turns.posted-survives-kill: a line posted while her turn is held at the model is posted at once, survives the daemon killed, and rings her once she is back; the message the kill cut short is not taken again, and while she cannot start, a line sent again is answered as posted already', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -237,12 +224,12 @@ it('turns.inbox-survives-kill: a line sent while her turn is held at the model i
   const {conversationId} = await conversationOf(wire, 'mira');
   const cut = model.hold();
 
-  await expect(wire.turn(line('One.', 'one'))).resolves.toEqual({
-    status: 'queued',
+  await expect(wire.turn(line('One.', 'one'))).resolves.toMatchObject({
+    status: 'posted',
   });
   await cut.arrived();
-  await expect(wire.turn(line('Two.', 'two'))).resolves.toEqual({
-    status: 'queued',
+  await expect(wire.turn(line('Two.', 'two'))).resolves.toMatchObject({
+    status: 'posted',
   });
   killed.signal('SIGKILL');
   await killed.exit();
@@ -257,12 +244,13 @@ it('turns.inbox-survives-kill: a line sent while her turn is held at the model i
 
   await again.start('mira');
 
-  for (const [text, id] of [
-    ['One.', 'one'],
-    ['Two.', 'two'],
+  for (const [text, id, n] of [
+    ['One.', 'one', 1],
+    ['Two.', 'two', 2],
   ] as const) {
     await expect(again.turn(line(text, id)), id).resolves.toEqual({
-      status: 'already_queued',
+      status: 'already_posted',
+      messageId: `${conversationId}:message-${String(n)}`,
     });
   }
 
@@ -407,7 +395,7 @@ it("turns.rejected-turn-outcome: after a turn the model's output fails, the char
   });
 });
 
-it('turns.fatal-turn-restart: a turn whose line or whose reply the store cannot write fails, committed only once its line is written, the character restarts by herself after each, and the next turn completes on her thread', async () => {
+it('turns.fatal-turn-restart: a turn whose records or whose reply the store cannot write fails, she restarts by herself after each, and the next turn completes in her chat', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -417,22 +405,23 @@ it('turns.fatal-turn-restart: a turn whose line or whose reply the store cannot 
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
   const events = await openEvents(daemon);
-  const sessions = join(home, 'character-data', 'mira', 'sessions');
+  const session = join(home, 'character-data', 'mira', 'turn-log', 'mira.1');
+  const chatLog = join(home, 'chats', conversationId, 'log.jsonl');
   const restarted = async (): Promise<void> => {
     for (const state of ['failed', 'starting', 'ready']) {
       await events.next(frameOf('state_changed', {characterId: 'mira', state}));
     }
   };
 
-  chmod(sessions, 0o000);
+  // Her first turn makes her turn log.
+  model.answer(reply('Hello.'));
+  await say('Hello?', 'hello');
+  chmod(session, 0o000);
 
   try {
-    expect(await say('Lost?', 'lost')).toMatchObject({
-      status: 'failed',
-      committed: false,
-    });
+    expect(await say('Lost?', 'lost')).toMatchObject({status: 'failed'});
   } finally {
-    chmod(sessions, 0o755);
+    chmod(session, 0o755);
   }
 
   await restarted();
@@ -441,13 +430,13 @@ it('turns.fatal-turn-restart: a turn whose line or whose reply the store cannot 
   const fatal = say('First.', 'fatal');
 
   await held.arrived();
-  chmod(sessions, 0o000);
+  chmod(chatLog, 0o400);
 
   try {
     held.release(reply('Never written.'));
-    expect(await fatal).toMatchObject({status: 'failed', committed: true});
+    expect(await fatal).toMatchObject({status: 'failed'});
   } finally {
-    chmod(sessions, 0o755);
+    chmod(chatLog, 0o600);
   }
 
   await restarted();
@@ -457,15 +446,11 @@ it('turns.fatal-turn-restart: a turn whose line or whose reply the store cannot 
     conversationId,
     messages: [{}, {text: 'Back again.'}],
   });
-  await events.next(frameOf('turn_completed', {clientMessageId: 'next'}));
   expect(
     events.frames
       .filter(frameOf('turn_completed', {status: 'failed'}))
       .map(frame => JSON.parse(frame.data ?? '') as unknown),
-  ).toMatchObject([
-    {clientMessageId: 'lost', committed: false},
-    {clientMessageId: 'fatal', committed: true},
-  ]);
+  ).toMatchObject([{clientMessageId: 'lost'}, {clientMessageId: 'fatal'}]);
   expect(
     events.frames
       .filter(frameOf('state_changed', {characterId: 'mira'}))
@@ -473,13 +458,8 @@ it('turns.fatal-turn-restart: a turn whose line or whose reply the store cannot 
   ).toEqual(['failed', 'starting', 'ready', 'failed', 'starting', 'ready']);
 });
 
-it("turns.history-paging: history reads a conversation across its segments as one scrollback, newest page first and chronological within it, back to the start by the earlier cursor, and a short one whole without a limit; every message says when it was sent and the app it is in, an answer of hers the app its line came in, and each of the person's, and none of hers, when she read it", async () => {
-  const wire = wireOf(
-    await startDaemon(
-      createHome({'config.json': rotatingEveryTurn}),
-      fixedReplies,
-    ),
-  );
+it("turns.history-paging: history reads a chat as one scrollback, newest page first and chronological within it, back to the start by the earlier cursor, and a short one whole without a limit; every message says when it was sent and the app it is in, an answer of hers the app its line came in, and when the other read it: each of the person's she read, and none of hers the person has not", async () => {
+  const wire = wireOf(await startDaemon(createHome(), fixedReplies));
 
   await wire.start('mira');
 

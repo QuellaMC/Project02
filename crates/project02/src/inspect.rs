@@ -1,7 +1,7 @@
 //! The inspect command: a home's settings as they stand and its sign-in to
 //! a ChatGPT plan, and beside them, when asked, a character's sessions,
-//! the conversations or one conversation's segments, printed as one JSON
-//! document; or one session's records as stored, one JSON object per line.
+//! the home's chats or one chat and its log, printed as one JSON document;
+//! or one session's records as stored, one JSON object per line.
 //! Everything is read through the store's own readers, and nothing is
 //! written, ever: a folder that holds no store reports an empty one.
 
@@ -10,9 +10,9 @@ use std::process::ExitCode;
 use p02_app::{kept_sign_in, package_report};
 use p02_characters::{CharacterDefinition, Discovery, discover, discover_worlds};
 use p02_config::{ConfigReport, Resolution, Sections};
-use p02_core::{Conversation, SessionId, select_character};
-use p02_shared::{Identifier, error_sentence};
-use p02_store::{CharacterData, Home, LogRecord, SessionEntry, StorageError};
+use p02_core::{Conversation, ConversationId, SessionId, select_character};
+use p02_shared::{Identifier, error_chain, error_sentence};
+use p02_store::{CharacterData, ChatState, Home, LogRecord, SessionEntry, StorageError};
 use p02_wire::ChatgptSignIn;
 use serde::Serialize;
 
@@ -58,8 +58,9 @@ enum Asked {
     },
     Conversation {
         conversation: Conversation,
-        /// Her segments of it, in the order they continue one another.
-        sessions: Vec<SessionEntry>,
+        /// Its messages, its members' reads and their notifications, as its
+        /// log folds.
+        log: ChatState,
     },
 }
 
@@ -101,31 +102,20 @@ fn inspected(flags: InspectFlags, console: &mut Console) -> Result<String, Strin
         CharacterData::open(&home, &character.profile.id).map_err(|error| error_sentence(&error))
     };
     let asked = match flags.report {
-        Report::Session(session) => return records(&home, data()?.as_ref(), &session, console),
+        Report::Session(session) => return records(data()?.as_ref(), &session, console),
         Report::Settings => Asked::Settings {},
         Report::Sessions => Asked::Sessions {
             sessions: sessions(data()?.as_ref(), console)?,
         },
         Report::Conversations => Asked::Conversations {
-            conversations: home
-                .conversations()
-                .map_err(|error| error_sentence(&error))?,
+            conversations: chats(&home, console)?,
         },
-        Report::Conversation(conversation) => {
-            let conversation = home
-                .conversation(&conversation)
-                .map_err(|error| error_sentence(&error))?;
-            let mut sessions: Vec<SessionEntry> = sessions(data()?.as_ref(), console)?
-                .into_iter()
-                .filter(|entry| entry.session_id().conversation_id() == conversation.id())
-                .collect();
-
-            sessions.sort_by_key(|entry| entry.session_id().segment());
-            Asked::Conversation {
-                conversation,
-                sessions,
-            }
-        }
+        Report::Conversation(conversation) => Asked::Conversation {
+            conversation: home
+                .chat(&conversation)
+                .map_err(|error| error_sentence(&error))?,
+            log: chat_log(&home, &conversation, console)?,
+        },
     };
     let settings = Resolution::character(&home, &sections, character)
         .map_err(|error| error.sentence())?
@@ -139,21 +129,16 @@ fn inspected(flags: InspectFlags, console: &mut Console) -> Result<String, Strin
     .map_err(|error| error_sentence(&error))
 }
 
-/// The records of her session `session` as her log stores them, one JSON
-/// object per line, what the read skipped warned of.
+/// The records of her session `session` as her turn log stores them, one
+/// JSON object per line, what the read skipped warned of.
 fn records(
-    home: &Home,
     data: Option<&CharacterData>,
     session: &SessionId,
     console: &mut Console,
 ) -> Result<String, String> {
     let replay = data
         .ok_or_else(|| StorageError::SessionNotFound(session.clone()))
-        .and_then(|data| {
-            let conversation = home.conversation(session.conversation_id())?;
-
-            data.session_log(&conversation, session.segment())?.read()
-        })
+        .and_then(|data| data.session_log(session).read())
         .map_err(|error| error_sentence(&error))?;
 
     if !replay.skipped_lines().is_empty() {
@@ -169,6 +154,34 @@ fn records(
         .map(LogRecord::to_line)
         .collect::<Vec<_>>()
         .join("\n"))
+}
+
+fn chats(home: &Home, console: &mut Console) -> Result<Vec<Conversation>, String> {
+    let catalog = home.chats().map_err(|error| error_sentence(&error))?;
+
+    for left in &catalog.left_out {
+        console.warn(&format!(
+            "Warning: Left out chat \"{}\", which cannot be used: {}.",
+            left.directory,
+            error_chain(&left.error)
+        ));
+    }
+
+    Ok(catalog.chats)
+}
+
+/// The log of chat `id` as it folds, what the read skipped warned of.
+fn chat_log(home: &Home, id: &ConversationId, console: &mut Console) -> Result<ChatState, String> {
+    let log = home.chat_log(id).map_err(|error| error_sentence(&error))?;
+
+    if !log.skipped_lines().is_empty() {
+        console.warn(&format!(
+            "Warning: Skipped {} of chat \"{id}\", which could not be read.",
+            log.skipped_lines()
+        ));
+    }
+
+    Ok(log)
 }
 
 /// Her sessions, as her catalog lists them, what it skipped warned of; none

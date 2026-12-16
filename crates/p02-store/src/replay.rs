@@ -1,28 +1,24 @@
-//! The replay: a session's log read back into the session it makes. A
-//! record belongs to the turn its event started, or opens the session as
-//! its continuation; one that belongs nowhere, or a message the session
-//! refuses, does not fit, so a read skips it and an append refuses it.
+//! The replay: a session's log read back into its records. A record
+//! belongs to the turn its event started, or opens the session as its
+//! continuation; one that belongs nowhere does not fit, so a read skips it
+//! and an append refuses it.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use p02_contracts::ConversationTurn;
-use p02_core::{
-    AppendMessageError, ClientStamp, EventId, EventIdentity, MessageId, Session, TraceId,
-};
+use p02_core::{EventId, EventIdentity, TraceId};
 
 use crate::history::{ConversationHistory, project};
 use crate::jsonl::SkippedLines;
 use crate::record::{LogRecord, RecordBody};
 
-/// A session as its log has it: the records that fit, in order, the
-/// session their visible messages make, and the lines the read skipped.
-#[derive(Clone, Debug)]
+/// A session as its log has it: the records that fit, in order, and the
+/// lines the read skipped.
+#[derive(Clone, Debug, Default)]
 pub struct SessionReplay {
-    session: Session,
     records: Vec<LogRecord>,
     /// The turns the log started, by the identity of each one's event.
     turns: HashSet<(EventId, TraceId)>,
-    user_lines: BTreeMap<ClientStamp, MessageId>,
     skipped_lines: SkippedLines,
 }
 
@@ -31,28 +27,9 @@ pub struct SessionReplay {
 pub enum ReplayError {
     #[error("event \"{0}\" started no turn of the session, so no record of it belongs to one")]
     NotStarted(EventId),
-    #[error("the session refuses the message")]
-    Message(#[source] AppendMessageError),
 }
 
 impl SessionReplay {
-    /// A session with no records yet: `session` holds no messages.
-    pub(crate) fn new(session: Session) -> Self {
-        Self {
-            session,
-            records: Vec::new(),
-            turns: HashSet::new(),
-            user_lines: BTreeMap::new(),
-            skipped_lines: SkippedLines::default(),
-        }
-    }
-
-    /// The session the log's visible messages make.
-    #[must_use]
-    pub fn session(&self) -> &Session {
-        &self.session
-    }
-
     #[must_use]
     pub fn records(&self) -> &[LogRecord] {
         &self.records
@@ -78,14 +55,6 @@ impl SessionReplay {
         )
         .turns
         .pop()
-    }
-
-    /// The lines the person's client submitted in this session, by the id
-    /// it submitted each under, with the message each was first committed
-    /// as.
-    #[must_use]
-    pub fn user_lines(&self) -> &BTreeMap<ClientStamp, MessageId> {
-        &self.user_lines
     }
 
     /// The committed lines of the log its read skipped: each was no
@@ -121,17 +90,6 @@ impl SessionReplay {
                 return Err(ReplayError::NotStarted(
                     record.identity().event_id().clone(),
                 ));
-            }
-            RecordBody::MessageCommitted(commit) => {
-                self.session
-                    .append(commit.message().clone())
-                    .map_err(ReplayError::Message)?;
-
-                if let Some(stamp) = commit.client_message_id() {
-                    self.user_lines
-                        .entry(stamp.clone())
-                        .or_insert_with(|| commit.message().id.clone());
-                }
             }
             _ => {}
         }

@@ -10,6 +10,7 @@
  */
 import {useId} from 'react';
 
+import {Face} from './faces.tsx';
 import {
   loreShownOf,
   passageOf,
@@ -20,7 +21,6 @@ import {
 import {
   BackButton,
   Cell,
-  Face,
   FileButton,
   FilePreview,
   Group,

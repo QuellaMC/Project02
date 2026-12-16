@@ -4,12 +4,14 @@ import type {
   CharacterSummary,
   GatewayEvent,
   GatewayReady,
-  HistoryMessage,
+  ChatMessage,
 } from '@project02/wire/contract';
 import {readOf} from './reads.ts';
 import {settingsClosed, settingsOpened} from './settings.ts';
 import {
   applyEvent,
+  endInViewChanged,
+  focusChanged,
   historyPageRead,
   initialState,
   installSnapshot,
@@ -26,10 +28,11 @@ function character(id: string, displayName: string): CharacterSummary {
 }
 
 const ready: GatewayReady = {
-  protocolVersion: 19,
+  protocolVersion: 21,
   health: {
-    protocolVersion: 19,
+    protocolVersion: 21,
     homeRoot: '/home/person/.project02',
+    userDisplayName: 'Sam',
     config: {diagnostics: []},
     packages: {diagnostics: []},
     characters: [character('mira', 'Mira'), character('nova', 'Nova')],
@@ -40,6 +43,7 @@ const ready: GatewayReady = {
   confirmations: [],
   pairings: [],
   turns: [],
+  chats: [],
 };
 
 /** A live tab, nothing open yet. */
@@ -50,7 +54,7 @@ function chat(
   state: WebState,
   conversationId: string,
   characterId: string,
-  messages: readonly HistoryMessage[],
+  messages: readonly ChatMessage[],
 ): WebState {
   return historyPageRead(
     threadOpened(state, {status: 'opened', conversationId, characterId}),
@@ -61,7 +65,7 @@ function chat(
 }
 
 /** Message `messageId`, the person's or hers, as a page of the scrollback has it. */
-function said(messageId: string, role: 'user' | 'character'): HistoryMessage {
+function said(messageId: string, role: 'user' | 'character'): ChatMessage {
   return {
     messageId,
     role,
@@ -73,38 +77,33 @@ function said(messageId: string, role: 'user' | 'character'): HistoryMessage {
   };
 }
 
-/** A message of `characterId`'s committed to `conversationId`, as the stream says it. */
 function committed(
   messageId: string,
   conversationId: string,
   characterId = 'mira',
 ): GatewayEvent {
   return {
-    kind: 'turn_progress',
-    characterId,
+    kind: 'chat_message',
     conversationId,
-    progress: {
-      kind: 'visible_reply',
+    message: {
       messageId,
+      role: 'character',
       speakerId: characterId,
       speakerName: 'Mira',
       text: 'Hello.',
       sentAt,
       app: 'messages',
     },
+    notify: true,
   };
 }
 
-/** The window in front with the chat's end in view. */
-const seen = {focused: true, endInView: true};
-
-/** What is read in `state`, `told` having been told and the window `focused` or not, the chat's end in view. */
+/** What is read in `state`, `told` having been told. */
 function readIn(
   state: WebState,
-  focused = true,
   told: ReadonlyMap<string, string> = new Map(),
 ) {
-  return readOf(told, state, {focused, endInView: true})?.read;
+  return readOf(told, state)?.read;
 }
 
 describe('when the person read a message of hers', () => {
@@ -118,19 +117,16 @@ describe('when the person read a message of hers', () => {
     const elsewhere = applyEvent(mira, committed('n2', 'conv-2', 'nova'));
     const settings = settingsOpened(mira, {kind: 'you'});
 
-    expect(readIn(mira, false)).toBeUndefined();
-    expect(
-      readOf(new Map(), mira, {focused: true, endInView: false}),
-    ).toBeUndefined();
+    expect(readIn(focusChanged(mira, false))).toBeUndefined();
+    expect(readIn(endInViewChanged(mira, false))).toBeUndefined();
     expect(readIn(mira)).toEqual({conversationId: 'conv-1', messageId: 'm2'});
-    expect(
-      readIn(applyEvent(mira, committed('m4', 'conv-1')), true, toldM2),
-    ).toEqual({conversationId: 'conv-1', messageId: 'm4'});
-    expect(readIn(elsewhere, true, toldM2)).toBeUndefined();
+    expect(readIn(applyEvent(mira, committed('m4', 'conv-1')), toldM2)).toEqual(
+      {conversationId: 'conv-1', messageId: 'm4'},
+    );
+    expect(readIn(elsewhere, toldM2)).toBeUndefined();
     expect(
       readIn(
         chat(elsewhere, 'conv-2', 'nova', [said('n2', 'character')]),
-        true,
         toldM2,
       ),
     ).toEqual({conversationId: 'conv-2', messageId: 'n2'});
@@ -148,24 +144,23 @@ describe('when the person read a message of hers', () => {
 
   it('tells each message of hers once, in its own conversation: neither the window coming to the front again, a line of the person after it, a reconnect that sets the chat aside, nor her chat opened again after another tells it again', () => {
     const mira = chat(live, 'conv-1', 'mira', [said('m1', 'character')]);
-    const first = readOf(new Map(), mira, seen);
+    const first = readOf(new Map(), mira);
     const told = first?.told ?? new Map<string, string>();
     const nova = chat(mira, 'conv-2', 'nova', [said('n1', 'character')]);
-    const second = readOf(told, nova, seen);
+    const second = readOf(told, nova);
 
     expect(first?.read).toEqual({conversationId: 'conv-1', messageId: 'm1'});
-    expect(readIn(mira, true, told)).toBeUndefined();
+    expect(readIn(mira, told)).toBeUndefined();
     expect(
       readIn(
         chat(live, 'conv-1', 'mira', [
           said('m1', 'character'),
           said('m2', 'user'),
         ]),
-        true,
         told,
       ),
     ).toBeUndefined();
-    expect(readIn(installSnapshot(mira, ready), true, told)).toBeUndefined();
+    expect(readIn(installSnapshot(mira, ready), told)).toBeUndefined();
     expect(readIn(installSnapshot(mira, ready))).toEqual({
       conversationId: 'conv-1',
       messageId: 'm1',
@@ -174,7 +169,6 @@ describe('when the person read a message of hers', () => {
     expect(
       readIn(
         chat(nova, 'conv-1', 'mira', [said('m1', 'character')]),
-        true,
         second?.told,
       ),
     ).toBeUndefined();

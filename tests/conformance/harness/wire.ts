@@ -261,6 +261,13 @@ export function wireOf(daemon: Address) {
         'ReadOutcome',
         {messageId},
       ),
+    notifications: (conversationId: string, on: boolean) =>
+      call(
+        'POST',
+        `/api/conversations/${segment(conversationId)}/notifications`,
+        'NotificationsOutcome',
+        {on},
+      ),
     pending: () =>
       call('GET', '/api/confirmations', {listOf: 'PendingConfirmation'}),
     answer: (confirmationId: string, decision: Decision) =>
@@ -354,71 +361,60 @@ export async function converse(
     });
 }
 
-/**
- * Lines sent as a client sends them, each answered as the stream says its
- * turn ended: its completion, with the messages it committed, the
- * person's line first; a line the daemon refuses at once is answered with
- * its refusal. The stream is opened first, so no turn's end is missed.
- */
+/** The stream is opened first, so no turn's end is missed. */
 export async function sender(
   wire: Wire,
 ): Promise<(line: Line) => Promise<unknown>> {
   const events = await openEvents(wire.address);
 
   return async line => {
-    const ends = (frames: readonly Frame[]) =>
-      frames.filter(
-        frameOf('turn_completed', {
-          conversationId: line.conversationId,
-          clientMessageId: line.clientMessageId,
-        }),
-      );
-    // A line sent again after its turn left it out of the log ends anew.
-    const before = ends(events.frames).length;
     const answer = (await wire.turn(line)) as {readonly status: string};
 
-    if (answer.status !== 'queued' && answer.status !== 'already_queued') {
+    if (answer.status !== 'posted') {
       return answer;
     }
 
     const ended = await events.holding(
       `the turn of line "${line.clientMessageId}" to end`,
-      frames => ends(frames)[before],
+      frames =>
+        frames.find(
+          frameOf('turn_completed', {
+            conversationId: line.conversationId,
+            clientMessageId: line.clientMessageId,
+          }),
+        ),
     );
 
     return turnOf(events, ended, line);
   };
 }
 
-/** The turn `ended` ended, as the stream told it: its completion, and the messages it committed. */
 function turnOf(events: Events, ended: Frame, line: Line): unknown {
-  const end = events.frames.indexOf(ended);
-  const begun = events.frames.slice(0, end).findLastIndex(
-    frameOf('turn_progress', {
-      conversationId: line.conversationId,
-      progress: {kind: 'user_message', clientMessageId: line.clientMessageId},
-    }),
+  const {conversationId, clientMessageId} = line;
+  const before = events.frames.slice(0, events.frames.indexOf(ended));
+  const posted = before.filter(
+    frameOf('chat_message', {conversationId, message: {clientMessageId}}),
   );
-  const messages =
+  const begun = before.findIndex(
+    frameOf('turn_running', {conversationId, clientMessageId}),
+  );
+  const hers =
     begun === -1
       ? []
-      : events.frames
-          .slice(begun, end)
-          .filter(
-            frameOf('turn_progress', {conversationId: line.conversationId}),
-          )
-          .map(frame => dataOf(frame)['progress'] as Record<string, unknown>)
-          .filter(
-            progress =>
-              progress['kind'] === 'user_message' ||
-              progress['kind'] === 'visible_reply',
-          )
-          .map(({messageId, speakerId, speakerName, text}) => ({
-            messageId,
-            speakerId,
-            speakerName,
-            text,
-          }));
+      : before.slice(begun).filter(
+          frameOf('chat_message', {
+            conversationId,
+            message: {role: 'character'},
+          }),
+        );
+  const messages = [...posted, ...hers]
+    .map(frame => dataOf(frame)['message'] as Record<string, unknown>)
+    .map(({messageId, speakerId, speakerName, text}) => ({
+      messageId,
+      speakerId,
+      speakerName,
+      text,
+    }));
 
   return {...dataOf(ended), messages};
 }

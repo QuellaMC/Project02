@@ -250,7 +250,7 @@ export function needsStood(
   writeFileSync(file, JSON.stringify(kept));
 }
 
-/** The records of one of a character's sessions, as its log holds them. */
+/** The records of one of a character's sessions, as her turn log holds them. */
 export function sessionLog(
   home: string,
   characterId: string,
@@ -261,7 +261,7 @@ export function sessionLog(
       home,
       'character-data',
       characterId,
-      'sessions',
+      'turn-log',
       sessionId,
       'raw-events.jsonl',
     ),
@@ -285,15 +285,17 @@ export function snapshot(directory: string): Record<string, string | null> {
   );
 }
 
-/** The records of this kind that a character's sessions logged, segment by segment. */
+/** The records of this kind that a character's sessions logged, session by session. */
 export function sessionRecords(
   home: string,
   characterId: string,
   kind: string,
 ): Record<string, unknown>[] {
-  const sessions = join(home, 'character-data', characterId, 'sessions');
+  const turnLog = join(home, 'character-data', characterId, 'turn-log');
 
-  return readdirSync(sessions)
+  return readdirSync(turnLog, {withFileTypes: true})
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
     .sort((left, right) => left.localeCompare(right, 'en', {numeric: true}))
     .flatMap(session => sessionLog(home, characterId, session))
     .filter(record => record['kind'] === kind);

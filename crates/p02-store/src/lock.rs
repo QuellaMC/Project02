@@ -20,25 +20,20 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::digest::sha256_hex;
-use crate::error::{BusyCode, StorageError};
+use crate::error::StorageError;
 
-/// What a lock guards. Each has its root, the home's locks or the
-/// character's, its key, how long a waiter waits for it, and what it is
-/// reported as when that wait runs out.
 #[derive(Debug)]
 pub(crate) enum Resource<'a> {
     /// The one daemon serving a home.
     Daemon,
-    /// The making of a conversation.
-    ConversationsCatalog,
-    /// An open conversation, which one process drives.
-    ConversationWriter(&'a ConversationId),
+    /// The making of a chat.
+    ChatsCatalog,
     /// A directory's schema marker.
     StorageSchema,
     /// A character's sessions catalog.
     SessionCatalog,
-    /// A character's inbox.
-    Inbox,
+    /// A chat's log, which one writer appends to.
+    ChatWriter(&'a ConversationId),
     /// A session's log, which one writer appends to.
     SessionWriter(&'a SessionId),
     /// A plugin's files in a character's data, at their root, which one
@@ -57,11 +52,10 @@ impl Resource<'_> {
     fn key(&self) -> String {
         match self {
             Self::Daemon => "daemon".to_owned(),
-            Self::ConversationsCatalog => "conversations-catalog".to_owned(),
-            Self::ConversationWriter(id) => format!("conversation-writer:{id}"),
+            Self::ChatsCatalog => "chats-catalog".to_owned(),
             Self::StorageSchema => "storage-schema".to_owned(),
             Self::SessionCatalog => "session-catalog".to_owned(),
-            Self::Inbox => "inbox".to_owned(),
+            Self::ChatWriter(id) => format!("chat-writer:{id}"),
             Self::SessionWriter(id) => format!("session-writer:{id}"),
             Self::PluginFiles(root) => format!("plugin:{}", root.display()),
             Self::WorldFiles(root) => format!("world:{}", root.display()),
@@ -72,26 +66,18 @@ impl Resource<'_> {
     }
 
     /// How long a waiter waits while the holder makes no progress: a lease
-    /// held for as long as a daemon or a conversation lasts is refused at
-    /// once, a short guarded write is waited out, and a plugin's or a
+    /// held for as long as a daemon, a chat or a session lasts is refused
+    /// at once, a short guarded write is waited out, and a plugin's or a
     /// world's files, which a hook holds for its own short work, are waited
     /// for briefly, since the hook that waits has a deadline of its own.
     fn stall_budget(&self) -> Duration {
         match self {
-            Self::Daemon | Self::ConversationWriter(_) | Self::SessionWriter(_) => Duration::ZERO,
-            Self::ConversationsCatalog
-            | Self::StorageSchema
-            | Self::SessionCatalog
-            | Self::Inbox => Duration::from_secs(10),
+            Self::Daemon | Self::ChatWriter(_) | Self::SessionWriter(_) => Duration::ZERO,
+            Self::ChatsCatalog | Self::StorageSchema | Self::SessionCatalog => {
+                Duration::from_secs(10)
+            }
             Self::PluginFiles(_) | Self::WorldFiles(_) => Duration::from_secs(2),
             Self::SettingsDocument { wait, .. } => *wait,
-        }
-    }
-
-    fn busy(&self) -> BusyCode {
-        match self {
-            Self::SessionWriter(_) => BusyCode::Session,
-            _ => BusyCode::Storage,
         }
     }
 }
@@ -190,7 +176,6 @@ struct Lock {
     file: PathBuf,
     stamp: PathBuf,
     budget: Duration,
-    busy: BusyCode,
 }
 
 /// Who holds a lock, as its stamp says.
@@ -214,7 +199,6 @@ impl Lock {
             stamp: root.join(format!("{name}.owner.json")),
             key,
             budget: resource.stall_budget(),
-            busy: resource.busy(),
         }
     }
 
@@ -265,10 +249,7 @@ impl Lock {
     }
 
     fn refused(self) -> StorageError {
-        StorageError::Busy {
-            resource: self.key,
-            code: self.busy,
-        }
+        StorageError::Busy { resource: self.key }
     }
 
     fn holder(&self) -> Option<String> {
@@ -328,7 +309,7 @@ mod tests {
     }
 
     fn session() -> SessionId {
-        SessionId::parse("conv_a.1").unwrap()
+        SessionId::parse("mira.1").unwrap()
     }
 
     /// Not a test of its own: the second process of the test below. It
@@ -365,10 +346,10 @@ mod tests {
     }
 
     #[test]
-    fn every_lock_keeps_the_key_the_wait_and_the_report_of_its_kind() {
+    fn every_lock_keeps_the_key_and_the_wait_of_its_kind() {
         let (_directory, root) = temp_root();
-        let conversation = ConversationId::new("conv_a").unwrap();
         let session = session();
+        let chat = ConversationId::new("conv_1").unwrap();
         let plugin = root.join("plugin-data").join("character-state");
         let plugin_key = format!("plugin:{}", plugin.display());
         let world = root.join("world-data").join("the-port");
@@ -378,50 +359,26 @@ mod tests {
         let instant = Duration::ZERO;
         let waited = Duration::from_secs(10);
 
-        for (resource, key, budget, busy) in [
-            (Resource::Daemon, "daemon", instant, BusyCode::Storage),
-            (
-                Resource::ConversationsCatalog,
-                "conversations-catalog",
-                waited,
-                BusyCode::Storage,
-            ),
-            (
-                Resource::ConversationWriter(&conversation),
-                "conversation-writer:conv_a",
-                instant,
-                BusyCode::Storage,
-            ),
-            (
-                Resource::StorageSchema,
-                "storage-schema",
-                waited,
-                BusyCode::Storage,
-            ),
-            (
-                Resource::SessionCatalog,
-                "session-catalog",
-                waited,
-                BusyCode::Storage,
-            ),
-            (Resource::Inbox, "inbox", waited, BusyCode::Storage),
+        for (resource, key, budget) in [
+            (Resource::Daemon, "daemon", instant),
+            (Resource::ChatsCatalog, "chats-catalog", waited),
+            (Resource::StorageSchema, "storage-schema", waited),
+            (Resource::SessionCatalog, "session-catalog", waited),
+            (Resource::ChatWriter(&chat), "chat-writer:conv_1", instant),
             (
                 Resource::SessionWriter(&session),
-                "session-writer:conv_a.1",
+                "session-writer:mira.1",
                 instant,
-                BusyCode::Session,
             ),
             (
                 Resource::PluginFiles(&plugin),
                 plugin_key.as_str(),
                 Duration::from_secs(2),
-                BusyCode::Storage,
             ),
             (
                 Resource::WorldFiles(&world),
                 world_key.as_str(),
                 Duration::from_secs(2),
-                BusyCode::Storage,
             ),
             (
                 Resource::SettingsDocument {
@@ -430,15 +387,11 @@ mod tests {
                 },
                 settings_key.as_str(),
                 Duration::from_millis(500),
-                BusyCode::Storage,
             ),
         ] {
             let lock = Lock::new(&root, &resource);
 
-            assert_eq!(
-                (lock.key.as_str(), lock.budget, lock.busy),
-                (key, budget, busy)
-            );
+            assert_eq!((lock.key.as_str(), lock.budget), (key, budget));
         }
 
         assert_eq!(
@@ -457,14 +410,11 @@ mod tests {
             serde_json::from_slice(&std::fs::read(root.join(&stamps_in(&root)[0])).unwrap())
                 .unwrap();
 
-        assert_eq!(stamp["resourceKey"], "session-writer:conv_a.1");
+        assert_eq!(stamp["resourceKey"], "session-writer:mira.1");
         assert_eq!(stamp["pid"], process::id());
         assert!(matches!(
             acquire(&[(&root, &writer)]),
-            Err(StorageError::Busy {
-                code: BusyCode::Session,
-                ..
-            })
+            Err(StorageError::Busy { .. })
         ));
 
         lease.release();
@@ -480,10 +430,7 @@ mod tests {
 
         assert!(matches!(
             acquire(&[(&root, &Resource::SessionWriter(&session))]),
-            Err(StorageError::Busy {
-                code: BusyCode::Session,
-                ..
-            })
+            Err(StorageError::Busy { .. })
         ));
 
         drop(child.stdin.take());
@@ -534,8 +481,8 @@ mod tests {
     #[test]
     fn locks_taken_together_are_taken_in_file_order_and_none_is_kept_when_one_is_busy() {
         let (_directory, root) = temp_root();
-        let first = SessionId::parse("conv_a.1").unwrap();
-        let second = SessionId::parse("conv_b.1").unwrap();
+        let first = SessionId::parse("mira.1").unwrap();
+        let second = SessionId::parse("wren.1").unwrap();
         let mut files: Vec<(PathBuf, &SessionId)> = [&first, &second]
             .into_iter()
             .map(|id| (Lock::new(&root, &Resource::SessionWriter(id)).file, id))

@@ -6,7 +6,6 @@ use crate::package::tool;
 pub(super) const SEARCH: &str = "sessions.search";
 pub(super) const READ: &str = "sessions.read";
 
-/// A session id as the model writes one, which is a session id's rule.
 const SESSION_ID_PATTERN: &str = "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$";
 
 const SEARCH_DESCRIPTION: &str = "Look back through your messages with the one you write with for \

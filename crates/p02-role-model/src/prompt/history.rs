@@ -184,7 +184,7 @@ mod tests {
             "traceId": format!("trace_{index}"),
             "createdAt": "2026-06-15T00:00:00.000Z",
             "userMessage": {
-                "id": format!("chat.1:message-{}", index * 2 - 1),
+                "id": format!("conv_1:message-{}", index * 2 - 1),
                 "role": "user",
                 "speakerId": "local-user",
                 "speakerName": "You",
@@ -194,7 +194,7 @@ mod tests {
             "source": "web",
             "toolRounds": [],
             "finalReplies": [{
-                "id": format!("chat.1:message-{}", index * 2),
+                "id": format!("conv_1:message-{}", index * 2),
                 "role": "character",
                 "speakerId": "mira",
                 "speakerName": "Mira",
@@ -265,7 +265,7 @@ mod tests {
             "createdAt": "2026-11-07T04:40:00.000Z",
             "toolRounds": [],
             "finalReplies": [{
-                "id": "chat.1:message-3",
+                "id": "conv_1:message-3",
                 "role": "character",
                 "speakerId": "mira",
                 "speakerName": "Mira",
@@ -311,7 +311,7 @@ mod tests {
             ],
             "toolRounds": [],
             "finalReplies": [{
-                "id": "chat.1:message-3",
+                "id": "conv_1:message-3",
                 "role": "character",
                 "speakerId": "mira",
                 "speakerName": "Mira",
@@ -350,7 +350,7 @@ mod tests {
                 "round": 1,
                 "text": "let me look",
                 "interimReplies": [{
-                    "id": "chat.1:message-3",
+                    "id": "conv_1:message-3",
                     "role": "character",
                     "speakerId": "mira",
                     "speakerName": "Mira",

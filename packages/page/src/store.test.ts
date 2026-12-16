@@ -30,10 +30,11 @@ import {
 } from './store.ts';
 import type {
   CharacterSummary,
+  ChatMessage,
+  ChatSummary,
   GatewayEvent,
   GatewayHealth,
   GatewayReady,
-  HistoryMessage,
   HistoryOutcome,
   PairingRequest,
   PendingConfirmation,
@@ -55,8 +56,9 @@ const readAt = '2026-09-11T00:00:02.000Z';
 
 function health(...characters: readonly CharacterSummary[]): GatewayHealth {
   return {
-    protocolVersion: 19,
+    protocolVersion: 21,
     homeRoot: '/home/person/.project02',
+    userDisplayName: 'Sam',
     config: {diagnostics: []},
     packages: {diagnostics: []},
     characters,
@@ -66,16 +68,31 @@ function health(...characters: readonly CharacterSummary[]): GatewayHealth {
   };
 }
 
+function chat(unread: number, newest?: ChatMessage): ChatSummary {
+  return {
+    conversationId,
+    members: [
+      {kind: 'user', id: 'local-user'},
+      {kind: 'character', id: 'mira'},
+    ],
+    unread,
+    notifications: true,
+    ...(newest === undefined ? {} : {newest}),
+  };
+}
+
 function ready(
   confirmations: readonly PendingConfirmation[] = [],
   turns: readonly RunningTurn[] = [],
+  chats: readonly ChatSummary[] = [],
 ): GatewayReady {
   return {
-    protocolVersion: 19,
+    protocolVersion: 21,
     health: health(mira),
     confirmations,
     pairings: [],
     turns,
+    chats,
   };
 }
 
@@ -88,15 +105,33 @@ function opened(): WebState {
   });
 }
 
-function progress(
-  progress: Extract<GatewayEvent, {kind: 'turn_progress'}>['progress'],
+function posted(
+  message: ChatMessage,
   conversation = conversationId,
 ): GatewayEvent {
   return {
-    kind: 'turn_progress',
-    characterId: 'mira',
+    kind: 'chat_message',
     conversationId: conversation,
-    progress,
+    message,
+    notify: message.role === 'character',
+  };
+}
+
+function line(
+  messageId: string,
+  text: string,
+  clientMessageId: string,
+): ChatMessage {
+  return {
+    messageId,
+    role: 'user',
+    speakerId: 'local-user',
+    speakerName: 'You',
+    text,
+    sentAt,
+    app: 'messages',
+    source: 'web',
+    clientMessageId,
   };
 }
 
@@ -106,21 +141,7 @@ function userMessage(
   clientMessageId: string,
   conversation = conversationId,
 ): GatewayEvent {
-  return progress(
-    {
-      kind: 'user_message',
-      messageId,
-      speakerId: 'local-user',
-      speakerName: 'You',
-      text,
-      sentAt,
-      readAt,
-      app: 'messages',
-      source: 'web',
-      clientMessageId,
-    },
-    conversation,
-  );
+  return posted(line(messageId, text, clientMessageId), conversation);
 }
 
 /** Mira's turn of the line `clientMessageId` as the daemon says it runs now, `writing` or not. */
@@ -139,12 +160,10 @@ function running(
   };
 }
 
-/** A turn's end as the daemon sends it: `committed` is its word on the line. */
 function completed(
   clientMessageId: string,
-  status: 'completed' | 'rejected' | 'failed' | 'refused' = 'completed',
+  status: 'completed' | 'rejected' | 'failed' = 'completed',
   message?: string,
-  committed = true,
 ): GatewayEvent {
   return {
     kind: 'turn_completed',
@@ -153,7 +172,6 @@ function completed(
     source: 'web',
     clientMessageId,
     status,
-    committed,
     ...(message === undefined ? {} : {message}),
   };
 }
@@ -163,11 +181,10 @@ function ownRunning(writing = false): GatewayEvent {
   return {kind: 'turn_running', characterId: 'mira', conversationId, writing};
 }
 
-/** A message of Mira's, committed in Messages. */
 function hers(messageId: string, text: string): GatewayEvent {
-  return progress({
-    kind: 'visible_reply',
+  return posted({
     messageId,
+    role: 'character',
     speakerId: 'mira',
     speakerName: 'Mira',
     text,
@@ -186,7 +203,6 @@ function ownCompleted(
     characterId: 'mira',
     conversationId,
     status,
-    committed: true,
     ...(message === undefined ? {} : {message}),
   };
 }
@@ -239,7 +255,7 @@ function pairing(code: string, label: string): PairingRequest {
 }
 
 function page(
-  messages: readonly HistoryMessage[],
+  messages: readonly ChatMessage[],
   earlier?: string,
 ): HistoryOutcome {
   return {
@@ -255,7 +271,7 @@ function committed(
   messageId: string,
   text: string,
   clientMessageId?: string,
-): HistoryMessage {
+): ChatMessage {
   return {
     messageId,
     role: clientMessageId === undefined ? 'character' : 'user',
@@ -294,11 +310,13 @@ describe('web store', () => {
     expect(streamResumed(refused)).toBe(refused);
   });
 
-  it('installs every ready as the truth: roster, confirmations and the turns in progress replace, and what the thread shows stays on screen until its newest page replaces it', () => {
+  it("installs every ready as the truth: roster, the person's chats, confirmations and the turns in progress replace, a chat's summary is replaced as the daemon says it changed, and what the thread shows stays on screen until its newest page replaces it", () => {
     let state = applyEvent(opened(), userMessage('m-1', 'hello', 'line-1'));
 
     state = applyEvent(state, running('line-1', true));
+    state = applyEvent(state, {kind: 'chat_changed', chat: chat(0)});
     expect(state.turns.has(conversationId)).toBe(true);
+    expect([...state.chats.values()]).toEqual([chat(0)]);
 
     const elsewhere: RunningTurn = {
       characterId: 'nova',
@@ -308,10 +326,16 @@ describe('web store', () => {
       writing: true,
     };
 
-    state = installSnapshot(state, ready([confirmation('c-1')], [elsewhere]));
+    const newest = line('m-1', 'hello', 'line-1');
+
+    state = installSnapshot(
+      state,
+      ready([confirmation('c-1')], [elsewhere], [chat(1, newest)]),
+    );
 
     expect(state.connection).toEqual({status: 'live'});
     expect(state.health?.characters).toEqual([mira]);
+    expect([...state.chats]).toEqual([[conversationId, chat(1, newest)]]);
     expect(state.confirmations.map(pending => pending.id)).toEqual(['c-1']);
     expect([...state.turns]).toEqual([['conv-2', elsewhere]]);
     expect(state.thread).toMatchObject({
@@ -325,16 +349,16 @@ describe('web store', () => {
       conversationId,
       {},
       {
-        status: 'failed',
-        code: 'missing_file',
-        message: 'The thread could not be read.',
+        status: 'refused',
+        reason: 'unknown_conversation',
+        message: 'Conversation "conv-1" does not exist.',
       },
     );
 
     expect(unread.thread?.stale?.map(message => message.messageId)).toEqual([
       'm-1',
     ]);
-    expect(unread.thread?.unread).toBe('The thread could not be read.');
+    expect(unread.thread?.unread).toBe('Conversation "conv-1" does not exist.');
 
     // The newest page replaces what was set aside and keeps what arrived
     // live after the reconnect.
@@ -380,7 +404,7 @@ describe('web store', () => {
     expect(nova.thread?.stale).toEqual([]);
   });
 
-  it('shows a line once the daemon says so: the pending bubble, sending, becomes the message, with when it was sent, when she read it and its app, and a frame seen twice shows once', () => {
+  it('shows a line once the daemon says so: the pending bubble, sending, becomes the message, with when it was sent and its app, and a frame seen twice shows once; once she reads it, it says when', () => {
     let state = sent(opened(), 'hello there', 'line-1');
 
     expect(composerText(state)).toBe('');
@@ -399,81 +423,43 @@ describe('web store', () => {
     state = applyEvent(state, userMessage('m-1', 'hello there', 'line-1'));
     state = applyEvent(state, userMessage('m-1', 'hello there', 'line-1'));
 
+    const shown = line('m-1', 'hello there', 'line-1');
+
     expect(state.pending.size).toBe(0);
-    expect(state.thread?.messages).toEqual([
-      {
-        messageId: 'm-1',
-        role: 'user',
-        speakerName: 'You',
-        text: 'hello there',
-        sentAt,
-        readAt,
-        app: 'messages',
-        clientMessageId: 'line-1',
-      },
-    ]);
-  });
+    expect(state.thread?.messages).toEqual([shown]);
 
-  it("keeps both forms of a message as the wire gives them, from a frame or a page: the person's line as she read it and as they wrote it, hers in her words and in theirs", () => {
-    const written = 'Would you like some tea?';
-    const translation = 'I would love some.';
-    const live = [
-      progress({
-        kind: 'user_message',
-        messageId: 'm-1',
-        speakerId: 'local-user',
-        speakerName: 'You',
-        text: 'お茶はいかが？',
-        written,
-        sentAt,
-        readAt,
-        app: 'messages',
-        source: 'web',
-        clientMessageId: 'line-1',
-      }),
-      progress({
-        kind: 'visible_reply',
-        messageId: 'm-2',
-        speakerId: 'mira',
-        speakerName: 'Mira',
-        text: 'いただきます。',
-        translation,
-        sentAt,
-        app: 'messages',
-      }),
-    ].reduce(applyEvent, opened());
-    const read = historyPageRead(
-      opened(),
+    state = applyEvent(state, {
+      kind: 'chat_read',
       conversationId,
-      {},
-      page([
-        {...committed('m-1', 'お茶はいかが？', 'line-1'), written},
-        {...committed('m-2', 'いただきます。'), translation},
-      ]),
-    );
+      reader: {kind: 'character', id: 'mira'},
+      messageId: 'm-1',
+      readAt,
+    });
 
-    for (const state of [live, read]) {
-      expect(state.thread?.messages).toMatchObject([
-        {text: 'お茶はいかが？', written},
-        {text: 'いただきます。', translation},
-      ]);
-    }
+    expect(state.thread?.messages).toEqual([{...shown, readAt}]);
   });
 
-  it("says a line is delivered once the daemon answers that her inbox has it, now or already, and not delivered when it refuses it or cannot queue it, saying why; a duplicate is the line in the log, and no answer after a line's end moves it", () => {
+  it("says a line is delivered once the daemon answers that her chat has it, now or already, and not delivered when it refuses or cannot post it, saying why; no answer after a line's end moves it", () => {
     const state = sent(sent(opened(), 'first', 'line-1'), 'second', 'line-2');
-    const queued = lineAnswered(state, 'mira', 'line-1', {status: 'queued'});
+    const posted = lineAnswered(state, 'mira', 'line-1', {
+      status: 'posted',
+      messageId: 'm-1',
+    });
 
-    expect(queued.pending.get('line-1')?.state).toBe('delivered');
+    expect(posted.pending.get('line-1')?.state).toBe('delivered');
     expect(
       lineAnswered(state, 'mira', 'line-1', {
-        status: 'already_queued',
+        status: 'already_posted',
+        messageId: 'm-1',
       }).pending.get('line-1')?.state,
     ).toBe('delivered');
     // Sent again by itself, as on a new stream, it stays delivered.
     expect(
-      lineAnswered(queued, 'mira', 'line-1', {status: 'already_queued'}),
-    ).toBe(queued);
+      lineAnswered(posted, 'mira', 'line-1', {
+        status: 'already_posted',
+        messageId: 'm-1',
+      }),
+    ).toBe(posted);
 
     const refused = lineAnswered(state, 'mira', 'line-1', {
       status: 'refused',
@@ -482,7 +468,6 @@ describe('web store', () => {
     });
     const failed = lineAnswered(refused, 'mira', 'line-2', {
       status: 'failed',
-      code: 'write_failed',
       message: 'The disk is full.',
     });
 
@@ -495,29 +480,21 @@ describe('web store', () => {
       'Mira: The disk is full.',
     ]);
     // An answer that comes after the line's end leaves it as it ended.
-    expect(lineAnswered(failed, 'mira', 'line-1', {status: 'queued'})).toBe(
-      failed,
-    );
-
-    const duplicate = lineAnswered(queued, 'mira', 'line-1', {
-      status: 'refused',
-      reason: 'duplicate_submission',
-      message: 'clientMessageId "line-1" is already on this conversation.',
-    });
-
-    expect([...duplicate.pending.keys()]).toEqual(['line-2']);
-    expect(duplicate.notices).toEqual([
-      'Mira: clientMessageId "line-1" is already on this conversation.',
-    ]);
+    expect(
+      lineAnswered(failed, 'mira', 'line-1', {
+        status: 'posted',
+        messageId: 'm-1',
+      }),
+    ).toBe(failed);
     // Delivered, it becomes the message by its frame or a page that carries it.
     expect(
-      applyEvent(queued, userMessage('m-1', 'first', 'line-1')).pending.has(
+      applyEvent(posted, userMessage('m-1', 'first', 'line-1')).pending.has(
         'line-1',
       ),
     ).toBe(false);
     expect(
       linesTaken(
-        queued,
+        posted,
         page([committed('m-1', 'first', 'line-1')]),
       ).pending.has('line-1'),
     ).toBe(false);
@@ -533,17 +510,17 @@ describe('web store', () => {
         ),
         'mira',
         'line-2',
-        {status: 'queued'},
+        {status: 'posted', messageId: 'm-1'},
       ),
       'mira',
       'line-3',
-      {status: 'refused', committed: false, message: 'Mira is away.'},
+      'Mira is away.',
     );
 
     expect([...linesOnTheirWay(state).keys()]).toEqual(['line-1', 'line-2']);
   });
 
-  it('reads a line a tab kept as it was kept, one an earlier build kept without a state as sending, and nothing that is no line', () => {
+  it('reads a line a tab kept as it was kept, one kept without a state as sending, and nothing that is no line', () => {
     const kept = {conversationId, characterId: 'mira', text: 'hello'};
 
     expect(keptLine({...kept, state: 'not_delivered'})).toEqual({
@@ -587,7 +564,7 @@ describe('web store', () => {
 
     const other = applyEvent(
       state,
-      completed('line-2', 'refused', 'wrong sender', false),
+      completed('line-2', 'rejected', 'wrong sender'),
     );
 
     expect(other.turns).toBe(state.turns);
@@ -663,8 +640,7 @@ describe('web store', () => {
       'Found your keys yet?',
     ]);
     expect(
-      applyEvent(state, completed('line-1', 'refused', 'wrong sender', false))
-        .turns,
+      applyEvent(state, completed('line-1', 'rejected', 'wrong sender')).turns,
     ).toBe(state.turns);
 
     for (const status of ['completed', 'rejected', 'failed'] as const) {
@@ -683,42 +659,6 @@ describe('web store', () => {
     expect(applyEvent(answering, ownCompleted('completed')).turns).toBe(
       answering.turns,
     );
-  });
-
-  it("marks a character whose reply landed in a chat not on screen, once however many land, never for the thread on screen or the person's own line, until her chat opens", () => {
-    const nova = {
-      status: 'opened' as const,
-      conversationId: 'conv-2',
-      characterId: 'nova',
-    };
-    const reply = (messageId: string) =>
-      hers(messageId, 'Found your keys yet?');
-
-    expect(applyEvent(opened(), reply('m-1')).unseen.size).toBe(0);
-    // No thread is open until a person picks one of several characters.
-    expect([
-      ...applyEvent(installSnapshot(initialState, ready()), reply('m-1'))
-        .unseen,
-    ]).toEqual(['mira']);
-
-    let state = applyEvent(
-      threadOpened(opened(), nova),
-      userMessage('m-1', 'From the phone.', 'phone'),
-    );
-
-    expect(state.unseen.size).toBe(0);
-
-    state = applyEvent(state, reply('m-2'));
-
-    expect([...state.unseen]).toEqual(['mira']);
-    expect(applyEvent(state, reply('m-3'))).toBe(state);
-    expect(
-      threadOpened(state, {
-        status: 'opened',
-        conversationId,
-        characterId: 'mira',
-      }).unseen.size,
-    ).toBe(0);
   });
 
   it("says she is using her phone from a call of one of its tools until her next message or her turn's end, while she writes too, in a line's turn as in one of her own, and never for another character's turn", () => {
@@ -745,7 +685,7 @@ describe('web store', () => {
     );
     expect(applyEvent(state, completed('line-1')).phoning.size).toBe(0);
     expect(
-      applyEvent(state, completed('line-2', 'refused', 'wrong sender', false))
+      applyEvent(state, completed('line-2', 'rejected', 'wrong sender'))
         .phoning,
     ).toBe(state.phoning);
     // What the stream said before a snapshot is not said again by it.
@@ -899,16 +839,17 @@ describe('web store', () => {
     expect(fresh.thread?.earlier).toBe('v1:0:7');
   });
 
-  it("keeps a line the daemon says it never put in the log in its thread, not delivered, and says why; taken back, it goes to its box after what is typed; one in the log is the thread's, and a completed turn says nothing", () => {
+  it("keeps a line the daemon would not post in its thread, not delivered, and says why; taken back, it goes to its box after what is typed; one posted is the thread's, and a completed turn says nothing", () => {
     const state = composerChanged(
       sent(sent(opened(), 'first', 'line-1'), 'second', 'line-2'),
       'next thought',
     );
-    const refused = lineEnded(state, 'mira', 'line-1', {
-      status: 'refused',
-      committed: false,
-      message: 'The gateway holds no open conversation.',
-    });
+    const refused = lineEnded(
+      state,
+      'mira',
+      'line-1',
+      'The gateway holds no open conversation.',
+    );
 
     expect(refused.pending.get('line-1')?.state).toBe('not_delivered');
     expect(composerText(refused)).toBe('next thought');
@@ -916,13 +857,7 @@ describe('web store', () => {
       'Mira: The gateway holds no open conversation.',
     );
 
-    // A turn that failed before writing the line says so, and the line
-    // did not reach her — a full disk on the first append, and nothing in
-    // the log will ever mention it.
-    const both = applyEvent(
-      refused,
-      completed('line-2', 'failed', 'The store is full.', false),
-    );
+    const both = lineEnded(refused, 'mira', 'line-2', 'The store is full.');
 
     expect(both.pending.get('line-2')?.state).toBe('not_delivered');
     expect(both.notices.at(-1)).toBe('Mira: The store is full.');
@@ -936,57 +871,14 @@ describe('web store', () => {
       'next thought first second',
     );
 
-    // A turn the daemon judged after writing the line says so, and the
-    // line belongs to the thread: settled, and not offered back.
-    const judged = applyEvent(
-      state,
-      completed('line-1', 'rejected', 'The line was blank.'),
+    const done = applyEvent(
+      applyEvent(state, userMessage('m-1', 'first', 'line-1')),
+      completed('line-1'),
     );
-
-    expect(composerText(judged)).toBe('next thought');
-    expect(judged.pending.has('line-1')).toBe(false);
-    expect(judged.notices.at(-1)).toBe('Mira: The line was blank.');
-    // The same news twice is the same notice.
-    expect(
-      applyEvent(judged, completed('line-1', 'rejected', 'The line was blank.'))
-        .notices,
-    ).toEqual(judged.notices);
-
-    // A completed turn says nothing, and the line is the thread's.
-    const done = lineEnded(state, 'mira', 'line-1', {
-      status: 'completed',
-      committed: true,
-    });
 
     expect(done.notices).toEqual(state.notices);
     expect(done.pending.has('line-1')).toBe(false);
     expect(composerText(done)).toBe('next thought');
-  });
-
-  it('settles a judged line the daemon says it took, and says why the turn ended', () => {
-    const state = sent(opened(), 'hello', 'line-1');
-    const judged = lineEnded(state, 'mira', 'line-1', {
-      status: 'rejected',
-      committed: true,
-      message: 'The model wrote nothing it could say.',
-    });
-
-    expect(composerText(judged)).toBe('');
-    expect(judged.pending.has('line-1')).toBe(false);
-    expect(judged.notices.at(-1)).toBe(
-      'Mira: The model wrote nothing it could say.',
-    );
-
-    // The stream shows the line: it was taken, and the daemon's verdict
-    // on the turn stands — the line landing does not answer it.
-    const shown = applyEvent(judged, userMessage('m-1', 'hello', 'line-1'));
-
-    expect(shown.pending.size).toBe(0);
-    expect(shown.thread?.messages).toHaveLength(1);
-    expect(composerText(shown)).toBe('');
-    expect(shown.notices.at(-1)).toBe(
-      'Mira: The model wrote nothing it could say.',
-    );
   });
 
   it("keeps a line sent to one character while another is open in her own thread, there when it did not reach her, and says a turn's end at once, naming its character", () => {
@@ -1012,11 +904,7 @@ describe('web store', () => {
     // Mira's line is refused while Nova is open: it stays Mira's, never
     // goes into Nova's box, and the reason is said at once with Mira's
     // name on it.
-    const ended = lineEnded(state, 'mira', 'line-1', {
-      status: 'refused',
-      committed: false,
-      message: 'Mira is away.',
-    });
+    const ended = lineEnded(state, 'mira', 'line-1', 'Mira is away.');
 
     expect(composerText(ended)).toBe('');
     expect(ended.pending.get('line-1')).toEqual({
@@ -1037,14 +925,8 @@ describe('web store', () => {
     expect(state.notices).toEqual(['Mira: Mira is away.']);
     expect(state.turns.has(conversationId)).toBe(false);
 
-    // The daemon taking the line settles it whichever thread is open, and
-    // a turn that ends without it ends the line just as well.
-    const elsewhere = threadOpened(
-      sent(opened(), 'hello mira', 'line-2'),
-      nova,
-    );
     const taken = applyEvent(
-      elsewhere,
+      threadOpened(sent(opened(), 'hello mira', 'line-2'), nova),
       userMessage('m-1', 'hello mira', 'line-2'),
     );
 
@@ -1052,13 +934,10 @@ describe('web store', () => {
     expect(taken.thread?.messages).toEqual([]);
 
     const failed = applyEvent(
-      elsewhere,
+      taken,
       completed('line-2', 'failed', 'The store is read-only.'),
     );
 
-    // The turn's end is said wherever the person is, and a line the
-    // daemon kept is settled wherever it landed.
-    expect(failed.pending.has('line-2')).toBe(false);
     expect(failed.notices.at(-1)).toBe('Mira: The store is read-only.');
 
     // Another surface's turn is said the same way, named the same way,
@@ -1169,7 +1048,7 @@ describe('web store', () => {
     expect(state.turns.size).toBe(0);
   });
 
-  it("keeps a committed line whose turn did not complete and says why, for its own turns and another surface's; the person's next act spends the notice", () => {
+  it("keeps a committed line whose turn did not complete and says why, once however often it is told, for its own turns and another surface's; the person's next act spends the notice", () => {
     let state = sent(opened(), 'hello', 'line-1');
 
     state = applyEvent(state, userMessage('m-1', 'hello', 'line-1'));
@@ -1183,6 +1062,16 @@ describe('web store', () => {
     expect(state.notices.at(-1)).toBe(
       'Mira: The model wrote nothing it could say.',
     );
+    expect(
+      applyEvent(
+        state,
+        completed(
+          'line-1',
+          'rejected',
+          'The model wrote nothing it could say.',
+        ),
+      ).notices,
+    ).toEqual(state.notices);
 
     state = applyEvent(state, {
       kind: 'turn_completed',
@@ -1191,7 +1080,6 @@ describe('web store', () => {
       source: 'telegram:bot',
       clientMessageId: 'tg-1',
       status: 'failed',
-      committed: true,
       reason: 'provider_error',
     });
 
@@ -1498,13 +1386,13 @@ describe('web store', () => {
     });
 
     const unreadable: HistoryOutcome = {
-      status: 'failed',
-      code: 'missing_file',
-      message: 'The thread could not be read.',
+      status: 'refused',
+      reason: 'unknown_conversation',
+      message: 'Conversation "conv-1" does not exist.',
     };
     const unread = historyPageRead(opened(), conversationId, {}, unreadable);
 
-    expect(unread.thread?.unread).toBe('The thread could not be read.');
+    expect(unread.thread?.unread).toBe('Conversation "conv-1" does not exist.');
     expect(unread.thread?.messages).toEqual([]);
 
     // A turn that failed meanwhile is different news, and neither erases

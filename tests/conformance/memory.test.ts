@@ -13,7 +13,7 @@ import {
   toolResults,
   type ModelRequest,
 } from './harness/model-server.ts';
-import {conversationOf, converse, wireOf} from './harness/wire.ts';
+import {converse, wireOf} from './harness/wire.ts';
 
 type ToolResult = {
   readonly status: string;
@@ -174,8 +174,7 @@ it("memory.session-history-search: sessions.search finds the person's lines in h
     ),
   );
   const say = await converse(wire, 'mira');
-  const {conversationId} = await conversationOf(wire, 'mira');
-  const session = (segment: number) => `${conversationId}.${String(segment)}`;
+  const session = (segment: number) => `mira.${String(segment)}`;
   const sessions = [
     ['The kraken surfaced near the pier.', 'The kraken waved.'],
     ['我们讨论了插件权限设计吗？', '讨论过。'],

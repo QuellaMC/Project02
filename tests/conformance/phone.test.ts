@@ -620,12 +620,8 @@ it("phone.ring-wakes-her: a timer she starts rings when it ends: a turn of her o
   );
   expect(
     moment.filter(
-      frameOf('turn_progress', {
-        progress: {
-          kind: 'visible_reply',
-          speakerId: 'mira',
-          text: 'Your second is up.',
-        },
+      frameOf('chat_message', {
+        message: {speakerId: 'mira', text: 'Your second is up.'},
       }),
     ),
   ).toHaveLength(1);
@@ -1025,7 +1021,7 @@ it("phone.messages: once a line from the page has her answer and a line from Tel
   });
 });
 
-it('phone.read: a read of a message of hers is answered ok and kept with her phone, which then says the newest message of hers the person read and the moment it was kept, and the stream says her phone changed; a read of an older one after it changes nothing; when she opens Messages herself, a note under her newest message there says Delivered before the read and Read with its time where the person is after', async () => {
+it('phone.read: a read of a message of hers is answered ok and kept in their chat, and her phone then says the newest message of hers the person read and the moment it was kept, and the stream says her phone changed; a read of an older one after it changes nothing; when she opens Messages herself, a note under her newest message there says Delivered before the read and Read with its time where the person is after', async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(quietHome(model), utc);
   const wire = wireOf(daemon);
@@ -1104,7 +1100,7 @@ it('phone.read: a read of a message of hers is answered ok and kept with her pho
   });
 });
 
-it("phone.read-refused: a read is refused in a sentence for a conversation the home does not hold, for an id that is no message of hers in it, the person's own among them, and while her settings switch her phone off", async () => {
+it("phone.read-refused: a read is refused in a sentence for a conversation the home does not hold, and for an id that is no message of hers in it, the person's own among them", async () => {
   const model = await startModelServer();
   const wire = wireOf(await startDaemon(quietHome(model)));
   const say = await converse(wire, 'mira');
@@ -1125,7 +1121,7 @@ it("phone.read-refused: a read is refused in a sentence for a conversation the h
 
   for (const messageId of [
     theirs ?? '',
-    `${conversationId}.1:message-99`,
+    `${conversationId}:message-99`,
     'hello',
   ]) {
     expect(await wire.readHers(conversationId, messageId)).toEqual({
@@ -1134,22 +1130,6 @@ it("phone.read-refused: a read is refused in a sentence for a conversation the h
       message: `There is no message "${messageId}" of hers in conversation "${conversationId}".`,
     });
   }
-
-  await saveConfig(
-    wire,
-    {scope: 'character', characterId: 'mira'},
-    {
-      kind: 'section_enabled',
-      namespace: 'plugins',
-      id: 'phone',
-      enabled: false,
-    },
-  );
-  expect(await wire.readHers(conversationId, hers ?? '')).toEqual({
-    status: 'refused',
-    reason: 'no_phone',
-    message: 'Mira has no phone: her settings switch it off.',
-  });
 });
 
 it('phone.telegram: her phone lists Messages first, and Telegram beside it before the Clock only while her bot is on, both the apps she and the person write to each other in', async () => {

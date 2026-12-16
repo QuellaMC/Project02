@@ -1,5 +1,3 @@
-//! The names of everything a home holds, each spelled once.
-
 use std::fmt;
 
 pub(crate) const SCHEMA_FILE: &str = "schema.json";
@@ -7,13 +5,13 @@ pub(crate) const CONFIG_FILE: &str = "config.json";
 pub(crate) const CHATGPT_SIGN_IN_FILE: &str = "chatgpt-sign-in.json";
 pub(crate) const LOCKS_DIRECTORY: &str = ".locks";
 pub(crate) const CHARACTER_DATA_DIRECTORY: &str = "character-data";
-pub(crate) const CONVERSATIONS_DIRECTORY: &str = "conversations";
-pub(crate) const CONVERSATION_FILE: &str = "conversation.json";
+/// Not `conversations`: an earlier build kept its chats there, left on disk.
+pub(crate) const CHATS_DIRECTORY: &str = "chats";
+pub(crate) const CHAT_FILE: &str = "chat.json";
+pub(crate) const CHAT_LOG_FILE: &str = "log.jsonl";
+pub(crate) const TURN_LOG_DIRECTORY: &str = "turn-log";
 pub(crate) const SESSION_CATALOG_FILE: &str = "sessions.jsonl";
-pub(crate) const SESSIONS_DIRECTORY: &str = "sessions";
 pub(crate) const RAW_EVENTS_FILE: &str = "raw-events.jsonl";
-pub(crate) const TAKEN_LINES_DIRECTORY: &str = "taken-lines";
-pub(crate) const INBOX_FILE: &str = "inbox.jsonl";
 pub(crate) const PLUGIN_DATA_DIRECTORY: &str = "plugin-data";
 pub(crate) const WORLD_DATA_DIRECTORY: &str = "world-data";
 pub(crate) const DATABASE_SUFFIX: &str = ".sqlite";

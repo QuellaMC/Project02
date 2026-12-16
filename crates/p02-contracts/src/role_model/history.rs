@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use p02_core::{ClientStamp, EventIdentity, Timestamp, VisibleMessage, VisibleText};
+use p02_core::{ClientStamp, EventIdentity, Timestamp, VisibleMessage};
 use p02_shared::{Identifier, redact_credentials, redact_object_credentials};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -19,15 +19,9 @@ pub struct ConversationTurn {
     pub identity: EventIdentity,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_message: Option<VisibleMessage>,
-    /// What its client stamped the person's message with; none for a moment,
-    /// and for a line an earlier build kept without it.
+    /// What its client stamped the person's message with; none for a moment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ClientStamp>,
-    /// The person's message as they wrote it, when the character read it
-    /// in her own language: what her translator is handed of it, and
-    /// nothing else reads it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub written: Option<VisibleText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rang: Vec<Rang>,
     pub tool_rounds: Vec<ToolRound>,
@@ -171,7 +165,7 @@ mod tests {
 
     fn message(number: u64, role: &str, text: &str) -> Value {
         json!({
-            "id": format!("chat.1:message-{number}"),
+            "id": format!("conv_1:message-{number}"),
             "role": role,
             "speakerId": if role == "user" { "local-user" } else { "mira" },
             "speakerName": if role == "user" { "You" } else { "Mira" },

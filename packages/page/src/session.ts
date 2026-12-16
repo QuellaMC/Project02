@@ -11,8 +11,10 @@
 import type {
   Answer,
   GatewayEvent,
+  NotificationsOutcome,
   PendingConfirmation,
   PhoneOutcome,
+  StartOutcome,
   WorldOutcome,
 } from '@project02/wire/contract';
 import {
@@ -44,6 +46,8 @@ import {
   composerChanged,
   confirmationGone,
   connectionRefused,
+  endInViewChanged,
+  focusChanged,
   forgetWritten,
   historyPageRead,
   initialState,
@@ -80,7 +84,6 @@ export type Session = SettingsVerbs & {
   readonly send: () => Promise<void>;
   /** Takes back the line sent under this id that did not reach her: its words go back into its message box. */
   readonly takeBack: (clientMessageId: string) => void;
-  /** Hears whether the chat's end, where her newest message stands, is in view. */
   readonly endInView: (inView: boolean) => void;
   readonly loadEarlier: () => Promise<void>;
   /** Answers a confirmation: whether the daemon took the answer, which the stream then settles. */
@@ -88,6 +91,10 @@ export type Session = SettingsVerbs & {
   /** Answers a pairing request: whether the daemon took the answer, which the stream then settles. */
   readonly settlePairing: (code: string, decision: Answer) => Promise<boolean>;
   readonly start: (characterId: string) => Promise<void>;
+  readonly setNotifications: (
+    conversationId: string,
+    on: boolean,
+  ) => Promise<void>;
   /** Opens her phone or her world in its window, or closes that window while it shows hers. */
   readonly toggleWindow: (herWindow: HerWindow, characterId: string) => void;
   /** Half a second after the ask with this key ended in front of the dock. */
@@ -153,12 +160,7 @@ export function createSession(address: string): Session {
       }
     }
   };
-  /**
-   * An open can wait on her start; the latest character asked for wins,
-   * and an earlier open that settles later is let go. Asking for the
-   * character already on screen is a refresh: its thread stays until the
-   * page comes.
-   */
+  /** Asking for the character already on screen is a refresh: its thread stays until the page comes. */
   const open = async (characterId: string): Promise<void> => {
     const mine = (opens += 1);
 
@@ -190,25 +192,19 @@ export function createSession(address: string): Session {
       }
     }
   };
-  /**
-   * The one character who is on opens herself, once — she may not be
-   * ready when the page connects, so every event is a chance — and a
-   * roster of several on waits for a click. Once is enough: a thread
-   * outlives a reconnect, and an open the daemon refuses says why rather
-   * than being asked again.
-   */
+  /** Once: a thread outlives a reconnect, and a refused open says why. */
   let openedItself = false;
   const openTheOnlyCharacter = (): void => {
     const only = onlyCharacterOn(getState());
 
-    if (!openedItself && only?.state === 'ready') {
+    if (!openedItself && only !== undefined) {
       openedItself = true;
       void open(only.id);
     }
   };
 
   follow(client, {
-    event: notifying(event => {
+    event: notifying(getState, event => {
       apply(current => applyEvent(current, event));
       openTheOnlyCharacter();
 
@@ -259,8 +255,7 @@ export function createSession(address: string): Session {
       }
 
       writtenFor(snapshot.health.homeRoot);
-      // Not awaited: a line's open can wait on her start, and the
-      // stream goes on meanwhile.
+      // Not awaited: the stream goes on meanwhile.
       void accountForPending(accounting());
       openTheOnlyCharacter();
       await settings.ready();
@@ -279,7 +274,9 @@ export function createSession(address: string): Session {
     },
   });
 
-  const endInView = tellReads(client, getState, subscribe);
+  const endInView = followTheWindow(apply);
+
+  tellReads(client, getState, subscribe);
 
   const sending = (): Sending => ({client, apply});
   const accounting = (): Accounting => ({...sending(), readPage, getState});
@@ -312,11 +309,10 @@ export function createSession(address: string): Session {
       }
 
       // Silence says nothing of the line, so the log is asked; a line it
-      // does not carry was never queued, or is queued and waits or runs.
-      // The same line goes again under the same id, which the daemon
-      // answers as queued already if the first one did arrive: the
-      // person's words are either in the thread or on their way, never
-      // left in a bubble nothing will ever settle.
+      // does not carry was never posted. The same line goes again under
+      // the same id, which the daemon answers as posted already if the
+      // first one did arrive: the person's words are either in the thread
+      // or on their way, never left in a bubble nothing will ever settle.
       if (!(await deliverOnce(sending(), line, clientMessageId))) {
         return;
       }
@@ -327,7 +323,7 @@ export function createSession(address: string): Session {
       await accountForPending(accounting());
 
       // Nothing answered, so the log is asked; a line it does not carry
-      // goes again under the same id, which the daemon answers as queued
+      // goes again under the same id, which the daemon answers as posted
       // already if the first one did arrive. One that nothing answers
       // either waits for the next connection, which sends it again.
       await readPage(line.conversationId, {});
@@ -387,19 +383,10 @@ export function createSession(address: string): Session {
         return false;
       }
     },
-    async start(characterId) {
-      apply(noticeSpent);
-
-      try {
-        const outcome = await client.startCharacter(characterId);
-
-        if (outcome.status === 'refused') {
-          apply(current => noticed(current, outcome.message));
-        }
-      } catch (error: unknown) {
-        apply(current => noticed(current, problem(error)));
-      }
-    },
+    start: characterId =>
+      noticeWhatFails(apply, () => client.startCharacter(characterId)),
+    setNotifications: (conversationId, on) =>
+      noticeWhatFails(apply, () => client.setNotifications(conversationId, on)),
     toggleWindow: windows.toggle,
     dockStepped(key) {
       apply(current => dockStepped(current, key));
@@ -408,6 +395,24 @@ export function createSession(address: string): Session {
       apply(current => dockWaited(current, key));
     },
   };
+}
+
+/** A verb whose answer the stream then shows. */
+async function noticeWhatFails(
+  apply: Sending['apply'],
+  call: () => Promise<StartOutcome | NotificationsOutcome>,
+): Promise<void> {
+  apply(noticeSpent);
+
+  try {
+    const outcome = await call();
+
+    if (outcome.status === 'refused' || outcome.status === 'failed') {
+      apply(current => noticed(current, outcome.message));
+    }
+  } catch (error: unknown) {
+    apply(current => noticed(current, problem(error)));
+  }
 }
 
 /**
@@ -451,6 +456,7 @@ function readsHerSettings({
  * notifies.
  */
 function notifying(
+  getState: () => WebState,
   handle: (event: GatewayEvent) => void,
 ): (event: GatewayEvent) => void {
   const notify = notifierOf(window);
@@ -464,7 +470,7 @@ function notifying(
   return event => {
     handle(event);
 
-    const asked = notificationFor(notified, event, document.hasFocus());
+    const asked = notificationFor(notified, event, getState().focused);
 
     if (asked !== undefined) {
       notified = asked.notified;
@@ -474,33 +480,39 @@ function notifying(
   };
 }
 
+function followTheWindow(
+  apply: (reduce: (state: WebState) => WebState) => void,
+): (inView: boolean) => void {
+  apply(current => focusChanged(current, document.hasFocus()));
+  window.addEventListener('focus', () => {
+    apply(current => focusChanged(current, true));
+  });
+  window.addEventListener('blur', () => {
+    apply(current => focusChanged(current, false));
+  });
+
+  return inView => {
+    apply(current => endInViewChanged(current, inView));
+  };
+}
+
 /**
- * Tells the daemon of each message of hers the person read, by the rule in
- * `reads.ts`, with the window's focus as it is then and whether the chat's
- * end is in view, which the answer of this hears: whenever what the tab
- * shows changes, the window comes to the front, or the chat's end comes
- * into view. One read is on its way at a time, and counts as told once the
- * daemon answered it, taken or refused for good; one it could not keep, or
- * that met no answer, is told again at the next of those moments. What the
- * daemon answers is not said: nothing the person did went wrong.
+ * A read the daemon refused counts as told, since it is refused for good;
+ * what it answers is not said: nothing the person did went wrong.
  */
 function tellReads(
   client: GatewayClient,
   getState: () => WebState,
   subscribe: (listener: () => void) => () => void,
-): (inView: boolean) => void {
+): void {
   let told: ReadonlyMap<string, string> = new Map();
-  let endInView = true;
   let telling = false;
   const tell = (): void => {
     if (telling) {
       return;
     }
 
-    const next = readOf(told, getState(), {
-      focused: document.hasFocus(),
-      endInView,
-    });
+    const next = readOf(told, getState());
 
     if (next === undefined) {
       return;
@@ -525,12 +537,6 @@ function tellReads(
   };
 
   subscribe(tell);
-  window.addEventListener('focus', tell);
-
-  return inView => {
-    endInView = inView;
-    tell();
-  };
 }
 
 /** What the chat says when the browser would not open a window of hers. */
@@ -627,12 +633,11 @@ type Accounting = Sending & {
  * Every line this tab holds that is still on its way, accounted for: the
  * log first, which settles one it carries whoever wrote it. What remains
  * goes again under its own id, whether this tab or a gone one wrote it:
- * the daemon answers one still in her inbox as queued already, and
- * refuses one she took anywhere in the conversation, in this run or an
- * earlier one — so a line goes twice only if the person sends it twice.
- * Each line's conversation is opened first: a daemon that has restarted
- * holds no route to it, and would refuse the line as one it does not
- * know. A line that did not reach her waits for the person.
+ * the daemon answers one its chat holds as posted already, in this run or
+ * an earlier one — so a line goes twice only if the person sends it
+ * twice. Each line's conversation is opened first, which finds its chat
+ * whatever the daemon has been through. A line that did not reach her
+ * waits for the person.
  */
 async function accountForPending(accounting: Accounting): Promise<void> {
   const onTheirWay = (): ReadonlyMap<string, PendingLine> =>
@@ -719,8 +724,7 @@ type Sending = {
 /**
  * One attempt at a line, and what the daemon answered: `true` when
  * nothing answered at all, which is the only thing the tab can act on
- * further. A line in her inbox is delivered, and waits for the stream to
- * say how its turn ended; a refusal is the daemon's word on the line.
+ * further.
  */
 async function deliverOnce(
   sending: Sending,
@@ -752,11 +756,7 @@ async function deliverOnce(
       (error.status === 400 || error.status === 413)
     ) {
       sending.apply(current =>
-        lineEnded(current, line.characterId, clientMessageId, {
-          status: 'refused',
-          committed: false,
-          message: problem(error),
-        }),
+        lineEnded(current, line.characterId, clientMessageId, problem(error)),
       );
 
       return false;
@@ -866,6 +866,7 @@ function refusedSession(message: string): Session {
     answer: () => Promise.resolve(false),
     settlePairing: () => Promise.resolve(false),
     start: nothing,
+    setNotifications: nothing,
     toggleWindow: () => undefined,
     dockStepped: () => undefined,
     dockWaited: () => undefined,

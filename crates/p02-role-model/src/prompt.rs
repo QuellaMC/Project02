@@ -538,7 +538,7 @@ pub(crate) mod tests {
     fn line_from(source: &str, text: &str) -> Opening {
         Opening::Line {
             message: VisibleMessage {
-                id: MessageId::parse("conv_mira.1:message-1").unwrap(),
+                id: MessageId::parse("conv_mira:message-1").unwrap(),
                 role: VisibleMessageRole::User,
                 speaker_id: id("local-user"),
                 speaker_name: SpeakerName::new("You").unwrap(),

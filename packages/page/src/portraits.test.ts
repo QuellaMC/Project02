@@ -17,8 +17,9 @@ function health(
   ...characters: readonly (readonly [string, string?])[]
 ): GatewayHealth {
   return {
-    protocolVersion: 19,
+    protocolVersion: 21,
     homeRoot: '/home/person/.project02',
+    userDisplayName: 'Sam',
     config: {diagnostics: []},
     packages: {diagnostics: []},
     characters: characters.map(([id, portrait]): CharacterSummary => ({

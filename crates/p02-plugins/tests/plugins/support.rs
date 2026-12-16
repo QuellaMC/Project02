@@ -25,7 +25,7 @@ use p02_plugins::{
     PluginSettings, ProposedToolCall, ReadConfigError, ToolCallReport, Turn, Unanswered, list,
 };
 use p02_shared::{BaseUrl, Identifier};
-use p02_wire::{ActivationStatus, AppConnection, HistoryMessage};
+use p02_wire::{ActivationStatus, AppConnection, ChatMessage};
 use serde_json::{Map, Value, json};
 use tokio::sync::{Notify, oneshot};
 
@@ -45,7 +45,7 @@ fn mira() -> CharacterProfile {
 
 /// A turn of Mira's in session `chat.1`.
 pub(crate) fn turn() -> Turn {
-    turn_in("chat.1", "evt_1", &["chat.1:message-1"])
+    turn_in("chat.1", "evt_1", &["conv_1:message-1"])
 }
 
 pub(crate) fn turn_in(session: &str, event: &str, visible: &[&str]) -> Turn {
@@ -258,8 +258,8 @@ impl Connections for Unconnected {
     }
 }
 
-/// Her conversation with the person, quiet: Messages alone carries her
-/// messages, and nothing came in it.
+/// Her chat with the person, quiet: Messages alone carries her messages,
+/// and nothing came in it.
 #[derive(Debug)]
 pub(crate) struct Quiet;
 
@@ -268,8 +268,12 @@ impl Chats for Quiet {
         AppNames::new([])
     }
 
-    fn newest(&self, _app: &str, _count: usize) -> Result<Vec<HistoryMessage>, String> {
-        Ok(Vec::new())
+    fn newest(&self, _app: &str, _count: usize) -> Vec<ChatMessage> {
+        Vec::new()
+    }
+
+    fn read(&self) -> Option<(MessageId, Timestamp)> {
+        None
     }
 }
 

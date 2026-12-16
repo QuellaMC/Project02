@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use p02_contracts::{LeasedFiles, StoreError};
-use p02_core::{AppNames, Calendar, Timestamp, WallClock};
+use p02_core::{AppNames, Calendar, MessageId, Timestamp, WallClock};
 use p02_phone::{Acted, Acting, App, Chats, Now, Phone, PhoneError};
-use p02_wire::HistoryMessage;
+use p02_wire::ChatMessage;
 use serde_json::{Map, Value, json};
 
 /// Far past every limit a call runs under.
@@ -73,11 +73,13 @@ impl LeasedFiles for Files {
 }
 
 /// The conversation between her and the person as a test has it: the apps
-/// that carry her messages, and every message of it, oldest first.
+/// that carry her messages, every message of it, oldest first, and the
+/// newest message of hers the person read, and when.
 #[derive(Debug)]
 pub(crate) struct Talk {
     pub(crate) apps: AppNames,
-    pub(crate) messages: Vec<HistoryMessage>,
+    pub(crate) messages: Vec<ChatMessage>,
+    pub(crate) read: Option<(MessageId, Timestamp)>,
 }
 
 impl Chats for Talk {
@@ -85,15 +87,19 @@ impl Chats for Talk {
         self.apps.clone()
     }
 
-    fn newest(&self, app: &str, count: usize) -> Result<Vec<HistoryMessage>, String> {
-        let there: Vec<HistoryMessage> = self
+    fn newest(&self, app: &str, count: usize) -> Vec<ChatMessage> {
+        let there: Vec<ChatMessage> = self
             .messages
             .iter()
             .filter(|message| message.app == app)
             .cloned()
             .collect();
 
-        Ok(there[there.len().saturating_sub(count)..].to_vec())
+        there[there.len().saturating_sub(count)..].to_vec()
+    }
+
+    fn read(&self) -> Option<(MessageId, Timestamp)> {
+        self.read.clone()
     }
 }
 
@@ -102,6 +108,7 @@ pub(crate) fn quiet() -> Talk {
     Talk {
         apps: AppNames::new([]),
         messages: Vec::new(),
+        read: None,
     }
 }
 

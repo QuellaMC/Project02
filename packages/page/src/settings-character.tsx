@@ -8,6 +8,7 @@
 import {useState} from 'react';
 
 import type {CharacterSummary} from '@project02/wire/contract';
+import {Face} from './faces.tsx';
 import {hasPhone, herPhoneRow} from './her-apps.ts';
 import {HerApps} from './settings-apps.tsx';
 import {
@@ -15,7 +16,6 @@ import {
   BackButton,
   Cell,
   Chevron,
-  Face,
   Group,
   Icon,
   Label,

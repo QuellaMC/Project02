@@ -13,6 +13,7 @@ import type {
   RoleModelProvider,
   RuntimeConfigSectionNamespace,
 } from '@project02/wire/contract';
+import {Face, PersonFace} from './faces.tsx';
 import {
   helperChanges,
   helperChoice,
@@ -24,12 +25,10 @@ import {accountKeyRow, herApp} from './her-apps.ts';
 import {
   BackButton,
   Cell,
-  Face,
   Group,
   Label,
   LinkCell,
   PageHeader,
-  PersonFace,
   SubHeader,
   Switch,
   Tile,
@@ -46,7 +45,6 @@ import {
   accessLines,
   artOf,
   keyOf,
-  nameInEffect,
   sectionsListed,
   serviceArt,
   serviceChoice,
@@ -138,7 +136,7 @@ function advancedField(
 
 /** The person: their name, and while a character speaks another language, the language they read. */
 export function YouPage({ctx}: {readonly ctx: Ctx}) {
-  const name = nameInEffect(ctx.settings);
+  const name = ctx.state.health?.userDisplayName ?? 'You';
 
   return (
     <>

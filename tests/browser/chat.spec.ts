@@ -81,11 +81,10 @@ const near = 0.5;
 /**
  * The desktop app as the page in its main window meets it, put on the page
  * before it loads: an `invoke` that keeps every call and is granted the
- * system's permission, and the window's focus, as the test says it.
+ * system's permission.
  */
 const desktopApp = `
   window.asked = [];
-  window.inFront = true;
   window.__TAURI_INTERNALS__ = {
     invoke: (command, args) => {
       window.asked.push(args === undefined ? [command] : [command, args]);
@@ -94,7 +93,6 @@ const desktopApp = `
       );
     },
   };
-  document.hasFocus = () => window.inFront;
 `;
 
 /**
@@ -220,9 +218,11 @@ test("page.chat-typing-and-second-tab: the printed address opens the page and th
   const typing = page.locator('.typing');
 
   await page.goto(daemon.url);
-  await expect(page.getByRole('button', {name: /^Mira\b/u})).toContainText(
-    'ready',
-  );
+  await expect(
+    page
+      .getByRole('complementary', {name: 'Chats'})
+      .getByRole('button', {name: /^Mira\b/u}),
+  ).toContainText('ready');
   await send(page, 'Tell me about the sea.');
   await expect(composerFor(page)).toHaveValue('');
   await expect(page.locator('.bubble-own .bubble-text')).toHaveText(
@@ -336,7 +336,10 @@ test("page.translated: with a character who speaks another language, the person'
     completion('I would love some.'),
   );
   await page.goto(daemon.url);
-  await page.getByRole('button', {name: /^Kana\b/u}).click();
+  await page
+    .getByRole('complementary', {name: 'Chats'})
+    .getByRole('button', {name: /^Kana\b/u})
+    .click();
   await expect(composer).toHaveAttribute(
     'placeholder',
     'Write in your own language',
@@ -444,51 +447,82 @@ test('page.own-turn: a moment of hers in which she says nothing shows nothing, o
   await expect(page.locator('main > .notice')).toHaveCount(0);
 });
 
-test("page.unseen-dot: with two characters, a message one writes while the other's chat is on screen puts a dot beside her name, and opening her chat takes it away", async ({
+test("page.unread-count: with two characters, a message one writes while the other's chat is on screen puts her row first, with that message and 1 unread; a second tab opened then shows the same, and keeps it on her row once her chat opens there under Chat Info in a narrow window; closing Chat Info reads her chat and clears the count in both", async ({
+  context,
   page,
 }) => {
-  // Mira's heartbeat a quarter of an hour, at a minute of a tenth of a
-  // second; Nova's off, so only Mira writes first.
+  // Nova's heartbeat a quarter of an hour, at a minute of a tenth of a
+  // second; Mira's off, so only Nova writes first, and Mira's row comes
+  // before hers until she does.
   const {model, daemon} = await miraHome(
     {
       characters: {
         nova: {'project02.character.json': characterJson('nova', 'Nova')},
       },
       'character-data': {
-        mira: {'config.json': configJson({project02: {heartbeat: '15m'}})},
-        nova: {'config.json': configJson({project02: {heartbeat: 'off'}})},
+        mira: {'config.json': configJson({project02: {heartbeat: 'off'}})},
+        nova: {'config.json': configJson({project02: {heartbeat: '15m'}})},
       },
     },
     {PROJECT02_TEST_DURATIONS: 'minute=100'},
   );
-  const roster = page.getByRole('complementary', {name: 'Characters'});
-  const chatWith = (name: string) =>
-    roster.getByRole('button', {name: new RegExp(`^${name}\\b`, 'u')});
-  const dotOf = (name: string) =>
-    roster
-      .getByRole('listitem')
-      .filter({hasText: name})
-      .getByRole('img', {name: 'New message'});
+  const chatsIn = (tab: Page) =>
+    tab.getByRole('complementary', {name: 'Chats'});
+  const chatWith = (tab: Page, name: string) =>
+    chatsIn(tab).getByRole('button', {name: new RegExp(`^${name}\\b`, 'u')});
+  const first = (tab: Page) => chatsIn(tab).getByRole('listitem').first();
+  const unread = (tab: Page) =>
+    first(tab).getByRole('img', {name: '1 unread', exact: true});
   const moment = model.hold();
 
   await page.goto(daemon.url);
   // Opening her chat makes her thread, and her heartbeat starts.
-  await chatWith('Mira').click();
-  await expect(composerFor(page)).toBeVisible();
-  await chatWith('Nova').click();
+  await chatWith(page, 'Nova').click();
   await expect(page.getByRole('textbox', {name: 'Message Nova'})).toBeVisible();
+  await chatWith(page, 'Mira').click();
+  await expect(composerFor(page)).toBeVisible();
   await moment.arrived();
+  await expect(first(page)).toContainText('Mira');
   moment.release({
     chunks: [...visibleReply('Thinking of you.'), finish('tool_calls')],
   });
-  await expect(dotOf('Mira')).toBeVisible();
-  await expect(dotOf('Nova')).toHaveCount(0);
 
-  await chatWith('Mira').click();
-  await expect(page.locator('.bubble-theirs .bubble-text')).toHaveText([
+  await expect(first(page)).toContainText('Nova');
+  await expect(first(page)).toContainText('Thinking of you.');
+  await expect(unread(page)).toBeVisible();
+
+  const second = await context.newPage();
+  const info = second.getByRole('complementary', {name: 'Chat Info'});
+
+  await second.setViewportSize({width: 900, height: 720});
+  await second.goto(daemon.url);
+  await expect(first(second)).toContainText('Nova');
+  await expect(first(second)).toContainText('Thinking of you.');
+  await expect(unread(second)).toBeVisible();
+
+  await chatWith(second, 'Mira').click();
+  await second
+    .locator('.thread-header')
+    .getByRole('button', {name: 'Mira', exact: true})
+    .click();
+  await expect(info).toBeVisible();
+  await chatWith(second, 'Nova').click();
+  await expect(second.locator('.bubble-theirs .bubble-text')).toHaveText([
     'Thinking of you.',
   ]);
-  await expect(dotOf('Mira')).toHaveCount(0);
+  await expect(chatWith(second, 'Nova')).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  await expect(unread(second)).toBeVisible();
+
+  await info.getByRole('button', {name: 'Close'}).click();
+
+  for (const tab of [second, page]) {
+    await expect(chatsIn(tab).getByRole('img', {name: /unread$/u})).toHaveCount(
+      0,
+    );
+  }
 });
 
 test("page.notification: in the desktop app, a message of hers while the window is in front asks the app for nothing; with the window out of focus, her next asks it for the system's permission, then for one notification with her name and her words", async ({
@@ -506,7 +540,7 @@ test("page.notification: in the desktop app, a message of hers while the window 
 
   await say('Hello.', 'hello');
   await expect(replies).toHaveText(['Hello to you.']);
-  await page.evaluate('window.inFront = false');
+  await page.evaluate("window.dispatchEvent(new Event('blur'))");
   await say('Any news?', 'news');
   await expect(replies).toHaveText([
     'Hello to you.',
@@ -521,6 +555,51 @@ test("page.notification: in the desktop app, a message of hers while the window 
         {options: {title: 'Mira', body: 'I found the tea you like.'}},
       ],
     ]);
+});
+
+test("page.chat-mute: with two characters, the person mutes Mira's chat in Chat Info, and the switch turns on; with Nova's chat open and the window out of focus, Mira's next message brings her row the bell and the unread dot, with no number, and asks the app for no notification", async ({
+  page,
+}) => {
+  const {model, daemon, wire} = await miraHome({
+    characters: {
+      nova: {'project02.character.json': characterJson('nova', 'Nova')},
+    },
+  });
+  const chatWith = (name: string) =>
+    page
+      .getByRole('complementary', {name: 'Chats'})
+      .getByRole('button', {name: new RegExp(`^${name}\\b`, 'u')});
+  const mute = page
+    .getByRole('complementary', {name: 'Chat Info'})
+    .getByRole('switch', {name: 'Mute'});
+  const hers = chatWith('Mira');
+
+  await page.addInitScript(desktopApp);
+  model.answer(reply('I found the tea you like.'));
+  await page.goto(daemon.url);
+  await hers.click();
+  await page
+    .locator('.thread-header')
+    .getByRole('button', {name: 'Mira', exact: true})
+    .click();
+  await mute.click();
+  await expect(mute).toBeChecked();
+  await chatWith('Nova').click();
+  await expect(page.getByRole('textbox', {name: 'Message Nova'})).toBeVisible();
+  await page.evaluate("window.dispatchEvent(new Event('blur'))");
+
+  const say = await converse(wire, 'mira');
+
+  await say('Any news?', 'news');
+  await expect(hers).toContainText('I found the tea you like.');
+  await expect(
+    hers.getByRole('img', {name: 'Unread', exact: true}),
+  ).toBeVisible();
+  await expect(
+    hers.getByRole('img', {name: 'Muted', exact: true}),
+  ).toBeVisible();
+  await expect(hers.getByRole('img', {name: /^\d+ unread$/u})).toHaveCount(0);
+  expect(await page.evaluate<unknown>('window.asked')).toEqual([]);
 });
 
 test('page.reconnect-same-address: once the daemon stops the page says Connecting… and keeps the thread; once another starts on the home it is back on the same address by itself, and the next line is answered without a click', async ({
@@ -654,7 +733,7 @@ test('page.ask-place: what she asks waits on a card under her last line and abov
     name: 'Mira wants to change her Reply Style',
   });
   const herRow = page
-    .getByRole('complementary', {name: 'Characters'})
+    .getByRole('complementary', {name: 'Chats'})
     .getByRole('listitem')
     .filter({hasText: 'Mira'});
   const inPlace = {
@@ -778,7 +857,7 @@ test("page.line-status: under the person's newest message one line says how far 
   await send(page, 'Morning.');
   await held.arrived();
   await expect(under('Morning.').locator('b')).toHaveText('Read');
-  // Her turn holds at the model, so the next line waits in her inbox.
+  // Her turn holds at the model, so the next line waits unread in her chat.
   await send(page, 'Tea?');
   await expect(under('Tea?')).toHaveText('Delivered');
   await expect(status).toHaveCount(1);
@@ -793,21 +872,24 @@ test("page.line-status: under the person's newest message one line says how far 
   const {messages} = (await wire.history(conversationId)) as {
     readonly messages: readonly {
       readonly text: string;
+      readonly sentAt: string;
       readonly readAt?: string;
     }[];
   };
+  const tea = messages.find(message => message.text === 'Tea?');
 
+  expect(tea?.readAt).not.toBe(tea?.sentAt);
   await expect(status).toHaveCount(1);
   await expect(under('Tea?').locator('b')).toHaveText('Read');
   // The time is when her turn took the line in, as the daemon keeps it.
   await expect(under('Tea?').locator('time')).toHaveAttribute(
     'datetime',
-    messages.find(message => message.text === 'Tea?')?.readAt ?? '',
+    tea?.readAt ?? '',
   );
   await expect(under('Tea?').locator('time')).toHaveText(/\d/u);
   await expect(
     page.locator('.bubble-status + .bubble-theirs .bubble-text'),
-  ).toHaveText('Tea, always.');
+  ).toHaveText('Morning, Sam.');
 });
 
 test('page.line-left: a line she leaves for later says Read under it, and nothing else: no message of hers comes for it and the page raises no notice', async ({
@@ -839,27 +921,38 @@ test('page.line-left: a line she leaves for later says Read under it, and nothin
   await expect(page.locator('main > .notice')).toHaveCount(0);
 });
 
-test('page.rejected-line-kept: a line whose turn the daemon rejected stays on the thread with a notice saying why, and the composer is empty', async ({
+test('page.rejected-line-kept: a line the post refuses, one that could not be put into her language, stays Not Delivered with the reason as a notice, to take back: pressing it puts it back in the message box', async ({
   page,
 }) => {
-  const {model, daemon} = await miraHome();
-  const events = await openEvents(daemon);
+  // Nova lives in no world, so the post's is the one translation asked for.
+  const {model, daemon} = await miraHome({
+    characters: {
+      nova: {
+        'project02.character.json': characterJson('nova', 'Nova', {
+          identity: {id: 'nova', displayName: 'Nova', language: 'ja'},
+        }),
+      },
+    },
+  });
+  const composer = page.getByRole('textbox', {name: 'Message Nova'});
 
-  model.answer(...undecided());
+  model.answer({
+    status: 400,
+    body: {error: {message: 'No translations today.'}},
+  });
   await page.goto(daemon.url);
-  await send(page, 'Say something.');
-
-  const rejected = JSON.parse(
-    (await events.next(frameOf('turn_completed', {status: 'rejected'}))).data ??
-      '',
-  ) as {readonly message: string};
-
-  await expect(page.locator('.bubble-text')).toHaveText(['Say something.']);
+  await page.getByRole('button', {name: /^Nova\b/u}).click();
+  await composer.fill('Say something.');
+  await composer.press('Enter');
   await expect(page.locator('main > .notice')).toHaveText([
-    `Mira: ${rejected.message}`,
+    'Nova: Your message did not reach Nova, because it could not be put into her language: NVIDIA provider error: No translations today.',
   ]);
-  await expect(page.locator('[data-pending]')).toHaveCount(0);
-  await expect(composerFor(page)).toHaveValue('');
+  await expect(page.locator('.bubble-status')).toHaveText('Not Delivered');
+  await expect(composer).toHaveValue('');
+  await page
+    .getByRole('button', {name: /^Put back in the message box: Say something/u})
+    .click();
+  await expect(composer).toHaveValue('Say something.');
 });
 
 test('page.refused-line-not-delivered: a line the daemon refuses before any turn, longer than it takes, stays in the thread as Not Delivered with its reason as a notice, and pressing it puts it back in the message box', async ({
@@ -946,7 +1039,10 @@ test("page.notices: another surface's turn that failed, a page of the thread tha
 
   // Opening her again is the person's act, and the page it asks for fails.
   await page.route('**/api/conversations/*/messages*', route => route.abort());
-  await page.getByRole('button', {name: /^Mira\b/u}).click();
+  await page
+    .getByRole('complementary', {name: 'Chats'})
+    .getByRole('button', {name: /^Mira\b/u})
+    .click();
   await expect(page.locator('.thread .notice')).toContainText(
     'could not be reached',
   );

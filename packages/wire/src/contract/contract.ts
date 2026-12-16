@@ -5,7 +5,7 @@ import type {GatewayHealth} from './generated/contract.ts';
  * bumped there, it does not compile here until this follows. Health
  * carries it so an old frontend meets a clear message, not a mystery.
  */
-export const gatewayProtocolVersion: GatewayHealth['protocolVersion'] = 19;
+export const gatewayProtocolVersion: GatewayHealth['protocolVersion'] = 21;
 
 /**
  * The only hosts the daemon answers on, and the only ones a client may be
@@ -19,7 +19,6 @@ export const gatewayLoopbackHostnames: ReadonlySet<string> = new Set([
 
 /**
  * The longest name a speaker goes by, in characters, as `SpeakerName`
- * declares it: a client that names someone, such as an account asking to
- * pair, cuts the name to it.
+ * declares it.
  */
 export const maxSpeakerNameLength = 128;

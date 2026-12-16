@@ -163,7 +163,6 @@ it("heartbeat.moment: after a person's turn and a heartbeat of quiet a turn of h
   expect(performance.now() - spoke).toBeGreaterThanOrEqual(heartbeat / 2);
   expect(dataOf(await events.next(own('turn_completed')))).toMatchObject({
     status: 'completed',
-    committed: true,
   });
 
   const first = performance.now();
@@ -213,8 +212,8 @@ it('heartbeat.quiet: a moment answered with plain text or with nothing commits n
   await say('Morning.', 'morning');
 
   for (const ended of [
-    {status: 'completed', committed: true},
-    {status: 'completed', committed: true},
+    {status: 'completed'},
+    {status: 'completed'},
     {
       status: 'rejected',
       reason: 'provider_error',
@@ -258,7 +257,7 @@ it('heartbeat.quiet: a moment answered with plain text or with nothing commits n
     },
   ]);
 
-  const log = sessionLog(home, 'mira', `${conversationId}.1`);
+  const log = sessionLog(home, 'mira', 'mira.1');
 
   expect(log).toContainEqual(
     expect.objectContaining({
@@ -269,11 +268,9 @@ it('heartbeat.quiet: a moment answered with plain text or with nothing commits n
   expect(log).toContainEqual(
     expect.objectContaining({
       kind: 'role_model_round',
-      parsedRoleModelDecisionSnapshot: {
-        result: {
-          status: 'accepted',
-          decision: {toolCalls: [], text: 'I wonder if Sam found the keys.'},
-        },
+      result: {
+        status: 'accepted',
+        decision: {toolCalls: [], text: 'I wonder if Sam found the keys.'},
       },
     }),
   );
@@ -287,7 +284,7 @@ it('heartbeat.quiet: a moment answered with plain text or with nothing commits n
   });
 });
 
-it("heartbeat.writes-first: a moment that calls send_message commits her message, told as the reply of a turn with no line's stamps, in the scrollback with no line before it, and replayed in the next prompt after the moment's note", async () => {
+it("heartbeat.writes-first: a moment that calls send_message commits her message, told as chat_message within a turn with no line's stamps, in the scrollback with no line before it, and replayed in the next prompt after the moment's note", async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(heartbeatHome(model), shortened);
   const wire = wireOf(daemon);
@@ -303,16 +300,11 @@ it("heartbeat.writes-first: a moment that calls send_message commits her message
   const moment = await nextMoment(events);
 
   expect(
-    moment.filter(frameOf('turn_progress')).map(frame => dataOf(frame)),
+    moment.filter(frameOf('chat_message')).map(frame => dataOf(frame)),
   ).toMatchObject([
     {
-      characterId: 'mira',
       conversationId,
-      progress: {
-        kind: 'visible_reply',
-        speakerName: 'Mira',
-        text: 'Found your keys yet?',
-      },
+      message: {speakerName: 'Mira', text: 'Found your keys yet?'},
     },
   ]);
   expect(dataOf(moment.at(-1))).toMatchObject({status: 'completed'});
@@ -477,13 +469,15 @@ it('heartbeat.person-first: a line that comes while a moment of hers runs is ans
   const moment = model.hold();
 
   await moment.arrived();
-  expect(await line('Are you there?', 'there')).toEqual({status: 'queued'});
+  expect(await line('Are you there?', 'there')).toMatchObject({
+    status: 'posted',
+  });
 
   const answering = model.hold();
 
   moment.release(nothing);
   await answering.arrived();
-  expect(await line('And now?', 'now')).toEqual({status: 'queued'});
+  expect(await line('And now?', 'now')).toMatchObject({status: 'posted'});
   await silent(events, 4);
   model.answer(reply('Now, too.'));
   answering.release(reply('I am.'));
@@ -625,7 +619,7 @@ it('heartbeat.fell-asleep: once she has fallen asleep by herself, worn out, the 
   });
 });
 
-it('heartbeat.not-before-met: a character whose thread was never opened has no moment, and after a restart with no client opening anything, one whose thread was has hers a heartbeat after her start', async () => {
+it('heartbeat.not-before-met: a character whose chat was never opened has no moment, the open alone starts her moments, and after a restart with no client opening anything, one whose chat was opened has hers a heartbeat after her start', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -659,7 +653,7 @@ it('heartbeat.not-before-met: a character whose thread was never opened has no m
   await again.next(own('turn_completed'));
   await again.next(own('turn_completed'));
   expect(again.frames.filter(own('turn_running', 'nova'))).toEqual([]);
-  expect(readdirSync(join(home, 'conversations'))).toHaveLength(1);
+  expect(readdirSync(join(home, 'chats'))).toHaveLength(1);
 });
 
 it('heartbeat.telegram: a message of her own that names no app goes in the app the person last wrote in, Telegram, to every paired chat; a moment in which she says nothing sends Telegram nothing, not even typing', async () => {

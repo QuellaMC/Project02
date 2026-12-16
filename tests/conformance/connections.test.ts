@@ -27,13 +27,7 @@ import {
   respondedWhole,
   saying,
 } from './harness/responses.ts';
-import {
-  conversationOf,
-  converse,
-  saveConfig,
-  wireOf,
-  type Wire,
-} from './harness/wire.ts';
+import {converse, saveConfig, wireOf, type Wire} from './harness/wire.ts';
 
 /** What her app asks the model besides the question, its own instructions and the most it is handed. */
 const instructions =
@@ -633,14 +627,8 @@ it("connections.secrets-never-said: no key, token or account id of a connection 
     },
   ]);
 
-  const {conversationId} = await conversationOf(wire, 'mira');
   const settings = inspect(['--store', home]);
-  const session = inspect([
-    '--store',
-    home,
-    '--session',
-    `${conversationId}.1`,
-  ]);
+  const session = inspect(['--store', home, '--session', 'mira.1']);
 
   expect(await settings.exit(), settings.stderr()).toBe(0);
   expect(await session.exit(), session.stderr()).toBe(0);

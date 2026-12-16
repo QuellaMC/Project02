@@ -1,5 +1,6 @@
 //! The strings a body carries, each held to its bound as it is read.
 
+use p02_core::VisibleText;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -54,29 +55,37 @@ impl<'de> Deserialize<'de> for Short {
     }
 }
 
-/// A line's text, as long as a line may be.
+/// A line's text, as long as a line may be, normalized as a person sees
+/// it, something left.
 #[derive(Debug, Serialize, JsonSchema, TS)]
-pub struct Text(String);
+pub struct Text(VisibleText);
 
 /// Why a text is not a [`Text`].
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("a line is at most {} characters", TEXT_LIMIT)]
-pub struct ParseTextError;
+pub enum ParseTextError {
+    #[error("a line is at most {} characters", TEXT_LIMIT)]
+    Long,
+    #[error("a line must not be blank")]
+    Blank,
+}
 
 impl Text {
     /// # Errors
     ///
-    /// [`ParseTextError`] when `text` is longer than a line may be.
+    /// [`ParseTextError`] when `text` is longer than a line may be, or
+    /// nothing is left of it once normalized.
     pub fn new(text: &str) -> Result<Self, ParseTextError> {
         if text.chars().count() > TEXT_LIMIT {
-            Err(ParseTextError)
-        } else {
-            Ok(Self(text.to_owned()))
+            return Err(ParseTextError::Long);
         }
+
+        VisibleText::normalize(text)
+            .map(Self)
+            .map_err(|_| ParseTextError::Blank)
     }
 }
 
-impl From<Text> for String {
+impl From<Text> for VisibleText {
     fn from(text: Text) -> Self {
         text.0
     }

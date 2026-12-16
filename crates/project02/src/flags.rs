@@ -28,8 +28,8 @@ It writes nothing.
   --character <id>     the character, the one switched on by default
   --sessions           her sessions
   --session <id>       one session's records, one JSON object a line
-  --conversations      the home's conversations
-  --conversation <id>  one conversation, and her segments of it";
+  --conversations      the home's chats
+  --conversation <id>  one chat, and its log";
 const TELEGRAM_HELP: &str = "\
 Runs the Telegram connector beside the daemon of a home.
 
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn inspect_takes_a_store_a_character_and_at_most_one_report() {
-        let session = SessionId::parse("conv_a.10").unwrap();
+        let session = SessionId::parse("nova.10").unwrap();
 
         for (words, store, character, report) in [
             (&["inspect"][..], None, None, Report::Settings),
@@ -281,7 +281,7 @@ mod tests {
                 Report::Conversations,
             ),
             (
-                &["inspect", "--character", "nova", "--session", "conv_a.10"],
+                &["inspect", "--character", "nova", "--session", "nova.10"],
                 None,
                 Some("nova"),
                 Report::Session(session.clone()),
@@ -366,9 +366,9 @@ mod tests {
                     .to_owned(),
             ),
             (
-                &["inspect", "--session", "conv_a"],
-                "--session \"conv_a\" is not a session id: a conversation id, then '.' and a \
-                 segment number from 1 without leading zeros."
+                &["inspect", "--session", "mira"],
+                "--session \"mira\" is not a session id: a character id, then '.' and a segment \
+                 number from 1 without leading zeros."
                     .to_owned(),
             ),
             (

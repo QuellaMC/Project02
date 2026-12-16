@@ -15,7 +15,7 @@ use p02_shared::{
 use crate::daemon::DaemonLease;
 use crate::error::StorageError;
 use crate::layout::{
-    CHARACTER_DATA_DIRECTORY, CONFIG_FILE, CONVERSATIONS_DIRECTORY, EntryKind, LOCKS_DIRECTORY,
+    CHARACTER_DATA_DIRECTORY, CHATS_DIRECTORY, CONFIG_FILE, EntryKind, LOCKS_DIRECTORY,
     SCHEMA_FILE, WORLD_DATA_DIRECTORY,
 };
 use crate::lock::{Lease, Resource, acquire};
@@ -56,8 +56,8 @@ impl Home {
         self.root.join(CHARACTER_DATA_DIRECTORY)
     }
 
-    pub(crate) fn conversations_root(&self) -> PathBuf {
-        self.root.join(CONVERSATIONS_DIRECTORY)
+    pub(crate) fn chats_root(&self) -> PathBuf {
+        self.root.join(CHATS_DIRECTORY)
     }
 
     pub(crate) fn data_root(&self, character: &Identifier) -> PathBuf {
@@ -202,7 +202,7 @@ impl Home {
 
     fn check_unmarked(&self, entries: Vec<(OsString, PathEntry)>) -> Result<(), StorageError> {
         for (name, entry) in entries {
-            if !self.belongs_before_its_marker(&name, &entry)? {
+            if !belongs_before_its_marker(&name, &entry) {
                 return Err(StorageError::UnmarkedHome {
                     path: self.root.clone(),
                     entry: name.to_string_lossy().into_owned(),
@@ -213,50 +213,10 @@ impl Home {
         Ok(())
     }
 
-    /// What a home holds before its marker is written: its settings, the
-    /// daemon's record, its locks, the character packages and the world
-    /// packages its person added, either of which may be linked in, its
-    /// characters' data, each of whose directories is vouched for by a
-    /// marker of its own and judged when she is reached, so that damage
-    /// there fails her alone, the files of the worlds they live in, judged
-    /// as each is leased, the directory its conversations go in while it is
-    /// still empty, and what a writer of a control file left when it died.
-    fn belongs_before_its_marker(
-        &self,
-        name: &OsStr,
-        entry: &PathEntry,
-    ) -> Result<bool, StorageError> {
-        let Some(name) = name.to_str() else {
-            return Ok(false);
-        };
-
-        Ok(match name {
-            LOCKS_DIRECTORY | CHARACTER_DATA_DIRECTORY | WORLD_DATA_DIRECTORY => {
-                matches!(entry, PathEntry::Directory)
-            }
-            CONVERSATIONS_DIRECTORY => {
-                let path = self.root.join(name);
-
-                matches!(entry, PathEntry::Directory)
-                    && list_directory(&path)
-                        .map_err(StorageError::read(&path))?
-                        .is_empty()
-            }
-            HOME_PACKAGES | HOME_WORLDS => matches!(entry, PathEntry::Directory | PathEntry::Link),
-            CONFIG_FILE | DAEMON_RECORD_FILE => matches!(entry, PathEntry::File),
-            _ => {
-                matches!(entry, PathEntry::File)
-                    && temporary_target(name.as_ref()).is_some_and(|target| {
-                        [SCHEMA_FILE, CONFIG_FILE, DAEMON_RECORD_FILE].contains(&target)
-                    })
-            }
-        })
-    }
-
     fn check_control_entries(&self) -> Result<(), StorageError> {
         for (name, expected) in [
             (CHARACTER_DATA_DIRECTORY, EntryKind::Directory),
-            (CONVERSATIONS_DIRECTORY, EntryKind::Directory),
+            (CHATS_DIRECTORY, EntryKind::Directory),
             (LOCKS_DIRECTORY, EntryKind::Directory),
             (CONFIG_FILE, EntryKind::File),
             (DAEMON_RECORD_FILE, EntryKind::File),
@@ -265,6 +225,33 @@ impl Home {
         }
 
         Ok(())
+    }
+}
+
+/// What a home holds before its marker is written: its settings, the
+/// daemon's record, its locks, the character packages and the world
+/// packages its person added, either of which may be linked in, its
+/// characters' data, each of whose directories is vouched for by a marker
+/// of its own and judged when she is reached, so that damage there fails
+/// her alone, the files of the worlds they live in, judged as each is
+/// leased, and what a writer of a control file left when it died.
+fn belongs_before_its_marker(name: &OsStr, entry: &PathEntry) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+
+    match name {
+        LOCKS_DIRECTORY | CHARACTER_DATA_DIRECTORY | WORLD_DATA_DIRECTORY => {
+            matches!(entry, PathEntry::Directory)
+        }
+        HOME_PACKAGES | HOME_WORLDS => matches!(entry, PathEntry::Directory | PathEntry::Link),
+        CONFIG_FILE | DAEMON_RECORD_FILE => matches!(entry, PathEntry::File),
+        _ => {
+            matches!(entry, PathEntry::File)
+                && temporary_target(name.as_ref()).is_some_and(|target| {
+                    [SCHEMA_FILE, CONFIG_FILE, DAEMON_RECORD_FILE].contains(&target)
+                })
+        }
     }
 }
 

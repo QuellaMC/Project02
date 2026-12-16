@@ -25,6 +25,8 @@ export default defineConfig({
         'src/dock-view.tsx',
         'src/welcome.tsx',
         'src/settings-*.tsx',
+        'src/chat-*.tsx',
+        'src/faces.tsx',
       ],
       reporter: ['text', 'json-summary'],
       thresholds: {

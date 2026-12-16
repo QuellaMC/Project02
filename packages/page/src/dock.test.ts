@@ -31,10 +31,11 @@ function character(id: string, displayName: string): CharacterSummary {
 /** A live tab of Mira's and Nova's home, nothing waiting. */
 function live(): WebState {
   return installSnapshot(initialState, {
-    protocolVersion: 19,
+    protocolVersion: 21,
     health: {
-      protocolVersion: 19,
+      protocolVersion: 21,
       homeRoot: '/home/person/.project02',
+      userDisplayName: 'Sam',
       config: {diagnostics: []},
       packages: {diagnostics: []},
       characters: [character('mira', 'Mira'), character('nova', 'Nova')],
@@ -45,6 +46,7 @@ function live(): WebState {
     confirmations: [],
     pairings: [],
     turns: [],
+    chats: [],
   });
 }
 
@@ -105,18 +107,18 @@ function running(writing: boolean, characterId = 'mira'): GatewayEvent {
 }
 
 const reply: GatewayEvent = {
-  kind: 'turn_progress',
-  characterId: 'mira',
+  kind: 'chat_message',
   conversationId: 'dm-mira',
-  progress: {
-    kind: 'visible_reply',
+  message: {
     messageId: 'm2',
+    role: 'character',
     speakerId: 'mira',
     speakerName: 'Mira',
     text: 'Thank you.',
     sentAt: '2026-09-11T00:00:00.000Z',
     app: 'messages',
   },
+  notify: true,
 };
 
 const ended: GatewayEvent = {
@@ -126,7 +128,6 @@ const ended: GatewayEvent = {
   source: 'web',
   clientMessageId: 'line-1',
   status: 'completed',
-  committed: true,
 };
 
 function applied(

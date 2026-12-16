@@ -118,7 +118,6 @@ it('model.provider-errors: an error the provider sends mid-stream fails the roun
   expect(await say('Go on.', 'carried')).toMatchObject({
     status: 'rejected',
     reason: 'provider_error',
-    committed: true,
   });
 
   const carried = await events.next(
@@ -136,9 +135,9 @@ it('model.provider-errors: an error the provider sends mid-stream fails the roun
     messages: [{role: 'user', text: 'Go on.'}],
   });
   // Nowhere on disk either: the key is redacted in every record the turn left.
-  expect(
-    JSON.stringify(sessionLog(home, 'mira', `${conversationId}.1`)),
-  ).not.toContain(model.settings.nvidiaApiKey);
+  expect(JSON.stringify(sessionLog(home, 'mira', 'mira.1'))).not.toContain(
+    model.settings.nvidiaApiKey,
+  );
 });
 
 it('model.provider-timeout: a provider that never answers fails the round provider_error at the silence bound, while one whose headers and chunks each come within it completes however long it takes in all', async () => {

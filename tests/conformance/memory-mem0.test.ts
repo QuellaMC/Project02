@@ -20,7 +20,7 @@ import {
 } from './harness/model-server.ts';
 import {servedOnLoopback} from './harness/server.ts';
 import {observed} from './harness/wait.ts';
-import {conversationOf, converse, wireOf} from './harness/wire.ts';
+import {converse, wireOf} from './harness/wire.ts';
 
 /** A home's config.json: Mira on the model server, her mem0 on the stub backend with these settings. */
 function mem0Config(
@@ -57,7 +57,6 @@ it("memory.mem0-wire: the server backend recalls and captures under its X-API-Ke
   });
   const wire = wireOf(await startDaemon(home));
   const say = await converse(wire, 'mira');
-  const {conversationId} = await conversationOf(wire, 'mira');
   const capture = server.hold('/memories');
 
   model.answer(reply('I will.'));
@@ -114,9 +113,9 @@ it("memory.mem0-wire: the server backend recalls and captures under its X-API-Ke
     },
   ]);
   expect(JSON.stringify(refused)).not.toContain(serverKey);
-  expect(
-    JSON.stringify(sessionLog(home, 'mira', `${conversationId}.1`)),
-  ).not.toContain(serverKey);
+  expect(JSON.stringify(sessionLog(home, 'mira', 'mira.1'))).not.toContain(
+    serverKey,
+  );
 
   const platform = await startMem0Server();
   const platformKey = 'platform-secret';
@@ -176,7 +175,6 @@ it("memory.mem0-wire: the server backend recalls and captures under its X-API-Ke
   });
   const credentialedWire = wireOf(await startDaemon(credentialed));
   const sayWithCredentials = await converse(credentialedWire, 'mira');
-  const thread = await conversationOf(credentialedWire, 'mira');
 
   model.answer(reply('Hello.'));
   await sayWithCredentials('Hello?', 'credentials');
@@ -187,9 +185,7 @@ it("memory.mem0-wire: the server backend recalls and captures under its X-API-Ke
     'hunter2',
   );
   expect(
-    JSON.stringify(
-      sessionLog(credentialed, 'mira', `${thread.conversationId}.1`),
-    ),
+    JSON.stringify(sessionLog(credentialed, 'mira', 'mira.1')),
   ).not.toContain('hunter2');
 });
 

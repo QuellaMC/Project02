@@ -16,16 +16,14 @@ import {
   type Answer,
 } from './harness/model-server.ts';
 import {bearer, exchange} from './harness/http.ts';
-import {
-  conversationOf,
-  converse,
-  saveConfig,
-  sender,
-  wireOf,
-} from './harness/wire.ts';
+import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 
 const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 const mira = {scope: 'character', characterId: 'mira'} as const;
+const herChat = (id: string) => [
+  {kind: 'character', id},
+  {kind: 'user', id: 'local-user'},
+];
 /** When a message was sent, by its shape. */
 const sentAt = expect.stringMatching(
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u,
@@ -35,24 +33,47 @@ function dataOf(frame: Frame | undefined): unknown {
   return JSON.parse(frame?.data ?? 'null');
 }
 
-it('stream.ready-snapshot: a stream without a Last-Event-ID opens with ready, the daemon snapshot of health, waiting confirmations and pairings and running turns', async () => {
+it("stream.ready-snapshot: a stream without a Last-Event-ID opens with ready, the daemon snapshot of health, waiting confirmations and pairings, running turns and the person's chats, each with its newest message as the history gives it, and none for a chat that holds none", async () => {
   const daemon = await startDaemon(createHome(), fixedReplies);
   const wire = wireOf(daemon);
+  const say = await converse(wire, 'mira');
+  const hers = await conversationOf(wire, 'mira');
 
-  await wire.start('mira');
+  await say('Hello there.', 'hello');
+
+  const empty = await conversationOf(wire, 'wren');
+
   await wire.pairingRequest('telegram', {
     subject: {id: 'friend', label: 'A friend'},
     source: 'telegram:mira_bot',
   });
 
+  const {messages} = (await wire.history(hers.conversationId)) as {
+    readonly messages: readonly unknown[];
+  };
   const events = await openEvents(daemon);
 
   expect(dataOf(await events.next(() => true))).toEqual({
-    protocolVersion: 19,
+    protocolVersion: 21,
     health: await wire.health(),
     confirmations: await wire.pending(),
     pairings: await wire.pendingPairings(),
     turns: [],
+    chats: [
+      {
+        conversationId: hers.conversationId,
+        members: herChat('mira'),
+        unread: 1,
+        notifications: true,
+        newest: messages.at(-1),
+      },
+      {
+        conversationId: empty.conversationId,
+        members: herChat('wren'),
+        unread: 0,
+        notifications: true,
+      },
+    ],
   });
   expect(events.frames[0]?.event).toBe('ready');
 });
@@ -144,7 +165,7 @@ it('stream.running-turns: a stream opened while she writes finds her turn in rea
   ).toMatchObject({turns: []});
 });
 
-it("stream.sync-rule: the person's line rides the stream as user_message, stamped, with when it was sent, when she read it and the app it came in, once it is on disk, where the history holds it read at that very moment, and the reply follows", async () => {
+it("stream.chat-events: the person's line rides the stream as chat_message once it is posted, with notify false; her read of it as chat_read, at the moment the history holds; her reply as chat_message with notify true; chat_changed follows each with the person's unread count and the chat's newest message, and ready lists the chat as the last of them said", async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -154,73 +175,101 @@ it("stream.sync-rule: the person's line rides the stream as user_message, stampe
 
   await wire.start('mira');
 
-  const send = await sender(wire);
   const {conversationId} = await conversationOf(wire, 'mira');
   const events = await openEvents(daemon);
+  const held = model.hold();
+  const line = {
+    messageId: `${conversationId}:message-1`,
+    role: 'user',
+    speakerId: 'local-user',
+    speakerName: 'You',
+    text: 'Hello there.',
+    sentAt,
+    app: 'messages',
+    source: 'web',
+    clientMessageId: 'sync',
+  };
+  const members = herChat('mira');
 
-  model.hold();
-
-  // Answered by the kill, so its handler is on from the start.
-  const turn = send({
+  await wire.turn({
     conversationId,
     text: 'Hello there.',
-    source: 'telegram:mira_bot',
+    source: 'web',
     clientMessageId: 'sync',
-  }).then(
-    () => 'answered',
-    () => 'cut off',
-  );
-  const line = dataOf(
-    await events.next(
-      frameOf('turn_progress', {progress: {kind: 'user_message'}}),
-    ),
-  ) as {
-    readonly progress: {readonly messageId: string; readonly readAt: string};
+  });
+  await held.arrived();
+
+  const {readAt} = dataOf(await events.next(frameOf('chat_read'))) as {
+    readonly readAt: string;
   };
 
-  expect(line).toEqual({
-    kind: 'turn_progress',
-    characterId: 'mira',
-    conversationId,
-    progress: {
-      kind: 'user_message',
-      messageId: expect.any(String) as string,
-      speakerId: 'local-user',
-      speakerName: 'You',
-      text: 'Hello there.',
-      sentAt,
-      readAt: expect.any(String) as string,
-      app: 'telegram',
-      source: 'telegram:mira_bot',
-      clientMessageId: 'sync',
-    },
-  });
-  // The model still holds the turn, and the history already holds the
-  // line, read when the stream said.
+  // While the model holds her turn, the line is already in the history.
   await expect(wire.history(conversationId)).resolves.toMatchObject({
-    messages: [
-      {
-        messageId: line.progress.messageId,
-        text: 'Hello there.',
-        readAt: line.progress.readAt,
+    messages: [{...line, readAt}],
+  });
+  held.release(reply('Hi, you.'));
+  await events.next(frameOf('turn_completed', {clientMessageId: 'sync'}));
+
+  const chat = {
+    conversationId,
+    members,
+    unread: 1,
+    notifications: true,
+    newest: {
+      messageId: `${conversationId}:message-2`,
+      role: 'character',
+      speakerId: 'mira',
+      speakerName: 'Mira',
+      text: 'Hi, you.',
+      sentAt,
+      app: 'messages',
+    },
+  };
+  const said = events.frames
+    .filter(frame => frame.event?.startsWith('chat_') === true)
+    .map(dataOf);
+
+  expect(said).toEqual([
+    {kind: 'chat_message', conversationId, message: line, notify: false},
+    {
+      kind: 'chat_changed',
+      chat: {
+        conversationId,
+        members,
+        unread: 0,
+        notifications: true,
+        newest: line,
       },
-    ],
-  });
-  // And on disk: killed now, with the model still holding the turn, the
-  // daemon leaves the line for the next run to read back.
-  daemon.signal('SIGKILL');
-  await daemon.exit();
-  expect(await turn).toBe('cut off');
+    },
+    {
+      kind: 'chat_read',
+      conversationId,
+      reader: {kind: 'character', id: 'mira'},
+      messageId: line.messageId,
+      readAt,
+    },
+    {
+      kind: 'chat_changed',
+      chat: {
+        conversationId,
+        members,
+        unread: 0,
+        notifications: true,
+        newest: {...line, readAt},
+      },
+    },
+    {kind: 'chat_message', conversationId, message: chat.newest, notify: true},
+    {kind: 'chat_changed', chat},
+  ]);
 
-  const again = wireOf(await startDaemon(home));
+  const last = said.at(-1) as {readonly chat: object};
 
-  await converse(again, 'mira');
-  await expect(again.history(conversationId)).resolves.toMatchObject({
-    messages: [{messageId: line.progress.messageId, text: 'Hello there.'}],
-  });
+  expect(
+    dataOf(await (await openEvents(daemon)).next(frameOf('ready'))),
+  ).toMatchObject({chats: [last.chat]});
 });
 
-it("stream.writing: a line's turn reaches the stream as its line, sent in Messages, then the turn running, not writing; each round of hers says she writes as its request goes out, then each message it said, whole as it is committed, with when it was sent, then that she no longer writes, before the calls it made run; then turn_completed", async () => {
+it("stream.writing: a line's turn reaches the stream as its line, sent in Messages, then the turn running, not writing; each round of hers says she writes as its request goes out, then each message it said as chat_message, whole as it is posted, with when it was sent, then that she no longer writes, before the calls it made run; then turn_completed", async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(
     createHome({'config.json': configJson({project02: model.settings})}),
@@ -251,25 +300,34 @@ it("stream.writing: a line's turn reaches the stream as its line, sent in Messag
   await events.next(frameOf('turn_completed', {clientMessageId: 'mood'}));
   expect(
     events.frames
-      .filter(frame => frame.event?.startsWith('turn_') === true)
+      .filter(
+        frame =>
+          frame.event?.startsWith('turn_') === true ||
+          frame.event === 'chat_message',
+      )
       .map(frame => {
-        const {kind, progress, writing} = dataOf(frame) as {
+        const {kind, progress, writing, message} = dataOf(frame) as {
           readonly kind: string;
           readonly progress?: object;
           readonly writing?: boolean;
+          readonly message?: object;
         };
 
-        return progress ?? (writing === undefined ? {kind} : {kind, writing});
+        return (
+          progress ??
+          (message === undefined ? undefined : {kind, ...message}) ??
+          (writing === undefined ? {kind} : {kind, writing})
+        );
       }),
   ).toMatchObject([
-    {kind: 'user_message', text: 'Two things?', sentAt, app: 'messages'},
+    {kind: 'chat_message', text: 'Two things?', sentAt, app: 'messages'},
     {kind: 'turn_running', writing: false},
     {kind: 'turn_running', writing: true},
-    {kind: 'visible_reply', text: 'First, this.', sentAt},
-    {kind: 'visible_reply', text: 'Then that.', sentAt},
+    {kind: 'chat_message', text: 'First, this.', sentAt},
+    {kind: 'chat_message', text: 'Then that.', sentAt},
     {kind: 'turn_running', writing: false},
     {kind: 'turn_completed'},
-    {kind: 'user_message', text: 'Note my mood?'},
+    {kind: 'chat_message', text: 'Note my mood?'},
     {kind: 'turn_running', writing: false},
     {kind: 'turn_running', writing: true},
     {kind: 'turn_running', writing: false},
@@ -280,7 +338,7 @@ it("stream.writing: a line's turn reaches the stream as its line, sent in Messag
       toolName: 'character_state.patch',
     },
     {kind: 'turn_running', writing: true},
-    {kind: 'visible_reply', text: 'Noted.', sentAt},
+    {kind: 'chat_message', text: 'Noted.', sentAt},
     {kind: 'turn_running', writing: false},
     {kind: 'turn_completed'},
   ]);
@@ -337,8 +395,8 @@ it('stream.refused-round-unsaid: what she says in a round whose answer is refuse
   });
   await events.next(frameOf('turn_completed', {clientMessageId: 'tea'}));
 
-  // Whether she writes, each time the turn changed: its line, then each of
-  // its hundred rounds.
+  // Whether she writes, each time the turn changed: as it begins, then
+  // each of its hundred rounds.
   const writing = events.frames
     .filter(frameOf('turn_running'))
     .map(frame => (dataOf(frame) as {readonly writing: boolean}).writing);
@@ -349,7 +407,7 @@ it('stream.refused-round-unsaid: what she says in a round whose answer is refuse
   ]);
   expect(
     events.frames.filter(
-      frameOf('turn_progress', {progress: {kind: 'visible_reply'}}),
+      frameOf('chat_message', {message: {role: 'character'}}),
     ),
   ).toEqual([]);
   expect(JSON.stringify(events.frames)).not.toMatch(/look|again/u);
@@ -362,7 +420,7 @@ it('stream.maintenance-failed: a segment rotation that fails behind a completed 
   const daemon = await startDaemon(home, fixedReplies);
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
-  const data = join(home, 'character-data', 'mira');
+  const turnLog = join(home, 'character-data', 'mira', 'turn-log');
   const summary = async () =>
     (
       (await wire.health()) as {
@@ -370,14 +428,14 @@ it('stream.maintenance-failed: a segment rotation that fails behind a completed 
       }
     ).characters[0];
 
-  // The first rotation makes all the next one needs but a new catalog,
-  // which her data directory, taking no new file, then refuses.
+  // The first rotation makes all the next one needs but its session, which
+  // her turn log, taking no new entry, then refuses.
   await say('One.', 'one');
 
   const events = await openEvents(daemon);
   let failure: unknown;
 
-  chmod(data, 0o555);
+  chmod(turnLog, 0o555);
 
   try {
     expect(await say('Two.', 'two')).toMatchObject({status: 'completed'});
@@ -385,7 +443,7 @@ it('stream.maintenance-failed: a segment rotation that fails behind a completed 
       await events.next(frameOf('maintenance_failed', {characterId: 'mira'})),
     );
   } finally {
-    chmod(data, 0o755);
+    chmod(turnLog, 0o755);
   }
 
   const {at, message} = failure as {
@@ -393,7 +451,7 @@ it('stream.maintenance-failed: a segment rotation that fails behind a completed 
     readonly message: string;
   };
 
-  expect(message).toContain('sessions.jsonl');
+  expect(message).toContain('mira.3');
   expect(await summary()).toMatchObject({
     state: 'ready',
     maintenance: {at, message},

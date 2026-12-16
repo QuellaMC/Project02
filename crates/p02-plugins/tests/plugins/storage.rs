@@ -14,7 +14,8 @@ use p02_contracts::{
     SessionHistoryFeed, SessionListing, SessionSummary, StoreError,
 };
 use p02_core::{
-    MessageId, SessionId, SpeakerName, Timestamp, VisibleMessage, VisibleMessageRole, VisibleText,
+    ConversationId, MessageId, SessionId, SpeakerName, Timestamp, VisibleMessage,
+    VisibleMessageRole, VisibleText,
 };
 use p02_shared::{DanglingLinks, Identifier, canonical_path, write_file_atomically};
 use rusqlite::Connection;
@@ -275,8 +276,9 @@ impl Feed {
         }
     }
 
-    /// Commits a message to the session, opening it if it is new. Every
-    /// message is committed a second after the one before.
+    /// Commits a message to the session, opening it if it is new, numbered
+    /// in her one chat with the person. Every message is committed a second
+    /// after the one before.
     pub(crate) fn say(&self, session: &str, role: VisibleMessageRole, text: &str) -> String {
         let speaker = match role {
             VisibleMessageRole::User => "You",
@@ -299,14 +301,13 @@ impl Feed {
 
         let second = log.said;
         let messages = log.session(session);
-        let number = messages.len() + 1;
         let speaker_id = match role {
             VisibleMessageRole::User => "local-user",
             VisibleMessageRole::Character => "mira",
         };
         let message_id = MessageId::new(
-            SessionId::parse(session).unwrap(),
-            NonZeroU64::new(u64::try_from(number).unwrap()).unwrap(),
+            ConversationId::new("conv_1").unwrap(),
+            NonZeroU64::new(second).unwrap(),
         );
 
         let at = Timestamp::new(&format!(

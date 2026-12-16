@@ -16,11 +16,11 @@ use p02_contracts::{
     HookContext, HookReport, HookStatus, Invocation, Manifest, ModelOutput, PluginError,
     ProviderAnswer, RoleModelAdapter, RuntimePlugin, WrittenCall,
 };
-use p02_core::ClientStamp;
+use p02_core::{ClientStamp, VisibleText};
 use p02_plugins::list;
 use p02_shared::{BaseUrl, DanglingLinks, canonical_path};
 use p02_store::Home;
-use p02_wire::{CharacterState, Event, OpenOutcome, TurnProgress};
+use p02_wire::{CharacterState, Event, OpenOutcome};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::{Notify, mpsc};
@@ -168,7 +168,7 @@ fn create_directories(path: &Path) {
     std::fs::create_dir_all(path).unwrap();
 }
 
-/// Mira's thread, opened.
+/// Mira's chat with the person, opened.
 pub(crate) async fn open(daemon: &Daemon) -> String {
     match daemon.open_conversation("mira").await {
         OpenOutcome::Opened {
@@ -182,23 +182,20 @@ pub(crate) async fn open(daemon: &Daemon) -> String {
 pub(crate) fn line(conversation: &str, text: &str, id: &str) -> Message {
     Message {
         conversation_id: conversation.to_owned(),
-        text: text.to_owned(),
+        text: VisibleText::normalize(text).unwrap(),
         source: ClientStamp::new("web").unwrap(),
         client_message_id: ClientStamp::new(id).unwrap(),
     }
 }
 
-/// Sends `line`, which her inbox takes at once, and hears its turn to its
+/// Posts `line`, which its chat takes at once, and hears its turn to its
 /// end: what it committed, the person's line first.
 pub(crate) async fn told(daemon: &Daemon, line: Message) -> Vec<String> {
     let mut ear = Ear::on(daemon);
     let id = line.client_message_id.clone();
     let conversation = line.conversation_id.clone();
 
-    assert_eq!(
-        wire(&daemon.deliver(line).await),
-        json!({"status": "queued"})
-    );
+    assert_eq!(wire(&daemon.deliver(line).await)["status"], json!("posted"));
     ear.ended(id.as_str()).await;
     ear.said(&conversation, id.as_str())
 }
@@ -441,29 +438,21 @@ impl Ear {
         .await
     }
 
-    /// What the turn of the line `id` on `conversation` committed, as
-    /// heard: the person's line, then each reply.
     pub(crate) fn said(&self, conversation: &str, id: &str) -> Vec<String> {
         self.heard
             .iter()
             .filter_map(|event| match event {
-                Event::TurnProgress {
+                Event::ChatMessage {
                     conversation_id,
-                    progress,
+                    message,
                     ..
-                } if conversation_id.as_str() == conversation => match progress {
-                    TurnProgress::UserMessage {
-                        text,
-                        client_message_id,
-                        ..
-                    } => Some((Some(client_message_id.as_str()), text)),
-                    TurnProgress::VisibleReply { text, .. } => Some((None, text)),
-                    _ => None,
-                },
+                } if conversation_id.as_str() == conversation => Some(message),
                 _ => None,
             })
-            .skip_while(|(line, _)| *line != Some(id))
-            .map(|(_, text)| text.to_string())
+            .skip_while(|message| {
+                message.client_message_id.as_ref().map(ClientStamp::as_str) != Some(id)
+            })
+            .map(|message| message.text.to_string())
             .collect()
     }
 

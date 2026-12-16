@@ -90,7 +90,7 @@ pub(crate) fn turn(index: u64, line: &str, reply: &str) -> ConversationTurn {
         "traceId": format!("trace_{index}"),
         "createdAt": "2026-06-14T00:00:00.000Z",
         "userMessage": {
-            "id": format!("conv_mira.1:message-{}", index * 2 - 1),
+            "id": format!("conv_mira:message-{}", index * 2 - 1),
             "role": "user",
             "speakerId": "local-user",
             "speakerName": "You",
@@ -100,7 +100,7 @@ pub(crate) fn turn(index: u64, line: &str, reply: &str) -> ConversationTurn {
         "source": "web",
         "toolRounds": [],
         "finalReplies": [{
-            "id": format!("conv_mira.1:message-{}", index * 2),
+            "id": format!("conv_mira:message-{}", index * 2),
             "role": "character",
             "speakerId": "mira",
             "speakerName": "Mira",

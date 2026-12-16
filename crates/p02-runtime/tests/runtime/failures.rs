@@ -1,5 +1,5 @@
 //! A turn the runtime itself fails, on a write the disk refuses, and the
-//! thread a restarted character opens after it.
+//! turn log a restarted character opens after it.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -12,11 +12,8 @@ use tokio::sync::Notify;
 
 use crate::support::{Chat, Round, Toy, id, make_read_only, reply, restore};
 
-/// A reply whose write fails after the reply before it was shown is never
-/// announced, the turn's rejection names the shown reply, and what a plugin
-/// wrote to its store before the failure stays.
 #[tokio::test]
-async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
+async fn a_turn_log_reopened_after_a_failed_write_reads_back_and_goes_on() {
     let keeper = Toy::new("keeper")
         .access(json!({"character_file_store": "write"}))
         .before(|context| {
@@ -27,44 +24,38 @@ async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
             Ok(BeforeRoleModelCallOutput::default())
         });
     let mut chat = Chat::new(&[Arc::new(keeper)]);
-    let thread = chat.id();
     let log = chat.log(1);
-    let writable = Mutex::new(None);
+    let writable = Arc::new(Mutex::new(None));
 
     chat.model.script([
         Round::says(reply(&["Let me look.", "Found it."])),
         Round::says(reply(&["Again."])),
     ]);
+    // So the second reply's record fails, and with it the turn.
+    chat.board.taking({
+        let (log, writable) = (log.clone(), Arc::clone(&writable));
 
-    // The log refuses writes from the first reply's announcement until the
-    // round ends, so the second reply's write fails and the turn's own
-    // rejection lands.
-    let failed = chat
-        .say_hearing("hello there", "hello", |progress| match progress {
-            Progress::VisibleReply { .. } => {
+        move |text| {
+            if text.as_str() == "Found it." {
                 *writable.lock().unwrap() = Some(make_read_only(&log));
             }
-            Progress::RoundEnded => {
+        }
+    });
+
+    let failed = chat
+        .say_hearing("hello there", "hello", |progress| {
+            if *progress == Progress::RoundEnded {
                 restore(&log, writable.lock().unwrap().take().unwrap());
             }
-            _ => {}
         })
         .await;
 
     assert!(matches!(failed, Delivery::Failed(_)), "{failed:?}");
-    assert_eq!(
-        chat.heard.take(),
-        [
-            "user_message hello there",
-            "round_began",
-            "visible_reply Let me look.",
-            "round_ended",
-        ]
-    );
+    assert_eq!(chat.heard.take(), ["round_began", "round_ended"]);
     assert_eq!(chat.reopen().await, None);
 
     let Delivery::Completed(turn) = chat.say("hello again", "again").await else {
-        panic!("the reopened thread takes the next line");
+        panic!("the reopened turn log takes the next line");
     };
     let store = chat.world.data().file_store(&id("keeper"));
     let mood = store
@@ -72,7 +63,7 @@ async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
         .unwrap()
         .read_json("mood.json")
         .unwrap();
-    let message = |n: u32| format!("{thread}.1:message-{n}");
+    let message = |n: u32| format!("conv_1:message-{n}");
 
     assert_eq!(
         chat.kinds(1),
@@ -100,28 +91,21 @@ async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
         TurnRejection::Runtime(RuntimeRejection::RuntimeFailure)
     );
     assert_eq!(
-        rejected
-            .visible_message_ids
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>(),
-        [message(1), message(2)]
-    );
-    assert_eq!(
         turn.messages
             .iter()
             .map(|message| message.id.to_string())
             .collect::<Vec<_>>(),
-        [message(3), message(4)]
+        [message(4), message(5)]
     );
     assert_eq!(mood, Some(json!({"mood": "curious"})));
 }
 
-/// A delivery its caller drops while the model is still answering loses the
-/// thread, every later step failing, its close too, and the thread opened
-/// again goes on, its next line closing the turn the dropped one left open.
+/// A turn its caller drops while the model is still answering loses the
+/// turn log, every later step failing, its close too, and the turn log
+/// opened again goes on, its next line closing the turn the dropped one
+/// left open.
 #[tokio::test]
-async fn a_thread_whose_delivery_was_dropped_opens_again_and_goes_on() {
+async fn a_turn_log_whose_turn_was_dropped_opens_again_and_goes_on() {
     let mut chat = Chat::new(&[]);
     let asking = Notify::new();
 
@@ -131,7 +115,7 @@ async fn a_thread_whose_delivery_was_dropped_opens_again_and_goes_on() {
     tokio::select! {
         () = asking.notified() => {}
         delivery = chat.say_hearing("Still there?", "first", |progress| {
-            if let Progress::UserMessage { .. } = progress {
+            if *progress == Progress::RoundBegan {
                 asking.notify_one();
             }
         }) => panic!("the model never answers: {delivery:?}"),
@@ -147,7 +131,7 @@ async fn a_thread_whose_delivery_was_dropped_opens_again_and_goes_on() {
     );
     assert_eq!(
         closed.as_deref(),
-        Some("the conversation lost its hold on the disk to an earlier failure")
+        Some("her turn log lost its hold on the disk to an earlier failure")
     );
     assert!(matches!(reopened, Delivery::Completed(_)), "{reopened:?}");
     assert_eq!(

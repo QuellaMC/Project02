@@ -1,19 +1,24 @@
-//! Her phone's rings as her actor keeps them: the rings that may wake her,
-//! read whenever she is built, since her settings say whether she runs a
-//! phone, and again after every turn of hers and whenever the person
-//! changes her phone, since those alone set, clear or quiet one; and the
-//! rings a moment told that did not leave her phone, which wait for a turn
-//! of hers that completes. Beside them, when a plugin of her world next
-//! wakes her, which she waits for by the wall clock as for a ring, and when
-//! her last moment for such a wake began: her world wakes her once for all
-//! that came due by then.
+//! Her phone's rings as her actor keeps them: the messages in her chats she
+//! has not read, which ring at once, read at her boot, after every turn of
+//! hers and whenever her chats change; the rings that may wake her, read
+//! whenever she is built, since her settings say whether she runs a phone,
+//! and again after every turn of hers and whenever the person changes her
+//! phone, since those alone set, clear or quiet one; and the rings a moment
+//! told that did not leave her phone, which wait for a turn of hers that
+//! completes. Beside them, when a plugin of her world next wakes her, which
+//! she waits for by the wall clock as for a ring, and when her last moment
+//! for such a wake began: her world wakes her once for all that came due by
+//! then.
 
+use std::collections::HashMap;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
 use p02_contracts::{FileStoreBackend, Rang};
-use p02_core::{Calendar, Timestamp};
+use p02_core::{Calendar, ConversationId, MessageId, Timestamp};
 use p02_phone::{Now, Phone, SetRing};
+use p02_runtime::Taken;
 use p02_shared::{error_chain, sentence};
 use p02_wire::PhoneRing;
 
@@ -26,6 +31,27 @@ use crate::phone::lease;
 /// stretch at most and then reads the wall clock again, and a ring comes
 /// late rather than never, and never early.
 const LOOK_AGAIN: Duration = Duration::from_secs(30);
+
+/// The messages in her chats she has not read, as her actor last read
+/// them, each as she takes it.
+#[derive(Debug, Default)]
+pub(crate) struct ChatRings {
+    /// In each of her chats, oldest first, the chats in the order they were
+    /// made.
+    unread: Vec<Taken>,
+    took: HashMap<ConversationId, Took>,
+}
+
+/// A message a turn of hers took, and the newest message unread in its chat
+/// as she took it. Until she has read it, nothing in its chat rings, since
+/// her read of a later one would cover it; once a message newer than that
+/// newest comes, her chat rings again from its oldest, so a read that fails
+/// for good is tried again once for each new message, never in a loop.
+#[derive(Debug)]
+struct Took {
+    message: NonZeroU64,
+    newest: NonZeroU64,
+}
 
 /// Her phone's rings, as her actor last read them.
 #[derive(Debug, Default)]
@@ -60,6 +86,51 @@ struct Looked {
     let_go: bool,
     /// What failed, a sentence each.
     failures: Vec<String>,
+}
+
+impl ChatRings {
+    /// The message that rings her first: the oldest she has not read.
+    pub(crate) fn next(&self) -> Option<&Taken> {
+        self.unread.first()
+    }
+
+    pub(crate) fn read(&mut self, unread: Vec<Taken>) {
+        self.took.retain(|chat, took| {
+            let numbers = || {
+                unread
+                    .iter()
+                    .map(|message| &message.message.id)
+                    .filter(|id| id.conversation_id() == chat)
+                    .map(MessageId::number)
+            };
+
+            numbers().any(|n| n == took.message) && numbers().all(|n| n <= took.newest)
+        });
+        self.unread = unread;
+        self.unread
+            .retain(|message| !self.took.contains_key(message.message.id.conversation_id()));
+    }
+
+    pub(crate) fn took(&mut self, message: &Taken) {
+        let id = &message.message.id;
+        let newest = self
+            .unread
+            .iter()
+            .map(|unread| &unread.message.id)
+            .filter(|unread| unread.conversation_id() == id.conversation_id())
+            .map(MessageId::number)
+            .fold(id.number(), Ord::max);
+
+        self.took.insert(
+            id.conversation_id().clone(),
+            Took {
+                message: id.number(),
+                newest,
+            },
+        );
+        self.unread
+            .retain(|unread| unread.message.id.conversation_id() != id.conversation_id());
+    }
 }
 
 impl Rings {
@@ -284,10 +355,87 @@ fn look(store: &dyn FileStoreBackend, calendar: Calendar, told: &[SetRing]) -> L
 
 #[cfg(test)]
 mod tests {
+    use p02_core::{
+        ClientStamp, Member, SpeakerName, VisibleMessage, VisibleMessageRole, VisibleText,
+    };
     use p02_shared::Identifier;
     use serde_json::json;
 
     use super::*;
+
+    fn message(chat: &str, number: u64) -> Taken {
+        Taken {
+            message: VisibleMessage {
+                id: MessageId::new(
+                    ConversationId::new(chat).unwrap(),
+                    NonZeroU64::new(number).unwrap(),
+                ),
+                role: VisibleMessageRole::User,
+                speaker_id: Member::local_user_id().clone(),
+                speaker_name: SpeakerName::new("Sam").unwrap(),
+                text: VisibleText::normalize("Tea?").unwrap(),
+                sent_at: Timestamp::new("2026-12-15T09:14:03.120Z").unwrap(),
+            },
+            source: ClientStamp::new("web").unwrap(),
+            client_message_id: ClientStamp::new(&format!("line-{number}")).unwrap(),
+        }
+    }
+
+    fn ringing(rings: &ChatRings) -> Option<String> {
+        rings.next().map(|ring| ring.message.id.to_string())
+    }
+
+    /// No client can fail her read without failing the turn that reads.
+    #[test]
+    fn a_ring_she_took_does_not_ring_again() {
+        let unread = || {
+            vec![
+                message("conv_1", 1),
+                message("conv_1", 2),
+                message("conv_2", 1),
+            ]
+        };
+        let mut rings = ChatRings::default();
+
+        rings.read(unread());
+        rings.took(&message("conv_1", 1));
+        rings.read(unread());
+
+        assert_eq!(ringing(&rings).as_deref(), Some("conv_2:message-1"));
+
+        rings.took(&message("conv_2", 1));
+        rings.read(unread());
+
+        assert_eq!(ringing(&rings), None);
+
+        rings.read(vec![message("conv_1", 2), message("conv_2", 1)]);
+
+        assert_eq!(ringing(&rings).as_deref(), Some("conv_1:message-2"));
+    }
+
+    #[test]
+    fn a_newer_message_rings_the_one_she_took_again() {
+        let mut rings = ChatRings::default();
+
+        rings.read(vec![message("conv_1", 1), message("conv_1", 2)]);
+        rings.took(&message("conv_1", 1));
+        rings.read(vec![
+            message("conv_1", 1),
+            message("conv_1", 2),
+            message("conv_1", 3),
+        ]);
+
+        assert_eq!(ringing(&rings).as_deref(), Some("conv_1:message-1"));
+
+        rings.took(&message("conv_1", 1));
+        rings.read(vec![
+            message("conv_1", 1),
+            message("conv_1", 2),
+            message("conv_1", 3),
+        ]);
+
+        assert_eq!(ringing(&rings), None);
+    }
 
     /// No client can make a machine sleep through a ring: her actor sleeps
     /// toward one half a minute at most before it reads the wall clock

@@ -79,7 +79,7 @@ impl Daemon {
             .await
     }
 
-    /// Her thread with the person, opened on her the first time.
+    /// Her chat with the person, made the first time it is opened.
     pub(crate) async fn open(&self, character: &Identifier) -> Result<OpenOutcome, Unanswered> {
         self.post(
             "/api/conversations/open",
@@ -90,7 +90,7 @@ impl Daemon {
         .await
     }
 
-    /// Hands the line to her inbox, and answers once it is there.
+    /// Posts the line into her chat, and answers once it is there.
     pub(crate) async fn deliver(&self, line: &GatewayMessage) -> Result<SubmitOutcome, Unanswered> {
         self.post("/api/turns", line).await
     }

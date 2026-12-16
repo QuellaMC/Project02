@@ -1,16 +1,16 @@
-//! A character's bot: her thread with the person, opened once the bot
-//! knows its name; a paired account's line handed to her inbox, and her
-//! typing shown in its chat while she writes in the turn it began; each
+//! A character's bot: her chat with the person, opened once the bot knows
+//! its name; a paired account's line posted into it, and her typing shown
+//! in its Telegram chat while she writes in the turn it began; each
 //! message she sends in Telegram posted whole in every paired chat, its
 //! translation under it when it has one, and nothing else of her
 //! conversation; and a card with Approve and Deny for each confirmation a
 //! turn of this bot's line raises. Nothing is read from history.
 
-use p02_core::{ClientStamp, ConversationId};
+use p02_core::{ClientStamp, ConversationId, VisibleMessageRole};
 use p02_shared::Identifier;
 use p02_wire::{
-    CharacterState, Event, GatewayMessage, OpenOutcome, PendingConfirmation, RunningTurn,
-    StorageFailure, SubmitOutcome, Text, TurnProgress, TurnRefusal, TurnStatus,
+    CharacterState, ChatMessage, Event, GatewayMessage, OpenOutcome, PendingConfirmation,
+    RunningTurn, StorageFailure, SubmitOutcome, Text, TurnStatus,
 };
 
 use crate::bot::{Chat, DAEMON_DOWN, Done, Rules};
@@ -23,11 +23,11 @@ use crate::table::Snapshot;
 #[derive(Debug)]
 pub(crate) struct Character {
     id: Identifier,
-    /// Her thread with the person, where her lines go, once it is open.
-    thread: Option<ConversationId>,
+    /// Her chat with the person, where its lines go, once it is open.
+    conversation: Option<ConversationId>,
     /// Her turn as the daemon last said it, while one runs.
     turn: Option<RunningTurn>,
-    /// Whether her thread is being opened.
+    /// Whether her chat is being opened.
     opening: bool,
 }
 
@@ -35,7 +35,7 @@ impl Character {
     pub(crate) fn new(id: Identifier) -> Self {
         Self {
             id,
-            thread: None,
+            conversation: None,
             turn: None,
             opening: false,
         }
@@ -45,9 +45,9 @@ impl Character {
         chat.settings().owner.name().to_owned()
     }
 
-    /// Opens her thread, unless it is open or being opened.
+    /// Opens her chat, unless it is open or being opened.
     fn open(&mut self, chat: &mut Chat) {
-        if self.thread.is_some() || self.opening {
+        if self.conversation.is_some() || self.opening {
             return;
         }
 
@@ -60,27 +60,27 @@ impl Character {
         chat.spawn(async move { Done::Opened(daemon.open(&id).await) });
     }
 
-    /// Hands the line `id` to her inbox, her thread opened first when it is
-    /// not known, and waits for the daemon's answer: the update is handed
-    /// on only after it, so Telegram lets go of a message once it is
-    /// queued. The daemon answers once the line is in her inbox, never
-    /// after her turn, so a press behind it that answers a confirmation her
-    /// running turn waits on is not held by it. What it says is why the
-    /// line was not queued, which its chat is told; nothing once it is, or
-    /// once the bot stops.
+    /// Posts the line `id` into her chat, opened first when it is not known,
+    /// and waits for the daemon's answer: the update is handed on only
+    /// after it, so Telegram lets go of a message once it is posted. The
+    /// daemon answers once the line is in her chat, never after her turn,
+    /// so a press behind it that answers a confirmation her running turn
+    /// waits on is not held by it. What it says is why the line was not
+    /// posted, which its Telegram chat is told; nothing once it is, or once
+    /// the bot stops.
     async fn hand(&mut self, chat: &mut Chat, id: ClientStamp, text: Text) -> Option<String> {
         let Some(daemon) = chat.daemon() else {
             return Some(DAEMON_DOWN.to_owned());
         };
-        let conversation = match &self.thread {
-            Some(thread) => thread.clone(),
+        let conversation = match &self.conversation {
+            Some(conversation) => conversation.clone(),
             None => match chat.unless_stopped(daemon.open(&self.id)).await? {
                 Ok(OpenOutcome::Opened {
                     conversation_id, ..
-                }) => self.thread.insert(conversation_id).clone(),
+                }) => self.conversation.insert(conversation_id).clone(),
                 Ok(
                     OpenOutcome::Refused { message, .. }
-                    | OpenOutcome::Failed(StorageFailure { message, .. }),
+                    | OpenOutcome::Failed(StorageFailure { message }),
                 ) => return Some(unavailable(chat, &message)),
                 Err(_) => return Some(DAEMON_DOWN.to_owned()),
             },
@@ -93,19 +93,11 @@ impl Character {
         };
 
         match chat.unless_stopped(daemon.deliver(&message)).await? {
-            Ok(
-                SubmitOutcome::Queued
-                | SubmitOutcome::AlreadyQueued
-                // A line the daemon took already under this id, which
-                // Telegram handed on again.
-                | SubmitOutcome::Refused {
-                    reason: TurnRefusal::DuplicateSubmission,
-                    ..
-                },
-            ) => None,
+            // One already posted is a line Telegram handed on again.
+            Ok(SubmitOutcome::Posted { .. } | SubmitOutcome::AlreadyPosted { .. }) => None,
             Ok(
                 SubmitOutcome::Refused { message, .. }
-                | SubmitOutcome::Failed(StorageFailure { message, .. }),
+                | SubmitOutcome::Failed(StorageFailure { message }),
             ) => Some(unavailable(chat, &message)),
             Err(_) => Some(DAEMON_DOWN.to_owned()),
         }
@@ -158,21 +150,14 @@ impl Character {
         );
     }
 
-    /// A message of hers, once committed, posted whole when she sent it in
-    /// Telegram: her words, and when it has a translation, an empty line
-    /// and the translation under them.
-    fn progressed(chat: &Chat, progress: &TurnProgress) {
-        if let TurnProgress::VisibleReply {
-            app,
-            text,
-            translation,
-            ..
-        } = progress
-            && app == CONNECTOR
+    fn posted(&self, chat: &Chat, message: &ChatMessage) {
+        if message.role == VisibleMessageRole::Character
+            && message.speaker_id == self.id
+            && message.app == CONNECTOR
         {
-            chat.outbox.post(match translation {
-                Some(translation) => format!("{text}\n\n{translation}"),
-                None => text.to_string(),
+            chat.outbox.post(match &message.translation {
+                Some(translation) => format!("{}\n\n{translation}", message.text),
+                None => message.text.to_string(),
             });
         }
     }
@@ -251,17 +236,12 @@ impl Rules for Character {
             Event::TurnRunning(turn) if turn.character_id == self.id => {
                 self.running(chat, Some(turn.clone()));
             }
-            Event::TurnProgress {
-                character_id,
-                progress,
-                ..
-            } if *character_id == self.id => Self::progressed(chat, progress),
+            Event::ChatMessage { message, .. } => self.posted(chat, message),
             Event::TurnCompleted {
                 character_id,
                 source,
                 client_message_id,
                 status,
-                committed,
                 message,
                 ..
             } if *character_id == self.id => {
@@ -269,10 +249,8 @@ impl Rules for Character {
                     && matches!(status, TurnStatus::Rejected | TurnStatus::Failed)
                     && let Some(account) = client_message_id.as_ref().and_then(chat_of_line)
                 {
-                    chat.outbox.say_to_paired(
-                        account,
-                        unanswered(chat, *status, *committed, message.as_deref()),
-                    );
+                    chat.outbox
+                        .say_to_paired(account, unanswered(chat, *status, message.as_deref()));
                 }
 
                 if self.turn.as_ref().is_some_and(|turn| event.ends(turn)) {
@@ -306,28 +284,20 @@ impl Rules for Character {
                     conversation_id, ..
                 }) = opened
                 {
-                    self.thread = Some(conversation_id);
+                    self.conversation = Some(conversation_id);
                 }
             }
         }
     }
 }
 
-/// What the chat of a line of this bot's is told when its turn was
-/// rejected or failed: why, in the daemon's words, and whether to send the
-/// line again.
-fn unanswered(chat: &Chat, status: TurnStatus, committed: bool, message: Option<&str>) -> String {
+fn unanswered(chat: &Chat, status: TurnStatus, message: Option<&str>) -> String {
     let why = message.unwrap_or(match status {
         TurnStatus::Rejected => "rejected",
         _ => "failed",
     });
-    let again = if committed {
-        ""
-    } else {
-        "\nYour message was not taken; send it again."
-    };
 
-    format!("{} could not answer: {why}{again}", Character::name(chat))
+    format!("{} could not answer: {why}", Character::name(chat))
 }
 
 /// What a chat is told when she cannot take its line, and why.

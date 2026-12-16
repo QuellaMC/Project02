@@ -1,14 +1,13 @@
-//! A session's log, `sessions/<session>/raw-events.jsonl`: one record per
+//! A session's log, `turn-log/<session>/raw-events.jsonl`: one record per
 //! line, appended and never rewritten. Reading it replays every committed
 //! line, skipping one that is no record or does not fit, so a damaged line
 //! costs only itself; writing it takes the session's writer lease, which
 //! one writer holds at a time.
 
-use std::num::NonZeroU64;
 use std::path::PathBuf;
 
-use p02_core::{Conversation, Participant, Session, SessionId};
-use p02_shared::{FileStamp, PathEntry, append_line, describe_entry, file_stamp};
+use p02_core::SessionId;
+use p02_shared::{PathEntry, append_line, describe_entry};
 
 use crate::character_data::CharacterData;
 use crate::error::StorageError;
@@ -18,8 +17,8 @@ use crate::lock::{Lease, Resource, acquire};
 use crate::record::LogRecord;
 use crate::replay::SessionReplay;
 
-/// One session's log, as one character keeps it: each of its messages is
-/// said by her or by the person.
+/// One session of a character's turn log: each of its messages is said by
+/// her or by the person.
 #[derive(Clone, Debug)]
 pub struct SessionLog {
     data: CharacterData,
@@ -33,16 +32,7 @@ pub struct SessionLog {
 pub struct SessionWriter {
     log: SessionLog,
     lease: Lease,
-    /// The replay of the log as it was when last read or written, with the
-    /// file's stamp then; a stamp the file no longer has means the file
-    /// changed beneath the writer, and the log is read again.
-    cache: Option<Cached>,
-}
-
-#[derive(Debug)]
-struct Cached {
-    stamp: Option<FileStamp>,
-    replay: SessionReplay,
+    replay: Option<SessionReplay>,
 }
 
 /// A log as it was read: its replay, and each committed line, where it
@@ -54,34 +44,14 @@ pub(crate) struct ReadLog {
 }
 
 impl CharacterData {
-    /// The log of segment `segment` of `conversation`, as this character
-    /// keeps it, its user the person, whoever else the conversation is
-    /// between.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::NotAParticipant`] when the conversation is not
-    /// between this character and the person.
-    pub fn session_log(
-        &self,
-        conversation: &Conversation,
-        segment: NonZeroU64,
-    ) -> Result<SessionLog, StorageError> {
-        let participants = conversation.participants();
-        let hers = participants.contains(&Participant::character(self.character().clone()));
-        let theirs = participants.iter().any(Participant::is_local_user);
-
-        if !(hers && theirs) {
-            return Err(StorageError::NotAParticipant {
-                conversation: conversation.id().clone(),
-                participant: self.character().clone(),
-            });
-        }
-
-        Ok(SessionLog {
+    /// The log of session `session` of her turn log, which her catalog
+    /// must list for it to be read or written.
+    #[must_use]
+    pub fn session_log(&self, session: &SessionId) -> SessionLog {
+        SessionLog {
             data: self.clone(),
-            session: SessionId::new(conversation.id().clone(), segment),
-        })
+            session: session.clone(),
+        }
     }
 }
 
@@ -106,7 +76,7 @@ impl SessionLog {
     /// The log as [`SessionLog::read`] reads it, with where each line ends.
     pub(crate) fn read_log(&self) -> Result<ReadLog, StorageError> {
         self.data.session(&self.session)?;
-        Ok(self.load()?.1)
+        self.load()
     }
 
     /// The session's writer: its lease, refused at once while another
@@ -122,11 +92,11 @@ impl SessionLog {
             &Resource::SessionWriter(&self.session),
         )])?;
 
-        match self.data.session(&self.session).and_then(|_| self.cached()) {
-            Ok(cached) => Ok(SessionWriter {
+        match self.data.session(&self.session).and_then(|_| self.load()) {
+            Ok(read) => Ok(SessionWriter {
                 log: self,
                 lease,
-                cache: Some(cached),
+                replay: Some(read.replay),
             }),
             Err(error) => {
                 lease.release();
@@ -143,16 +113,7 @@ impl SessionLog {
         self.directory().join(RAW_EVENTS_FILE)
     }
 
-    fn cached(&self) -> Result<Cached, StorageError> {
-        let (stamp, read) = self.load()?;
-
-        Ok(Cached {
-            stamp,
-            replay: read.replay,
-        })
-    }
-
-    fn load(&self) -> Result<(Option<FileStamp>, ReadLog), StorageError> {
+    fn load(&self) -> Result<ReadLog, StorageError> {
         let directory = self.directory();
 
         match describe_entry(&directory) {
@@ -178,13 +139,13 @@ impl SessionLog {
 
         match describe_entry(&path) {
             PathEntry::File => {}
-            // A log is made by its first record, so only the newest segment
-            // is without one: a segment a later one continues took records,
+            // A log is made by its first record, so only the newest session
+            // is without one: a session a later one continues took records,
             // and one whose log is gone lost them.
             PathEntry::Absent => {
                 let newest = self
                     .data
-                    .latest_segment(self.session.conversation_id())?
+                    .latest_segment()?
                     .is_none_or(|entry| *entry.session_id() == self.session);
 
                 if !newest {
@@ -200,16 +161,16 @@ impl SessionLog {
             }
         }
 
-        let (stamp, content) = read_coherently(&path, || read_lines(&path))?;
+        let content = read_coherently(&path, || read_lines(&path))?;
 
-        Ok((stamp, self.replay(&content)))
+        Ok(ReadLog::of(&content))
     }
+}
 
-    fn replay(&self, content: &[u8]) -> ReadLog {
-        let mut replay = SessionReplay::new(Session::new(
-            self.session.clone(),
-            self.data.character().clone(),
-        ));
+impl ReadLog {
+    /// The log as the committed lines of `content` replay.
+    fn of(content: &[u8]) -> Self {
+        let mut replay = SessionReplay::default();
         let mut lines = Vec::new();
         let mut end = 0;
 
@@ -223,11 +184,9 @@ impl SessionLog {
             lines.push((end, taken));
         }
 
-        ReadLog { replay, lines }
+        Self { replay, lines }
     }
-}
 
-impl ReadLog {
     /// Each committed line, oldest first: where it ends, just past its
     /// newline, and the record of it the replay took, none when it skipped
     /// the line.
@@ -244,14 +203,12 @@ impl SessionWriter {
         self.log.session_id()
     }
 
-    /// The session as its log now has it.
-    ///
     /// # Errors
     ///
-    /// An error of [`SessionLog::read`], when the log has changed beneath
-    /// the writer and is read again.
+    /// An error of [`SessionLog::read`], when an append failed and the log
+    /// is read again.
     pub fn replay(&mut self) -> Result<&SessionReplay, StorageError> {
-        Ok(&self.fresh()?.replay)
+        Ok(self.replayed()?)
     }
 
     /// Appends `record` after the log's last whole line, once the replay
@@ -267,20 +224,16 @@ impl SessionWriter {
     pub fn append(&mut self, record: LogRecord) -> Result<(), StorageError> {
         let line = record.to_line();
         let path = self.log.path();
-        let cached = self.fresh()?;
 
-        cached.replay.apply(record).map_err(StorageError::Refused)?;
+        self.replayed()?
+            .apply(record)
+            .map_err(StorageError::Refused)?;
 
         // Taken in before it lands, so a failed write leaves memory ahead of
         // the file: the log is read again before anything else.
         if let Err(source) = append_line(&path, line.as_bytes()) {
-            self.cache = None;
+            self.replay = None;
             return Err(StorageError::Write { path, source });
-        }
-
-        match file_stamp(&path) {
-            Ok(stamp) => cached_stamp(&mut self.cache, stamp),
-            Err(_) => self.cache = None,
         }
 
         Ok(())
@@ -291,16 +244,16 @@ impl SessionWriter {
         self.lease.release();
     }
 
-    /// Discards the session, which must hold no evidence and be its
-    /// conversation's newest segment: the rollback of a continuation whose
-    /// first record never landed, or the segment an interrupted one left.
+    /// Discards the session, which must hold no evidence and be the newest
+    /// of her turn log: the rollback of a continuation whose first record
+    /// never landed, or the session an interrupted one left.
     /// Only its writer discards a session, so nothing is appended while it
     /// goes; the lease is released after, whatever the discard came to.
     ///
     /// # Errors
     ///
     /// [`StorageError::SessionNotEmpty`] when the session holds evidence,
-    /// [`StorageError::NotLatestSegment`] when a later segment follows it,
+    /// [`StorageError::NotLatestSegment`] when a later session follows it,
     /// or an error of [`CharacterData::sessions`] or of the writes.
     pub fn discard(self) -> Result<(), StorageError> {
         let discarded = self.log.data.discard_empty_session(&self.log.session);
@@ -309,19 +262,12 @@ impl SessionWriter {
         discarded
     }
 
-    fn fresh(&mut self) -> Result<&mut Cached, StorageError> {
-        let path = self.log.path();
-        let current = file_stamp(&path).map_err(StorageError::read(&path))?;
+    fn replayed(&mut self) -> Result<&mut SessionReplay, StorageError> {
+        let replay = match self.replay.take() {
+            Some(replay) => replay,
+            None => self.log.load()?.replay,
+        };
 
-        match self.cache.take() {
-            Some(cached) if cached.stamp == current => Ok(self.cache.insert(cached)),
-            _ => Ok(self.cache.insert(self.log.cached()?)),
-        }
-    }
-}
-
-fn cached_stamp(cache: &mut Option<Cached>, stamp: Option<FileStamp>) {
-    if let Some(cached) = cache {
-        cached.stamp = stamp;
+        Ok(self.replay.insert(replay))
     }
 }

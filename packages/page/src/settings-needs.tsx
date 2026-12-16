@@ -4,11 +4,11 @@
  * how quickly each grows for her. What each shows comes from the daemon's
  * last word on her needs; the switch and a speed go at the click.
  */
+import {Face} from './faces.tsx';
 import {iconOf, tintOf} from './look.ts';
 import {needsShown, type HerNeeds} from './needs.ts';
 import {
   Cell,
-  Face,
   Group,
   Label,
   LinkCell,

@@ -1,21 +1,25 @@
-//! Her translator, for a character who speaks a language of her own: one
-//! plain completion of a model puts the person's line into her language,
-//! or her message into the person's, as her settings say how, and its
-//! answer comes to the translation, the message as it was, or why none
-//! came. Words of her world, names and notes, go as one list in one
-//! completion, the person's into her language or hers into theirs, and its
-//! answer comes to a translation of each, or why none came.
+//! Her translator, for a character who speaks a language of her own, as
+//! her settings have it now: one plain completion of a model puts the
+//! person's line into her language, or her message into the person's, as
+//! her settings say how, and its answer comes to the translation, the
+//! message as it was, or why none came. Words of her world, names and
+//! notes, go as one list in one completion, the person's into her language
+//! or hers into theirs, and its answer comes to a translation of each, or
+//! why none came.
 
 use std::borrow::Cow;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 use p02_config::{HostSettings, TranslationWord};
 use p02_contracts::{RoleModelAdapter, TextCompletion, TextCompletionRequest};
 use p02_core::{BlankTextError, LanguageTag, SpeakerName, VisibleMessageRole, VisibleText};
 use p02_role_model::Person;
-use p02_runtime::{Said, Translation};
 use p02_shared::sentence;
 use serde_json::Value;
+
+use crate::character::{plan_sign_in, translator};
+use crate::daemon::Daemon;
 
 /// The most a translation is asked to hold.
 const MAX_OUTPUT_CHARS: NonZeroUsize = NonZeroUsize::new(16_384).expect("16,384 is not zero");
@@ -38,6 +42,33 @@ const UNLISTED: &str = "the AI service did not answer with a translation for eac
 /// by until then would read as the translator itself.
 const UNNAMED: &str = "User";
 
+/// Her translator as her settings have it now: who it is between, and
+/// those settings, which say the model it asks.
+#[derive(Debug)]
+pub(crate) struct HerTranslator {
+    pub(crate) between: Between,
+    host: HostSettings,
+}
+
+/// A message of a chat as its author wrote it, and whose it is: the
+/// person's or hers, whatever name it was said under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Said<'a> {
+    pub(crate) role: VisibleMessageRole,
+    pub(crate) text: &'a VisibleText,
+}
+
+/// What a translator answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Translation {
+    /// The message, put into the other language.
+    Translated(VisibleText),
+    /// The message is in that language already.
+    Already,
+    /// None came: why, in a sentence.
+    Failed(String),
+}
+
 /// Who a translation is between, as its request names them, her language
 /// by its tag, the language the person reads when they chose one, and her
 /// notes: how some of her words are put, and how she sounds.
@@ -49,6 +80,67 @@ pub(crate) struct Between {
     theirs: Option<LanguageTag>,
     words: Vec<TranslationWord>,
     tone: Option<String>,
+}
+
+impl HerTranslator {
+    /// Hers as `host`, her settings, have her, `her` her display name,
+    /// while they say someone translates between her and the person, as
+    /// [`Between::of`] says.
+    pub(crate) fn of(host: &HostSettings, her: SpeakerName) -> Option<Self> {
+        Some(Self {
+            between: Between::of(host, her)?,
+            host: host.clone(),
+        })
+    }
+
+    /// The model it asks, as her settings have it now, through `daemon`;
+    /// or what it needs for one.
+    pub(crate) fn model(&self, daemon: &Daemon) -> Result<Arc<dyn RoleModelAdapter>, String> {
+        let world = daemon.world();
+
+        translator(
+            world,
+            &daemon.downgrade(),
+            &self.host,
+            plan_sign_in(world, &self.host).as_ref(),
+        )
+    }
+
+    /// The person's `line`, after `before`, put into her language by the
+    /// model `daemon` builds it now, which fails it saying what it needs
+    /// while it has none.
+    pub(crate) async fn for_her(
+        &self,
+        daemon: &Daemon,
+        line: &VisibleText,
+        before: &[Said<'_>],
+    ) -> Translation {
+        match self.model(daemon) {
+            Ok(model) => self.between.for_her(model.as_ref(), line, before).await,
+            Err(needed) => Translation::Failed(needed),
+        }
+    }
+
+    /// Her `message`, after `before`, put into the person's language, as
+    /// [`Between::for_person`] says with `newest`, by the model `daemon`
+    /// builds it now, which fails it saying what it needs while it has
+    /// none.
+    pub(crate) async fn for_person(
+        &self,
+        daemon: &Daemon,
+        message: &VisibleText,
+        before: &[Said<'_>],
+        newest: Option<&VisibleText>,
+    ) -> Translation {
+        match self.model(daemon) {
+            Ok(model) => {
+                self.between
+                    .for_person(model.as_ref(), message, before, newest)
+                    .await
+            }
+            Err(needed) => Translation::Failed(needed),
+        }
+    }
 }
 
 impl Between {

@@ -1,15 +1,5 @@
-/**
- * Everything her phone's window shows, as one value, and every change to
- * it as a pure function of the previous value and one input: the daemon's
- * health, a read of her phone, a read of a view the person opened, the
- * person looking around, her conversation as the chat reads it, the
- * stream's coming and going and what it says of confirmations and of her
- * messages, what the window it is drawn in says of itself. Her phone's
- * session applies them and React reads the value; a reducer that changes
- * nothing returns the value it was given. Nothing here touches the DOM or
- * reads a clock, so the window's rules are tested in Node.
- */
 import type {
+  ChatMessage,
   GatewayEvent,
   GatewayHealth,
   GatewayReady,
@@ -27,16 +17,15 @@ import type {
   ScreenRow,
 } from '@project02/wire/contract';
 import {installAskOf} from './ask-words.ts';
+import {messageJoined} from './chats.ts';
 import type {Frame} from './her-windows.ts';
 import {noPortraits, type Portraits} from './portraits.ts';
 import {
-  committed,
   setAside,
   threadFor,
   threadRead,
   threadUnread,
   type Connection,
-  type Message,
   type Opened,
   type Thread,
 } from './store.ts';
@@ -100,8 +89,7 @@ export type PhoneState = Portraits & {
   readonly unread?: string | undefined;
   /**
    * Her asks to install an app that wait for the person, by the id of the
-   * confirmation that asks: the app's id in the App Store. The stream says
-   * them, and the daemon keeps none.
+   * confirmation that asks: the app's id in the App Store.
    */
   readonly asks: ReadonlyMap<string, string>;
   /** The window her phone is drawn in, when it has no frame of its own and the page draws one. */
@@ -137,7 +125,7 @@ export type OnScreen =
       readonly kind: 'thread';
       readonly app: PhoneApp;
       /** Her messages and the person's that went through it, oldest first, each of hers the person read saying when. */
-      readonly messages: readonly Message[];
+      readonly messages: readonly ChatMessage[];
       /** The person, by the name their newest message goes by; none before they wrote. */
       readonly person?: string | undefined;
       /** The language she speaks, which every message on her phone is in; none while she has none of her own. */
@@ -239,13 +227,12 @@ export function conversationUnread(
   );
 }
 
-/** A step of a turn: a message committed to her conversation joins it, as it joins the chat's thread. */
-export function conversationProgressed(
+export function conversationMessaged(
   state: PhoneState,
-  event: Extract<GatewayEvent, {kind: 'turn_progress'}>,
+  event: Extract<GatewayEvent, {kind: 'chat_message'}>,
 ): PhoneState {
   return withConversation(state, event.conversationId, thread =>
-    committed(thread, event.progress),
+    messageJoined(thread, event.message),
   );
 }
 
@@ -614,9 +601,9 @@ function threadOn(state: PhoneState, app: PhoneApp): OnScreen {
  * person read it, or a later one.
  */
 function readUpTo(
-  said: readonly Message[],
+  said: readonly ChatMessage[],
   read: PhoneRead | undefined,
-): readonly Message[] {
+): readonly ChatMessage[] {
   if (read === undefined) {
     return said;
   }

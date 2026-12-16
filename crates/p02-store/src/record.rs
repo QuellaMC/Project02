@@ -9,17 +9,15 @@ mod terminal;
 mod tool;
 
 use p02_contracts::{Occasion, Rang};
-use p02_core::{EventIdentity, VisibleText};
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use p02_core::{EventIdentity, MessageId};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 pub use commit::MessageCommitted;
 pub use continuation::{ContinuedFrom, SessionContinuation, Summarizer, SummaryProvider};
 pub use round::RoundRecord;
 pub use terminal::{
-    AfterTurnCommitted, Judgement, RuntimeRejection, TurnCompleted, TurnRejected, TurnRejection,
-    TurnStatus,
+    AfterTurnCommitted, RuntimeRejection, TurnCompleted, TurnRejected, TurnRejection, TurnStatus,
 };
 pub use tool::{ToolCallFinished, ToolCallStarted};
 
@@ -46,7 +44,7 @@ pub enum RecordBody {
     TurnRejected(TurnRejected),
     /// The session continues an earlier one: its first record, when it has
     /// one.
-    SessionContinued(SessionContinued),
+    SessionContinued(SessionContinuation),
 }
 
 /// The kind a record says it is, by its one spelling.
@@ -64,47 +62,35 @@ pub enum RecordKind {
     SessionContinued,
 }
 
-/// What came in for a turn: the person's text, or, for a moment of the
-/// character's own, what rang on her phone, none when her heartbeat began
-/// it.
+/// What came in for a turn: the message that rang, which names its chat,
+/// or, for a moment of the character's own, what rang on her phone, none
+/// when her heartbeat began it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "WireReceived", into = "WireReceived")]
 pub enum EventReceived {
-    Text(PayloadSummary),
+    Message(MessageId),
     Moment(Vec<Rang>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PayloadSummary {
-    /// The text as it came.
-    pub raw_input: String,
-    /// The line it was taken as, unless it was refused as one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub normalized_current_user_message: Option<VisibleText>,
-}
-
-/// An event as recorded: the person's text says what came in, as every
-/// earlier build wrote it, and a moment says it is one, and what rang when
-/// anything did.
+/// An event as recorded: the message it began from, or that it is a moment,
+/// and what rang when anything did.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireReceived {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     occasion: Option<Occasion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    payload_summary: Option<PayloadSummary>,
+    message_id: Option<MessageId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rang: Vec<Rang>,
 }
 
 impl EventReceived {
-    /// What the turn began from: the person's line, whether or not it was
-    /// taken as one, or a moment of hers.
+    /// What the turn began from: a message, or a moment of hers.
     #[must_use]
     pub fn occasion(&self) -> Occasion {
         match self {
-            Self::Text(_) => Occasion::Line,
+            Self::Message(_) => Occasion::Line,
             Self::Moment(_) => Occasion::Moment,
         }
     }
@@ -113,7 +99,7 @@ impl EventReceived {
     #[must_use]
     pub fn rang(&self) -> &[Rang] {
         match self {
-            Self::Text(_) => &[],
+            Self::Message(_) => &[],
             Self::Moment(rang) => rang,
         }
     }
@@ -123,10 +109,10 @@ impl TryFrom<WireReceived> for EventReceived {
     type Error = &'static str;
 
     fn try_from(wire: WireReceived) -> Result<Self, Self::Error> {
-        match (wire.occasion, wire.payload_summary) {
+        match (wire.occasion, wire.message_id) {
             (Some(Occasion::Moment), _) => Ok(Self::Moment(wire.rang)),
-            (_, Some(summary)) => Ok(Self::Text(summary)),
-            (_, None) => Err("an event the person began says what came in"),
+            (_, Some(message)) => Ok(Self::Message(message)),
+            (_, None) => Err("an event a message began names the message"),
         }
     }
 }
@@ -134,24 +120,18 @@ impl TryFrom<WireReceived> for EventReceived {
 impl From<EventReceived> for WireReceived {
     fn from(received: EventReceived) -> Self {
         match received {
-            EventReceived::Text(summary) => Self {
+            EventReceived::Message(message) => Self {
                 occasion: None,
-                payload_summary: Some(summary),
+                message_id: Some(message),
                 rang: Vec::new(),
             },
             EventReceived::Moment(rang) => Self {
                 occasion: Some(Occasion::Moment),
-                payload_summary: None,
+                message_id: None,
                 rang,
             },
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionContinued {
-    pub session_continuation: SessionContinuation,
 }
 
 /// Why a line is no record.
@@ -222,65 +202,15 @@ impl LogRecord {
             .into_iter()
             .filter_map(|key| fields.remove(key).map(|value| (key.to_owned(), value)))
             .collect();
-        let created_at = identity.get("createdAt").cloned().unwrap_or_default();
         let identity =
             serde_json::from_value(Value::Object(identity)).map_err(RecordError::Identity)?;
         let kind: RecordKind = serde_json::from_value(fields.remove("kind").unwrap_or(Value::Null))
             .map_err(RecordError::Kind)?;
-
-        date_messages(kind, &mut fields, &created_at);
-
         let body = RecordBody::from_fields(kind, Value::Object(fields))
             .map_err(|source| RecordError::Fields { kind, source })?;
 
         Ok(Self::new(identity, body))
     }
-}
-
-/// A message an earlier build kept has no time of its own: it counts as
-/// sent at the moment of what holds it, its record, `created_at`, or the
-/// turn a continuation carries, whose records all shared that turn's
-/// moment.
-fn date_messages(kind: RecordKind, fields: &mut Map<String, Value>, created_at: &Value) {
-    match kind {
-        RecordKind::VisibleMessageCommitted => {
-            if let Some(message) = fields.get_mut("visibleMessage") {
-                date(message, created_at);
-            }
-        }
-        RecordKind::SessionContinued => {
-            let carried = fields
-                .get_mut("sessionContinuation")
-                .and_then(|continuation| continuation.get_mut("carriedTurns"));
-
-            for turn in each(carried) {
-                let at = turn.get("createdAt").cloned().unwrap_or_default();
-
-                if let Some(line) = turn.get_mut("userMessage") {
-                    date(line, &at);
-                }
-
-                for round in each(turn.get_mut("toolRounds")) {
-                    each(round.get_mut("interimReplies")).for_each(|reply| date(reply, &at));
-                }
-
-                each(turn.get_mut("finalReplies")).for_each(|reply| date(reply, &at));
-            }
-        }
-        _ => {}
-    }
-}
-
-/// `message` sent at `at`, unless it says when it was sent.
-fn date(message: &mut Value, at: &Value) {
-    if let Value::Object(message) = message {
-        message.entry("sentAt").or_insert_with(|| at.clone());
-    }
-}
-
-/// The items of `list`, when it is one.
-fn each(list: Option<&mut Value>) -> impl Iterator<Item = &mut Value> {
-    list.and_then(Value::as_array_mut).into_iter().flatten()
 }
 
 impl Serialize for LogRecord {
@@ -300,12 +230,6 @@ impl Serialize for LogRecord {
             body: &self.body,
         }
         .serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for LogRecord {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::from_fields(Map::deserialize(deserializer)?).map_err(D::Error::custom)
     }
 }
 

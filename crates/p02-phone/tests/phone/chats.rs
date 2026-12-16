@@ -3,9 +3,9 @@
 //! message whether the person read it.
 
 use p02_core::{AppNames, MessageId, SpeakerName, Timestamp, VisibleMessageRole, VisibleText};
-use p02_phone::{Phone, Read};
+use p02_phone::Phone;
 use p02_shared::Identifier;
-use p02_wire::HistoryMessage;
+use p02_wire::ChatMessage;
 use serde_json::{Value, json};
 
 use crate::support::{Files, Talk, now};
@@ -24,11 +24,11 @@ fn sent(minutes: i64) -> Timestamp {
 
 /// Message `number` of the conversation, `text`, sent `minutes` after
 /// 23:30 in Telegram: the person's when `number` is even, hers when odd.
-fn said(number: u64, text: &str, minutes: i64) -> HistoryMessage {
+fn said(number: u64, text: &str, minutes: i64) -> ChatMessage {
     let hers = number % 2 == 1;
 
-    HistoryMessage {
-        message_id: MessageId::parse(&format!("conv_a.1:message-{}", number + 1)).unwrap(),
+    ChatMessage {
+        message_id: MessageId::parse(&format!("conv_a:message-{}", number + 1)).unwrap(),
         role: if hers {
             VisibleMessageRole::Character
         } else {
@@ -47,13 +47,13 @@ fn said(number: u64, text: &str, minutes: i64) -> HistoryMessage {
     }
 }
 
-/// The screen `app`'s conversation shows her, her phone's store `files`.
-fn shown(files: &Files, talk: &Talk, app: &str) -> Value {
+/// The screen `app`'s conversation shows her.
+fn shown(talk: &Talk, app: &str) -> Value {
     let phone = Phone::bundled().unwrap();
 
     serde_json::to_value(
         phone
-            .look(files, talk, app, "conversation", &now())
+            .look(&Files::default(), talk, app, "conversation", &now())
             .unwrap(),
     )
     .unwrap()
@@ -85,6 +85,7 @@ fn an_app_messages_come_in_shows_her_its_newest_twenty_with_the_day_and_time_whe
     let talk = Talk {
         apps: AppNames::new([("telegram", "Telegram")]),
         messages,
+        read: None,
     };
     let note = |text: &str| json!({"kind": "note", "text": text});
     let bubble = |number: u64| {
@@ -114,27 +115,24 @@ fn an_app_messages_come_in_shows_her_its_newest_twenty_with_the_day_and_time_whe
     // Telegram tells nobody whether a message was read.
     items.push(note("Delivered"));
 
+    assert_eq!(shown(&talk, "telegram"), json!({"items": items}));
     assert_eq!(
-        shown(&Files::default(), &talk, "telegram"),
-        json!({"items": items})
-    );
-    assert_eq!(
-        shown(&Files::default(), &talk, "messages"),
+        shown(&talk, "messages"),
         json!({"items": [{"kind": "text", "text": "No Messages"}]})
     );
 }
 
 /// What she sees under her newest message in Messages once the person read
-/// it or a later message, in any app, on a day that is not today: the day,
-/// as her screen writes it; and under one newer than any they read, that
-/// it was delivered.
+/// it or a later message of hers, in any app, on a day that is not today:
+/// the day, as her screen writes it; and under one newer than any they
+/// read, that it was delivered.
 #[test]
 fn messages_says_her_newest_was_read_on_the_day_the_person_read_it_or_a_later_one() {
-    let in_messages = |number: u64, text: &str| HistoryMessage {
+    let in_messages = |number: u64, text: &str| ChatMessage {
         app: "messages".to_owned(),
         ..said(number, text, 0)
     };
-    let talk = Talk {
+    let mut talk = Talk {
         apps: AppNames::new([("telegram", "Telegram")]),
         messages: vec![
             in_messages(1, "Morning."),
@@ -142,6 +140,7 @@ fn messages_says_her_newest_was_read_on_the_day_the_person_read_it_or_a_later_on
             in_messages(3, "Tea?"),
             said(5, "From Telegram.", 1),
         ],
+        read: None,
     };
     let screen = |under: &str| {
         json!({"items": [
@@ -154,18 +153,16 @@ fn messages_says_her_newest_was_read_on_the_day_the_person_read_it_or_a_later_on
     };
     // Friday noon in New York, the day before the moment the tests call now.
     let friday = Timestamp::new("2026-03-06T17:00:00.000Z").unwrap();
-    let read = |number: u64| Read {
-        message: MessageId::parse(&format!("conv_a.1:message-{}", number + 1)).unwrap(),
-        at: friday.clone(),
+    let read = |number: u64| {
+        Some((
+            MessageId::parse(&format!("conv_a:message-{}", number + 1)).unwrap(),
+            friday.clone(),
+        ))
     };
-    let mut files = Files::default();
 
-    read(1).keep(&mut files).unwrap();
-    assert_eq!(shown(&files, &talk, "messages"), screen("Delivered"));
+    talk.read = read(1);
+    assert_eq!(shown(&talk, "messages"), screen("Delivered"));
 
-    read(5).keep(&mut files).unwrap();
-    assert_eq!(
-        shown(&files, &talk, "messages"),
-        screen("Read Friday, March 6")
-    );
+    talk.read = read(5);
+    assert_eq!(shown(&talk, "messages"), screen("Read Friday, March 6"));
 }

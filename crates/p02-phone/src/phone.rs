@@ -480,7 +480,7 @@ impl Phone {
                 &Kept::read(files, app.id())?,
                 &self.listed(files)?.apps,
             )),
-            Runs::Chat => chat::screen(files, chats, app, now),
+            Runs::Chat => Ok(chat::screen(chats, app, now)),
         }
     }
 }

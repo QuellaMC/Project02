@@ -17,7 +17,7 @@ use p02_role_model::{
 use p02_shared::error_chain;
 use p02_store::{ConversationHistory, Summarizer, SummaryProvider};
 
-use crate::conversation::{Disk, Mind, Next, on_disk};
+use crate::turn_log::{Disk, Mind, Next, on_disk};
 
 /// The least a summary may hold, however small the window: anything less
 /// is too thin to continue from.
@@ -57,7 +57,7 @@ struct Summary {
 /// would no longer hold the whole of it, the summary naming her
 /// `character` and telling each of the person's lines as she reads it, by
 /// `clock`. What failed, in a sentence: a continuation not committed leaves
-/// the thread where it was, for the next completed turn to plan again.
+/// her turn log where it was, for the next completed turn to plan again.
 pub(crate) async fn rotate(
     disk: &mut Option<Disk>,
     event: &EventIdentity,
@@ -450,8 +450,7 @@ mod tests {
 
     use p02_contracts::{ConversationToolCall, ToolCallId, ToolRound};
     use p02_core::{
-        ConversationId, EventId, EventIdentity, MessageId, SessionId, TraceId, VisibleMessageRole,
-        VisibleText,
+        ConversationId, EventId, EventIdentity, MessageId, TraceId, VisibleMessageRole, VisibleText,
     };
     use p02_shared::Identifier;
     use serde_json::json;
@@ -513,7 +512,7 @@ mod tests {
     /// A history of up to a dozen turns over a few days, with tool rounds
     /// and moments of hers among them.
     fn history(random: &mut Random) -> Vec<ConversationTurn> {
-        let session = SessionId::new(ConversationId::new("conv_seed").unwrap(), NonZeroU64::MIN);
+        let chat = ConversationId::new("conv_1").unwrap();
         let mut number = 0;
         let mut message = |random: &mut Random, role| {
             number += 1;
@@ -524,7 +523,7 @@ mod tests {
             };
 
             VisibleMessage {
-                id: MessageId::new(session.clone(), NonZeroU64::new(number).unwrap()),
+                id: MessageId::new(chat.clone(), NonZeroU64::new(number).unwrap()),
                 role,
                 speaker_id: Identifier::new(speaker_id).unwrap(),
                 speaker_name: SpeakerName::new(speaker_name).unwrap(),
@@ -562,7 +561,6 @@ mod tests {
                     identity,
                     user_message,
                     source: None,
-                    written: None,
                     rang: Vec::new(),
                     tool_rounds,
                     final_replies,

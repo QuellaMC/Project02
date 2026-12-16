@@ -21,8 +21,9 @@ import type {Clock} from './thread-layout.ts';
 
 /** Health with nobody in it: what health says is no matter to her needs, only that it changed. */
 const emptyHealth: GatewayHealth = {
-  protocolVersion: 19,
+  protocolVersion: 21,
   homeRoot: '/home/person/.project02',
+  userDisplayName: 'Sam',
   config: {diagnostics: []},
   packages: {diagnostics: []},
   characters: [],
@@ -113,7 +114,6 @@ describe('her needs in the settings window', () => {
       characterId,
       conversationId: 'conv-1',
       status: 'completed',
-      committed: true,
     });
     const pages: readonly (SettingsPage | undefined)[] = [
       {kind: 'character', characterId: 'mira'},

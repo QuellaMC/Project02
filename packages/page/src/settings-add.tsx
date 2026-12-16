@@ -5,16 +5,15 @@
  * where the file was chosen from.
  */
 import type {WorldPreview} from '@project02/wire/contract';
+import {Face, Pictures} from './faces.tsx';
 import {worldOffered} from './her-world.ts';
 import {
   Cell,
-  Face,
   FileButton,
   Group,
   Label,
   MayGroup,
   PageHeader,
-  Pictures,
   SolidTile,
   Tile,
 } from './settings-controls.tsx';
