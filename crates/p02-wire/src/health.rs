@@ -84,8 +84,9 @@ pub struct CharacterSummary {
     /// version does, which the page keeps her picture by.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub portrait: Option<String>,
-    /// The language she speaks, when her settings say one: she and the
-    /// person read each other through a translator.
+    /// The language her settings say she speaks. A translator stands
+    /// between her and the person unless the person chose to read that
+    /// language too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<LanguageTag>,
     pub enabled: bool,

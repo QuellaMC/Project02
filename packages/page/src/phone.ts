@@ -1,14 +1,3 @@
-/**
- * Everything her phone's window shows, as one value, and every change to
- * it as a pure function of the previous value and one input: the daemon's
- * health, a read of her phone, a read of a view the person opened, the
- * person looking around, her conversation as the chat reads it, the
- * stream's coming and going and what it says of confirmations and of her
- * messages, what the window it is drawn in says of itself. Her phone's
- * session applies them and React reads the value; a reducer that changes
- * nothing returns the value it was given. Nothing here touches the DOM or
- * reads a clock, so the window's rules are tested in Node.
- */
 import type {
   ChatMessage,
   GatewayEvent,
@@ -100,8 +89,7 @@ export type PhoneState = Portraits & {
   readonly unread?: string | undefined;
   /**
    * Her asks to install an app that wait for the person, by the id of the
-   * confirmation that asks: the app's id in the App Store. The stream says
-   * them, and the daemon keeps none.
+   * confirmation that asks: the app's id in the App Store.
    */
   readonly asks: ReadonlyMap<string, string>;
   /** The window her phone is drawn in, when it has no frame of its own and the page draws one. */

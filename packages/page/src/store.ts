@@ -854,8 +854,7 @@ export function linesOnTheirWay(
 
 /**
  * A line a tab kept, as the browser gave it back: data, read as such, and
- * none unless it is a line. One kept without a state, by an earlier build,
- * is on its way.
+ * none unless it is a line.
  */
 export function keptLine(kept: unknown): PendingLine | undefined {
   if (typeof kept !== 'object' || kept === null) {
@@ -1078,8 +1077,6 @@ export function applyEvent(state: WebState, event: GatewayEvent): WebState {
     case 'turn_progress':
       return phoneUse(state, event);
     case 'turn_running': {
-      // The daemon's word on the turn replaces the tab's copy whole, and
-      // her writing again is her going on.
       const running = {
         ...state,
         turns: new Map(state.turns).set(event.conversationId, runningOf(event)),

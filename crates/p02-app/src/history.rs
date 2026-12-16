@@ -25,8 +25,6 @@ pub struct HistoryPage {
     pub limit: Option<String>,
 }
 
-/// The page `asked` of `chat`, the person's with `character`, as its log
-/// `state` holds it: refused for a cursor no page hands out.
 pub(crate) fn page(
     chat: &Conversation,
     character: Identifier,
@@ -74,9 +72,6 @@ pub(crate) fn newest(
     newest
 }
 
-/// The one reading of a page request, of a chat of `held` messages: how
-/// many messages, and where the page ends, one past its newest; none for a
-/// cursor no page hands out.
 fn read(asked: &HistoryPage, held: usize) -> Option<(usize, usize)> {
     let limit = match &asked.limit {
         None => DEFAULT_LIMIT,

@@ -1,10 +1,3 @@
-/**
- * What each page of the settings window shows, worked out from the views,
- * health and what is typed: which rows a card draws, which control a row
- * takes, the words a value is said in, the sidebar's values and dots, and
- * where each finding is said. The components draw what these say and
- * decide nothing of their own. Nothing here touches the DOM.
- */
 import type {
   AccessName,
   CharacterFeature,

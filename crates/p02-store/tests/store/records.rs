@@ -90,10 +90,10 @@ fn a_log_written_by_hand_reads_back_and_re_encodes_to_its_own_bytes() {
 }
 
 /// A moment's event keeps what rang on her phone, and one that says nothing
-/// of it, as every moment was recorded before her phone could ring, is a
-/// moment in which nothing rang; each writes back to its own bytes.
+/// of it is a moment in which nothing rang; each writes back to its own
+/// bytes.
 #[test]
-fn a_moment_s_event_keeps_what_rang_and_an_earlier_one_rang_nothing() {
+fn a_moment_s_event_keeps_what_rang_and_one_naming_none_rang_nothing() {
     let rang = |title: &str, body: Option<&str>, at: &str| Rang {
         app: "Clock".to_owned(),
         title: title.to_owned(),

@@ -225,8 +225,9 @@ export type CharacterSummary = { id: Identifier, displayName: SpeakerName,
  */
 portrait?: string, 
 /**
- * The language she speaks, when her settings say one: she and the
- * person read each other through a translator.
+ * The language her settings say she speaks. A translator stands
+ * between her and the person unless the person chose to read that
+ * language too.
  */
 language?: LanguageTag, enabled: boolean, 
 /**

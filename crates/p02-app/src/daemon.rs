@@ -272,8 +272,7 @@ struct Connected {
     bots: Vec<ConnectorBot>,
 }
 
-/// The daemon, held by what it owns without keeping it alive: a
-/// character's own settings, and a pairing request's deadline.
+/// The daemon, held by what it owns without keeping it alive.
 #[derive(Clone, Debug)]
 pub(crate) struct WeakDaemon(Weak<Inner>);
 
@@ -911,9 +910,9 @@ impl Daemon {
         }
     }
 
-    /// Her actor while it takes lines. Who runs is the reconciler's to say,
-    /// so the roster is not read to reach her: the next reconcile stops one
-    /// whose package left, and she is then no character to reach.
+    /// Who runs is the reconciler's to say, so the roster is not read to
+    /// reach her: the next reconcile stops one whose package left, and she
+    /// is then no character to reach.
     pub(crate) fn live(&self, id: &Identifier) -> Option<Arc<CharacterHandle>> {
         self.handle(id).filter(|handle| !handle.ended())
     }

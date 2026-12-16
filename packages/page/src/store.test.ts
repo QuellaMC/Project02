@@ -520,7 +520,7 @@ describe('web store', () => {
     expect([...linesOnTheirWay(state).keys()]).toEqual(['line-1', 'line-2']);
   });
 
-  it('reads a line a tab kept as it was kept, one an earlier build kept without a state as sending, and nothing that is no line', () => {
+  it('reads a line a tab kept as it was kept, one kept without a state as sending, and nothing that is no line', () => {
     const kept = {conversationId, characterId: 'mira', text: 'hello'};
 
     expect(keptLine({...kept, state: 'not_delivered'})).toEqual({

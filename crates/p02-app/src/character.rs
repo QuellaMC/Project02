@@ -327,10 +327,8 @@ struct Actor {
     her: Her,
     commands: mpsc::UnboundedReceiver<Command>,
     parts: Option<Parts>,
-    /// Since when she has been quiet in this run: since she was first in a
-    /// chat, her last turn ended, her boot found her in one, or her world
-    /// last said she was asleep when a moment of her own came due; none
-    /// while she is in no chat.
+    /// Since when she has been quiet in this run; none while she is in no
+    /// chat.
     quiet: Option<Instant>,
     /// The messages in her chats she has not read, which this run keeps: a
     /// restart after a turn the runtime failed is not a start.

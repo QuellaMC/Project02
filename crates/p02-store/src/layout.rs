@@ -1,5 +1,3 @@
-//! The names of everything a home holds, each spelled once.
-
 use std::fmt;
 
 pub(crate) const SCHEMA_FILE: &str = "schema.json";
@@ -7,10 +5,7 @@ pub(crate) const CONFIG_FILE: &str = "config.json";
 pub(crate) const CHATGPT_SIGN_IN_FILE: &str = "chatgpt-sign-in.json";
 pub(crate) const LOCKS_DIRECTORY: &str = ".locks";
 pub(crate) const CHARACTER_DATA_DIRECTORY: &str = "character-data";
-/// The chats, each a folder named by its conversation id. The code says
-/// "conversation" as every client does; the folder is `chats`, what the
-/// person sees, since `conversations` is where an earlier build kept them,
-/// left on disk.
+/// Not `conversations`: an earlier build kept its chats there, left on disk.
 pub(crate) const CHATS_DIRECTORY: &str = "chats";
 pub(crate) const CHAT_FILE: &str = "chat.json";
 pub(crate) const CHAT_LOG_FILE: &str = "log.jsonl";

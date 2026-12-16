@@ -20,7 +20,7 @@ pub struct Member {
 
 impl Member {
     /// The name the person goes by until they choose one: what the settings
-    /// default to, and what the prompt reads as no name at all.
+    /// default to.
     pub const DEFAULT_LOCAL_USER_NAME: &'static str = "You";
 
     /// The person's speaker id, `local-user` in every conversation.

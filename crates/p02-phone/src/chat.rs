@@ -36,11 +36,6 @@ const NONE_YET: &str = "No Messages";
 const ELLIPSIS: &str = "…";
 const DELIVERED: &str = "Delivered";
 
-/// What stands under `hers`, her newest message where her screen shows
-/// it, at `now`, after `read`, the newest message of hers the person read
-/// and when: `Read` and when, once that is this message or a later one, the
-/// time alone on the day it was read and the day otherwise, where the
-/// person is in her calendar, as her screen writes them.
 fn under((message, at): &(MessageId, Timestamp), hers: &ChatMessage, now: &Now) -> Option<String> {
     if *message < hers.message_id {
         return None;
