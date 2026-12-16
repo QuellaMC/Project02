@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod account;
 mod ai;
 mod app;

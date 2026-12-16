@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod access;
 mod capability;
 mod config;

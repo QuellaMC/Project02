@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 #[cfg(test)]
 mod contract;
 mod discovery;

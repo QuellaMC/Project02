@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod before_call;
 mod boundary;
 mod character_memory;

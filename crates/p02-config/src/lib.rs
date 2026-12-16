@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod activation;
 mod change;
 mod conceal;

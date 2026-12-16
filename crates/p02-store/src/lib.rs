@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod character_data;
 mod chatgpt;
 mod chats;

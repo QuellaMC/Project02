@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod bot;
 mod bot_api;
 mod cards;

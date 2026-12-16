@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod canonical_json;
 mod daemon_record;
 mod fs;

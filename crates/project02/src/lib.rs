@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod consent;
 mod flags;
 mod handover;
