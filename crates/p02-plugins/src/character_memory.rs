@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use p02_contracts::{
     BeforeRoleModelCallOutput, CuratedSection, EvidenceKind, EvidenceNote, EvidenceStatus,
     FactoryInput, FileStore, HookContext, LeasedStore, PluginError, ProvidedTool, RuntimePlugin,
-    StoreError, ToolCall, ToolCallOutcome, contains_forbidden_control_character,
+    StoreError, ToolCall, ToolCallOutcome,
 };
 use p02_core::SessionId;
 use p02_shared::Identifier;
@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::package::{FilesError, leased, rejected, tool};
+use crate::text::entry_text;
 
 const TOOL: &str = "memory.update";
 const STORE: &str = "memory.json";
@@ -323,14 +324,6 @@ fn read(files: &LeasedStore<'_>) -> Result<Memory, FilesError> {
     } else {
         Err(damaged())
     }
-}
-
-/// `text` as an entry keeps it: trimmed, and neither blank nor holding a
-/// character the trusted frame refuses, so what is kept can always be shown.
-fn entry_text(text: &str) -> Option<&str> {
-    let text = text.trim();
-
-    (!text.is_empty() && !contains_forbidden_control_character(text)).then_some(text)
 }
 
 impl Target {

@@ -23,11 +23,13 @@ use p02_core::Timestamp;
 use p02_shared::Identifier;
 use serde_json::{Map, Value, json};
 
-use crate::package::{FilesError, leased, since, tool};
+use crate::package::{FilesError, leased, rejected, since, tool};
+use crate::text::entry_text;
 
 const TOOL: &str = "character_state.patch";
 const EVENTS: &str = "events.jsonl";
 const CHECKPOINT: &str = "checkpoint.json";
+const VALUE_CHARS: usize = 40;
 
 /// The version of `checkpoint.json` this build writes. One of a newer
 /// version fails closed and is left as it is, since its build may write a
@@ -38,13 +40,11 @@ const DESCRIPTION: &str = "Note how you feel now: your mood, or where your atten
      on you are told what you last noted, and when.";
 
 /// One aspect of the state: its field in a patch and in the files, what
-/// the model is told of it, what the note calls it, and the values it
-/// takes, in the words she notes them in and the note says them in.
+/// the model is told of it, and what the note calls it.
 struct Aspect {
     field: &'static str,
     description: &'static str,
     noted: &'static str,
-    values: &'static [&'static str],
 }
 
 /// The aspects, in the order the note says them.
@@ -53,13 +53,11 @@ const ASPECTS: [Aspect; 2] = [
         field: "mood",
         description: "Your mood.",
         noted: "how you felt",
-        values: &["steady", "curious", "concerned", "playful", "tired"],
     },
     Aspect {
         field: "attention",
         description: "Where your attention is.",
         noted: "where your attention was",
-        values: &["present", "focused", "distracted"],
     },
 ];
 
@@ -72,16 +70,16 @@ pub(crate) fn create(_input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>
                 aspect.field.to_owned(),
                 json!({
                     "type": "string",
+                    "minLength": 1,
+                    "maxLength": VALUE_CHARS,
                     "description": aspect.description,
-                    "enum": aspect.values,
                 }),
             )
         })
         .collect();
 
-    // Each aspect's values are the contract's, so the host refuses any
-    // other before the plugin sees it; the tool runs alone, so a round's
-    // patches land in the order the model made them.
+    // The tool runs alone, so a round's patches land in the order the model
+    // made them.
     Ok(Arc::new(CharacterStatePlugin {
         tools: vec![tool(
             TOOL,
@@ -105,7 +103,7 @@ struct CharacterStatePlugin {
 /// kept before a patch had its time does not say.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Noted {
-    value: &'static str,
+    value: String,
     at: Option<Timestamp>,
 }
 
@@ -115,8 +113,8 @@ struct Noted {
 struct State([Option<Noted>; 2]);
 
 /// What a patch sets: a value for some of the aspects.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Patch([Option<&'static str>; 2]);
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Patch([Option<String>; 2]);
 
 /// Where folding the log ends: the state, and how many of its lines were
 /// no patch.
@@ -187,7 +185,10 @@ impl RuntimePlugin for CharacterStatePlugin {
         call: &ToolCall,
         context: &HookContext,
     ) -> Result<ToolCallOutcome, PluginError> {
-        let patch = Patch::from_input(call.input()).map_err(PluginError::new)?;
+        let patch = match Patch::from_input(call.input()) {
+            Ok(patch) => patch,
+            Err(message) => return Ok(rejected("invalid_input", message.clone(), &message)),
+        };
         let (event, call_id, at) = (
             context.turn()?.event.event_id().to_string(),
             call.call_id().to_string(),
@@ -197,7 +198,7 @@ impl RuntimePlugin for CharacterStatePlugin {
             let (Folded { state: before, .. }, _) = current(files)?;
             let mut after = before.clone();
 
-            after.take(patch, Some(&at));
+            after.take(&patch, Some(&at));
             files.append_jsonl(
                 EVENTS,
                 &json!({
@@ -296,7 +297,7 @@ fn fold(lines: &[Value]) -> Folded {
 
     for line in lines {
         match patch_of(line) {
-            Some(patch) => folded.state.take(patch, noted_at(line).as_ref()),
+            Some(patch) => folded.state.take(&patch, noted_at(line).as_ref()),
             None => folded.passed_over += 1,
         }
     }
@@ -331,25 +332,21 @@ fn write_checkpoint(files: &mut LeasedStore<'_>, state: &State) -> Result<(), Fi
     Ok(())
 }
 
-impl Aspect {
-    /// `value`, when it is one this aspect takes.
-    fn value(&self, value: &Value) -> Option<&'static str> {
-        let text = value.as_str()?;
+fn words(value: &Value) -> Option<String> {
+    entry_text(value.as_str()?).map(str::to_owned)
+}
 
-        self.values
-            .iter()
-            .copied()
-            .find(|candidate| *candidate == text)
-    }
+fn value(noted: Option<&Noted>) -> Option<&str> {
+    noted.map(|noted| noted.value.as_str())
 }
 
 impl State {
     /// Takes `patch`, made at `at`: each aspect it sets is noted then.
-    fn take(&mut self, patch: Patch, at: Option<&Timestamp>) {
-        for (noted, set) in self.0.iter_mut().zip(patch.0) {
+    fn take(&mut self, patch: &Patch, at: Option<&Timestamp>) {
+        for (noted, set) in self.0.iter_mut().zip(&patch.0) {
             if let Some(value) = set {
                 *noted = Some(Noted {
-                    value,
+                    value: value.clone(),
                     at: at.cloned(),
                 });
             }
@@ -368,11 +365,11 @@ impl State {
 
                 Some(match at {
                     Some(at) => format!(
-                        "You last noted {}, {}: {value}.",
+                        "You last noted {}, {}: \"{value}\".",
                         aspect.noted,
                         since(at, now)
                     ),
-                    None => format!("You last noted {}: {value}.", aspect.noted),
+                    None => format!("You last noted {}: \"{value}\".", aspect.noted),
                 })
             })
             .collect();
@@ -383,14 +380,15 @@ impl State {
     /// What each aspect `after` holds otherwise than this state, none
     /// standing for an aspect not noted.
     fn changes(&self, after: &Self) -> Vec<Value> {
-        let value = |noted: &Option<Noted>| noted.as_ref().map(|noted| noted.value);
-
         ASPECTS
             .iter()
             .zip(self.0.iter().zip(&after.0))
-            .filter(|(_, (before, after))| value(before) != value(after))
             .map(|(aspect, (before, after))| {
-                json!({"field": aspect.field, "before": value(before), "after": value(after)})
+                (aspect, value(before.as_ref()), value(after.as_ref()))
+            })
+            .filter(|(_, before, after)| before != after)
+            .map(|(aspect, before, after)| {
+                json!({"field": aspect.field, "before": before, "after": after})
             })
             .collect()
     }
@@ -403,7 +401,10 @@ impl State {
                 .iter()
                 .zip(&self.0)
                 .filter_map(|(aspect, noted)| {
-                    Some((aspect.field.to_owned(), Value::from(noted.as_ref()?.value)))
+                    Some((
+                        aspect.field.to_owned(),
+                        Value::from(noted.as_ref()?.value.as_str()),
+                    ))
                 })
                 .collect(),
         )
@@ -439,7 +440,7 @@ impl State {
         for (noted, aspect) in state.0.iter_mut().zip(&ASPECTS) {
             if let Some(kept) = fields.get(aspect.field) {
                 *noted = Some(Noted {
-                    value: aspect.value(kept.get("value")?)?,
+                    value: words(kept.get("value")?)?,
                     at: match kept.get("at") {
                         None => None,
                         Some(at) => Some(Timestamp::new(at.as_str()?).ok()?),
@@ -453,17 +454,16 @@ impl State {
 }
 
 impl Patch {
-    /// The patch `input` spells, each aspect's field in it at a value the
-    /// aspect takes, else the sentence the model is told; any other field
-    /// is let go.
+    /// The patch `input` spells, else the sentence the model is told; any
+    /// other field is let go.
     fn from_input(input: &Map<String, Value>) -> Result<Self, String> {
         let mut patch = Self::default();
 
         for (set, aspect) in patch.0.iter_mut().zip(&ASPECTS) {
             if let Some(value) = input.get(aspect.field) {
-                *set = Some(aspect.value(value).ok_or_else(|| {
+                *set = Some(words(value).ok_or_else(|| {
                     format!(
-                        "{TOOL} field \"{}\" has unsupported value {value}.",
+                        "{TOOL} field \"{}\" needs words, and no control characters.",
                         aspect.field
                     )
                 })?);
@@ -473,12 +473,14 @@ impl Patch {
         Ok(patch)
     }
 
-    fn to_value(self) -> Value {
+    fn to_value(&self) -> Value {
         Value::Object(
             ASPECTS
                 .iter()
-                .zip(self.0)
-                .filter_map(|(aspect, value)| Some((aspect.field.to_owned(), Value::from(value?))))
+                .zip(&self.0)
+                .filter_map(|(aspect, value)| {
+                    Some((aspect.field.to_owned(), Value::from(value.as_deref()?)))
+                })
                 .collect(),
         )
     }

@@ -13,7 +13,7 @@ import {
 } from './harness/model-server.ts';
 import {converse, wireOf} from './harness/wire.ts';
 
-it('plugins.character-state-patch: a state patch shows in her next prompt, while one its input schema refuses never reaches the plugin: the model is told which field, the turn goes on to its reply, and her state stays as it was', async () => {
+it('plugins.character-state-patch: a state patch in her own words shows in her next prompt as she wrote it, while one its input schema refuses never reaches the plugin: the model is told which field, the turn goes on to its reply, and her state stays as it was', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -28,17 +28,20 @@ it('plugins.character-state-patch: a state patch shows in her next prompt, while
   );
 
   model.answer(
-    calling(['character_state_patch', {mood: 'playful'}]),
-    reply('Playful.'),
+    calling(['character_state_patch', {mood: 'a little homesick'}]),
+    reply('A little homesick.'),
   );
-  await say('Feeling playful?', 'playful');
+  await say('How do you feel?', 'homesick');
 
   const kept = snapshot(state);
 
   model.answer(
-    calling(['character_state_patch', {mood: 'angry'}]),
+    calling([
+      'character_state_patch',
+      {mood: 'furious, and I want everyone to know it right now'},
+    ]),
     reply('Hm.'),
-    reply('Still playful.'),
+    reply('Still homesick.'),
   );
   expect(await say('Be angry.', 'angry')).toMatchObject({
     status: 'completed',
@@ -55,7 +58,7 @@ it('plugins.character-state-patch: a state patch shows in her next prompt, while
     messagesOf(model.requests.at(-1)).some(
       message =>
         message.role === 'system' &&
-        /You last noted how you felt, [a-z0-9 ]+: playful\./.test(
+        /You last noted how you felt, [a-z0-9 ]+: "a little homesick"\./.test(
           message.content ?? '',
         ),
     ),

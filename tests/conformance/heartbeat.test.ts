@@ -373,7 +373,7 @@ it("heartbeat.tools: a moment in which she uses a tool and says nothing ends wit
     messagesOf(prompt).some(
       message =>
         message.role === 'system' &&
-        /You last noted how you felt, [a-z0-9 ]+: curious\./.test(
+        /You last noted how you felt, [a-z0-9 ]+: "curious"\./.test(
           message.content ?? '',
         ),
     ),

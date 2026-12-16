@@ -1,5 +1,7 @@
 use std::borrow::Cow;
 
+use p02_contracts::contains_forbidden_control_character;
+
 pub(crate) const ELLIPSIS: &str = "...";
 
 /// What a kept character may cost on average: the most a character of the
@@ -28,4 +30,10 @@ pub(crate) fn excerpt(text: &str, max_chars: usize) -> Cow<'_, str> {
         .unwrap_or(0);
 
     Cow::Owned(format!("{}{ELLIPSIS}", &text[..end]))
+}
+
+pub(crate) fn entry_text(text: &str) -> Option<&str> {
+    let text = text.trim();
+
+    (!text.is_empty() && !contains_forbidden_control_character(text)).then_some(text)
 }
