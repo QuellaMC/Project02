@@ -24,6 +24,7 @@
           "description": "The tone she writes in. She can ask you to change it; a change you approve takes effect at once.",
           "secret": false,
           "valueType": "string",
+          "defaultValue": "neutral",
           "allowedValues": ["neutral", "warm", "formal", "playful", "pirate"],
           "choices": {
             "neutral": "Neutral",

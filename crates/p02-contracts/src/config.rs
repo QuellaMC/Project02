@@ -157,7 +157,7 @@ impl ConfigField {
     /// manifest's default and every authored value meet this one judge.
     #[must_use]
     pub fn accepts(&self, value: &Value) -> bool {
-        if self.secret && value.as_str().is_none_or(|text| text.trim().is_empty()) {
+        if self.secret && text(Some(value)).is_none() {
             return false;
         }
 
@@ -191,9 +191,18 @@ impl ConfigField {
     }
 }
 
+/// A blank text sets nothing.
+#[must_use]
+pub fn text(value: Option<&Value>) -> Option<&str> {
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+}
+
 /// The values a plugin's config resolved to, by field name: an authored
-/// value its field accepts, or the field's default. A field with neither is
-/// absent.
+/// value its field accepts, unless it is a blank text, or the field's
+/// default. A field with neither is absent.
 #[derive(Clone, PartialEq)]
 pub struct ResolvedConfig(BTreeMap<String, Value>);
 
@@ -211,6 +220,7 @@ impl ResolvedConfig {
                     authored
                         .get(field.name().as_str())
                         .filter(|value| field.accepts(value))
+                        .filter(|value| !value.is_string() || text(Some(value)).is_some())
                         .or_else(|| field.default_value())
                         .map(|value| (field.name().as_str().to_owned(), value.clone()))
                 })

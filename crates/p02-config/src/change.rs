@@ -12,7 +12,7 @@ use p02_store::{Home, StorageError};
 use p02_wire::{ChangeOutcome, ChangeRefusal, ConfigChange, ConfigTarget, Namespace, Operation};
 use serde_json::{Map, Value};
 
-use crate::declaration::{Declared, Sections, Target, expectation, outside_scope};
+use crate::declaration::{Declared, Sections, Target, invalid_value, outside_scope};
 use crate::document::{Document, Read};
 use crate::host::{HostField, host_field, host_fields};
 use crate::materialize::merged_overlay;
@@ -290,17 +290,7 @@ fn field_edit<'s>(
     if let Some(value) = value
         && !field.accepts(value)
     {
-        return Err(if field.secret() {
-            format!(
-                "Secret config field \"{name}\" of \"{id}\" must be a non-blank string; unset it \
-                 to remove it."
-            )
-        } else {
-            format!(
-                "Config field \"{name}\" of \"{id}\" must be {}.",
-                expectation(field)
-            )
-        });
+        return Err(invalid_value(id, field));
     }
 
     Ok(Edit::Field {

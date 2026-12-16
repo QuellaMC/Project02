@@ -65,9 +65,8 @@ export function controlOf(field: Field): Control {
 /**
  * What a menu of a field's values offers: each it allows, else each it
  * suggests, in its words, then the value in effect when it is none of
- * them, so a value typed in, or one kept that the field no longer takes,
- * is one of the choices, in the words `named` gives it: as it is, unless
- * another name says it better.
+ * them, so a value typed in is one of the choices, in the words `named`
+ * gives it: as it is, unless another name says it better.
  */
 export function menuChoices(
   field: Field,

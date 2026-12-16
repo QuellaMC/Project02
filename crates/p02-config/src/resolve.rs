@@ -17,7 +17,9 @@ use serde_json::{Map, Value, json};
 
 use crate::activation;
 use crate::conceal::conceal_document;
-use crate::declaration::{Declared, Layer, Sections, Target, authorable, outside_scope};
+use crate::declaration::{
+    Declared, Layer, Sections, Target, authorable, invalid_value, outside_scope,
+};
 use crate::document::{Document, Read, Stanza, ignored_key, unknown};
 use crate::host::{HostSettings, chosen_world, host_fields};
 use crate::materialize::merged_overlay;
@@ -765,15 +767,9 @@ fn judge(
         diagnostics.push(
             layers.found_in(
                 *layer,
-                Diagnostic::error(
-                    Code::ValueInvalid,
-                    format!(
-                        "Config field \"{name}\" of \"{id}\" must be {}.",
-                        crate::declaration::expectation(field.declaration)
-                    ),
-                )
-                .at(declared.field_path(name))
-                .on_field(namespace, id, name),
+                Diagnostic::error(Code::ValueInvalid, invalid_value(id, field.declaration))
+                    .at(declared.field_path(name))
+                    .on_field(namespace, id, name),
             ),
         );
     }

@@ -340,18 +340,11 @@ impl MiraSettings {
 
 impl ConfigControl for MiraSettings {
     fn inspect(&self, plugin: &Identifier) -> Result<PluginSettings, ReadConfigError> {
-        self.read(|resolution| {
-            let section = resolution
+        self.read(|resolution| PluginSettings {
+            fingerprint: resolution.fingerprint().clone(),
+            section: resolution
                 .section_view(Namespace::Plugins, plugin.as_str())
-                .unwrap();
-            let Value::Object(section) = serde_json::to_value(&section).unwrap() else {
-                panic!("a section is an object");
-            };
-
-            PluginSettings {
-                fingerprint: resolution.fingerprint().clone(),
-                section,
-            }
+                .unwrap(),
         })
     }
 

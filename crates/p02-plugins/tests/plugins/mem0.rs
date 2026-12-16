@@ -807,6 +807,16 @@ fn the_check_says_what_the_settings_lack_and_never_echoes_a_malformed_address() 
 
         assert_eq!(mem0::check_setup(&config), Err(sentence), "{settings}");
     }
+
+    let local = json!({"backend": "oss", "ossLlmBaseUrl": "http://localhost:11434/v1"});
+
+    assert_eq!(
+        mem0::check_setup(&ResolvedConfig::resolve(
+            manifest.config(),
+            local.as_object().unwrap()
+        )),
+        Ok(())
+    );
 }
 
 #[tokio::test]

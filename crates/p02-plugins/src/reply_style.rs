@@ -6,35 +6,19 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use p02_contracts::{
-    BeforeRoleModelCallOutput, ConfigField, ContextItem, ContextItemKind, EvidenceKind,
-    EvidenceNote, EvidenceStatus, FactoryInput, HookContext, PluginError, RuntimePlugin,
+    BeforeRoleModelCallOutput, ContextItem, ContextItemKind, EvidenceKind, EvidenceNote,
+    EvidenceStatus, FactoryInput, HookContext, PluginError, RuntimePlugin, text,
 };
 use p02_shared::Identifier;
-use serde_json::Value;
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "a factory's signature is the contract's, whether or not it can fail"
+)]
 pub(crate) fn create(input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> {
-    let text = |field: &str| {
-        input
-            .config()
-            .value(field)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-    };
-    // A tone unset, or one its field refuses, is the first the manifest
-    // allows.
-    let tone = text("tone")
-        .or_else(|| {
-            input
-                .manifest()
-                .config()
-                .field("tone")
-                .and_then(ConfigField::allowed_values)
-                .and_then(<[String]>::first)
-                .map(String::as_str)
-        })
-        .ok_or_else(|| PluginError::new("reply-style declares the tones it speaks in"))?;
-    let signoff = text("signoff")
+    let config = input.config();
+    let tone = text(config.value("tone")).expect("tone has a default in its manifest");
+    let signoff = text(config.value("signoff"))
         .map(|signoff| format!(" End everything you say with the exact signoff \"{signoff}\"."))
         .unwrap_or_default();
 

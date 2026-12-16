@@ -100,6 +100,14 @@ pub(crate) fn outside_scope(id: &str, field: Option<&str>, layer: Layer) -> Stri
     }
 }
 
+pub(crate) fn invalid_value(id: &str, field: &ConfigField) -> String {
+    format!(
+        "Config field \"{}\" of \"{id}\" must be {}.",
+        field.name(),
+        expectation(field)
+    )
+}
+
 /// What a value of `field` must be, as a sentence says it after "must be".
 pub(crate) fn expectation(field: &ConfigField) -> String {
     if let Some(allowed) = field.allowed_values() {

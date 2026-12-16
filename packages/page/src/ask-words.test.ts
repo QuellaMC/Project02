@@ -62,9 +62,15 @@ function change(
   fieldName: string,
   before: JsonValue | undefined,
   after: JsonValue | undefined,
+  byDefault?: JsonValue,
 ): Readonly<Record<string, JsonValue>> {
   const held = (value: JsonValue | undefined) =>
-    value === undefined ? {configured: false} : {configured: true, value};
+    value === undefined
+      ? {
+          configured: false,
+          ...(byDefault === undefined ? {} : {value: byDefault}),
+        }
+      : {configured: true, value};
 
   return {
     kind: 'runtime_plugin_config_change',
@@ -244,17 +250,17 @@ describe('what the card that asks says', () => {
     const said = (preview: Readonly<Record<string, JsonValue>>) =>
       confirmationWords(pending(preview), 'Mira', hers);
 
-    expect(said(change('tone', undefined, 'warm'))).toMatchObject({
+    expect(said(change('tone', undefined, 'warm', 'neutral'))).toMatchObject({
       tile: {icon: 'bubble', tint: 'mint'},
       asker: {id: 'mira', name: 'Mira'},
       title: 'Mira wants to change her Reply Style',
-      sentence: 'Tone: not set → Warm.',
+      sentence: 'Tone: Neutral → Warm.',
     });
     expect(said(change('tone', 'playful', 'warm')).sentence).toBe(
       'Tone: Playful → Warm.',
     );
-    expect(said(change('tone', 'warm', undefined)).sentence).toBe(
-      'Tone: Warm → not set.',
+    expect(said(change('tone', 'warm', undefined, 'neutral')).sentence).toBe(
+      'Tone: Warm → Neutral.',
     );
     expect(said(change('signoff', undefined, 'Love, Mira.')).sentence).toBe(
       'Sign-Off: not set → Love, Mira.',
@@ -314,7 +320,6 @@ describe('what the card that asks says', () => {
     for (const unread of [
       install(),
       {...change('tone', undefined, 'warm'), fieldName: 1},
-      {...change('tone', undefined, 'warm'), after: {configured: true}},
       {...change('tone', undefined, 'warm'), before: 'warm'},
     ]) {
       expect(settingAskOf(unread)).toBeUndefined();

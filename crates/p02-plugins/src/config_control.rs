@@ -2,8 +2,8 @@ use std::fmt;
 
 use p02_contracts::PluginError;
 use p02_shared::{Fingerprint, Identifier};
-use p02_wire::ActivationStatus;
-use serde_json::{Map, Value};
+use p02_wire::{ActivationStatus, SectionView};
+use serde_json::Value;
 
 /// The settings of the character a plugin host serves, as the host's own
 /// plugin reads and changes them. The host's caller supplies it. Every call
@@ -39,15 +39,13 @@ pub trait ConfigControl: Send + Sync + fmt::Debug {
 }
 
 /// One plugin's section of a character's settings.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug)]
 pub struct PluginSettings {
     /// The fingerprint of her settings, which a change to them presents.
     pub fingerprint: Fingerprint,
-    /// The section as her settings screen shows it: its activation, each
-    /// field's declaration with what her own settings hold and what is in
-    /// effect, a secret's value as `[redacted]`, and the findings about
-    /// it.
-    pub section: Map<String, Value>,
+    /// The section as her settings screen shows it, a secret's value as
+    /// `[redacted]`.
+    pub section: SectionView,
 }
 
 /// A change of one field: set to `value`, or unset when there is none,

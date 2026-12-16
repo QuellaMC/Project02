@@ -3,7 +3,7 @@
 
 use p02_config::connector_config_view;
 use p02_wire::{ConfigChange, PlanAccount};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::support::{World, document, field, findings, home, host_field, of, section};
 
@@ -33,7 +33,9 @@ fn her_view_shows_the_homes_values_in_effect_her_own_as_authored_and_her_package
         ))
         .write_overlay(
             "mira",
-            &document(json!({"project02": {"enabled": false, "contextWindowTokens": 4096}})),
+            &document(json!({
+                "project02": {"enabled": false, "contextWindowTokens": 4096, "translationTone": 7},
+            })),
         );
 
     let view = world.view(&of("mira"));
@@ -46,6 +48,7 @@ fn her_view_shows_the_homes_values_in_effect_her_own_as_authored_and_her_package
             field["effective"]["value"].clone(),
         )
     };
+    let refused = host_field(&view, "translationTone");
     let state = section(&view, "plugins", "character-state").unwrap();
 
     assert_eq!(
@@ -62,6 +65,13 @@ fn her_view_shows_the_homes_values_in_effect_her_own_as_authored_and_her_package
             json!({"configured": true, "value": 4096}),
             json!("character"),
             json!(4096)
+        )
+    );
+    assert_eq!(
+        (&refused["authored"], &refused["effective"]),
+        (
+            &json!({"configured": true, "value": 7}),
+            &json!({"name": "translationTone", "secret": false, "source": "config", "resolved": false})
         )
     );
     assert_ne!(view["fingerprint"], world.view(&home())["fingerprint"]);
@@ -369,14 +379,12 @@ fn no_secret_reaches_a_view_a_report_or_a_debug_rendering_but_as_redacted() {
     let home_view = world.view(&home());
     let mira_view = world.view(&of("mira"));
     let report = serde_json::to_value(world.resolve(&of("mira")).report(&world.home)).unwrap();
+    let reported = &report["runtimeConfig"]["project02"]["config"];
     let telegram = section(&home_view, "connectors", "telegram").unwrap();
 
     for key in ["nvidiaApiKey", "openaiApiKey", "anthropicApiKey"] {
-        assert_eq!(
-            host_field(&home_view, key)["effective"]["value"],
-            "[redacted]"
-        );
-        assert_eq!(report["runtimeConfig"]["project02"][key], "[redacted]");
+        assert_eq!(reported[key], host_field(&home_view, key)["effective"]);
+        assert_eq!(reported[key]["value"], "[redacted]");
     }
 
     assert_eq!(
@@ -554,6 +562,13 @@ fn inspect_reports_where_the_settings_come_from_the_host_values_and_each_connect
     world.write_overlay("mira", &document(json!({"project02": {"language": "ja"}})));
 
     let report = serde_json::to_value(world.resolve(&of("mira")).report(&world.home)).unwrap();
+    let project02 = &report["runtimeConfig"]["project02"];
+    let in_effect: Map<String, Value> = project02["config"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter_map(|(name, field)| Some((name.clone(), field.get("value")?.clone())))
+        .collect();
     let telegram = &report["connectors"][0];
 
     assert_eq!(report["runtimeConfig"]["source"], "path");
@@ -562,11 +577,20 @@ fn inspect_reports_where_the_settings_come_from_the_host_values_and_each_connect
         world.home_document().display().to_string()
     );
     assert_eq!(
-        report["runtimeConfig"]["project02"],
+        json!([
+            project02["storeRoot"],
+            project02["character"],
+            project02["config"]["openaiApiKey"],
+        ]),
+        json!([
+            world.root().display().to_string(),
+            "mira",
+            {"name": "openaiApiKey", "secret": true, "source": "config", "resolved": true, "value": "[redacted]"},
+        ])
+    );
+    assert_eq!(
+        Value::Object(in_effect),
         json!({
-            "storeRoot": world.root().display().to_string(),
-            "character": "mira",
-            "enabled": true,
             "userDisplayName": "You",
             "userLanguage": "de",
             "roleModelProvider": "openai",
@@ -577,7 +601,8 @@ fn inspect_reports_where_the_settings_come_from_the_host_values_and_each_connect
             "translatorProvider": "anthropic",
             "keeperProvider": "nvidia",
             "contextWindowTokens": 4096,
-            "heartbeatMinutes": 5,
+            "enabled": true,
+            "heartbeat": "5m",
             "language": "ja",
         })
     );

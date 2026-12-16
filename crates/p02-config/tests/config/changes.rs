@@ -271,7 +271,6 @@ fn her_translation_notes_are_refused_past_their_rules_and_taken_at_their_edges()
         words(json!([pair("", "Darling")])),
         words(json!([pair(&"語".repeat(201), "Darling")])),
         words(json!(vec![pair("ダーリン", "Darling"); 101])),
-        tone(json!("Playful.\n")),
         tone(json!("x".repeat(1001))),
         tone(json!("")),
     ] {

@@ -647,7 +647,7 @@ test("page.confirmation-card: her ask to change one of her settings waits on a c
   await page.goto(daemon.url);
   model.answer(await asksForTone(wire, 'warm'), reply('Warmly, then.'));
   await send(page, 'Be warm.');
-  await expect(card).toHaveAccessibleDescription('Tone: not set → Warm.');
+  await expect(card).toHaveAccessibleDescription('Tone: Neutral → Warm.');
   await allowOn(card);
   await expect(replies).toHaveText(['Warmly, then.']);
   await expect(card).toHaveCount(0);

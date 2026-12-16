@@ -159,7 +159,7 @@ fn a_hand_written_document_keeps_every_value_its_fields_take() {
         ),
         (
             Some(RoleModelProvider::Openai),
-            Some("  sk-as typed  "),
+            Some("sk-as typed"),
             "gpt-5.6-terra"
         )
     );
@@ -180,7 +180,7 @@ fn a_hand_written_document_keeps_every_value_its_fields_take() {
             .map(p02_shared::BaseUrl::as_str),
         Some("https://nim.example.test/v1")
     );
-    assert_eq!(host.nvidia_api_key.as_deref(), Some("  nvapi-as typed  "));
+    assert_eq!(host.nvidia_api_key.as_deref(), Some("nvapi-as typed"));
     assert_eq!(
         host_field(&world.view(&home()), "userDisplayName")["effective"]["value"],
         "  Robin  "

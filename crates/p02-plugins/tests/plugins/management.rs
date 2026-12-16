@@ -200,7 +200,9 @@ async fn an_approved_update_is_written_to_her_overlay_and_bound_to_the_fingerpri
     let home_settings = read_file(&home.path(SettingsDocument::Home)).unwrap();
     let person = Person::approving();
     let host = home.mira(person.clone());
-    let read = home.fingerprint();
+    let inspect = json!({"pluginId": "reply-style"});
+    let shown = ask(&host, "runtime.plugin.config", inspect).await;
+    let read = output(&shown)["fingerprint"].as_str().unwrap().to_owned();
     let set = json!({"operation": "set", "value": "formal"});
     let applied = ask(&host, "runtime.plugin.config.update", update(&read, &set)).await;
 
@@ -212,7 +214,7 @@ async fn an_approved_update_is_written_to_her_overlay_and_bound_to_the_fingerpri
             "fieldName": "tone",
             "operation": "set",
             "expectedFingerprint": read,
-            "before": {"configured": false},
+            "before": {"configured": false, "value": "neutral"},
             "after": {"configured": true, "value": "formal"},
         })
         .as_object()
@@ -285,7 +287,10 @@ async fn an_unset_is_shown_as_an_unset_and_leaves_the_field_to_the_settings_bene
         preview["before"],
         json!({"configured": true, "value": "formal"})
     );
-    assert_eq!(preview["after"], json!({"configured": false}));
+    assert_eq!(
+        preview["after"],
+        json!({"configured": false, "value": "neutral"})
+    );
     assert_eq!(output(&unset)["operation"], "unset");
     assert_eq!(reply_style(&home), Value::Null);
 }
@@ -337,7 +342,7 @@ async fn a_secret_of_her_own_settings_is_shown_to_the_model_only_as_redacted() {
 
     assert_eq!(
         json!([
-            key["sensitive"],
+            key["secret"],
             key["authored"]["value"],
             key["effective"]["value"]
         ]),

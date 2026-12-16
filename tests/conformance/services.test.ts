@@ -750,7 +750,12 @@ it("services.key-never-shown: the OpenAI API's key and the Claude API's are in n
   expect(await report.exit(), report.stderr()).toBe(0);
   expect(JSON.parse(report.stdout())).toMatchObject({
     runtimeConfig: {
-      project02: {openaiApiKey: '[redacted]', anthropicApiKey: '[redacted]'},
+      project02: {
+        config: {
+          openaiApiKey: {value: '[redacted]'},
+          anthropicApiKey: {value: '[redacted]'},
+        },
+      },
     },
   });
 

@@ -149,7 +149,7 @@ pub struct Authored {
 
 /// The value in effect: authored in a document, `config`; the declared
 /// default, `default`; or none, `missing`. A refused value is in effect
-/// unresolved, its value shown unless it is a secret's.
+/// unresolved, with no value.
 #[derive(Debug, Serialize, JsonSchema, TS)]
 #[ts(optional_fields)]
 pub struct EffectiveView {

@@ -46,10 +46,15 @@ it("inspect.session-records: inspect --session prints the session's records as i
   ).toEqual(sessionLog(home, 'mira', session));
 });
 
-it('inspect.secrets-redacted: the settings report shows every key and token the settings hold only as [redacted], never its value', async () => {
+it('inspect.secrets-redacted: the settings report shows every key and token the settings hold only as [redacted], never its value, and an address they refuse for the password in it not at all', async () => {
   const home = createHome({
     'config.json': configJson({
-      project02: {nvidiaApiKey: 'nvapi-home-secret'},
+      project02: {
+        openaiApiKey: 'sk-home-secret',
+        anthropicApiKey: 'sk-ant-home-secret',
+        nvidiaApiKey: 'nvapi-home-secret',
+        nvidiaBaseUrl: 'https://me:address-home-secret@nim.example.test/v1',
+      },
       connectors: {
         telegram: {config: {managementBotToken: '123456:home-secret'}},
       },
@@ -67,7 +72,7 @@ it('inspect.secrets-redacted: the settings report shows every key and token the 
   expect(await run.exit(), run.stderr()).toBe(0);
   expect(run.stdout()).toContain('[redacted]');
   expect(run.stdout()).not.toMatch(
-    /nvapi-home-secret|123456:home-secret|654321:mira-secret/u,
+    /sk-home-secret|sk-ant-home-secret|nvapi-home-secret|address-home-secret|123456:home-secret|654321:mira-secret/u,
   );
 });
 
