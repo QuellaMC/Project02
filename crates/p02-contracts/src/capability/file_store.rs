@@ -235,8 +235,9 @@ pub use fake::{MemoryFiles, MemoryStore};
 mod fake {
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use std::sync::{Mutex, MutexGuard};
 
+    use p02_shared::lock;
     use serde_json::Value;
 
     use super::{FileStoreBackend, LeasedFiles, StoreError};
@@ -304,10 +305,6 @@ mod fake {
     }
 
     impl MemoryStore {
-        fn files(&self) -> MutexGuard<'_, MemoryFiles> {
-            self.files.lock().unwrap_or_else(PoisonError::into_inner)
-        }
-
         #[must_use]
         pub fn leases(&self) -> usize {
             self.leases.load(Ordering::SeqCst)
@@ -315,10 +312,7 @@ mod fake {
 
         #[must_use]
         pub fn waited_until(&self) -> Option<std::time::Instant> {
-            *self
-                .waited_until
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+            *lock(&self.waited_until)
         }
     }
 
@@ -328,11 +322,8 @@ mod fake {
             deadline: std::time::Instant,
         ) -> Result<Box<dyn LeasedFiles + '_>, StoreError> {
             self.leases.fetch_add(1, Ordering::SeqCst);
-            *self
-                .waited_until
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(deadline);
-            Ok(Box::new(self.files()))
+            *lock(&self.waited_until) = Some(deadline);
+            Ok(Box::new(lock(&self.files)))
         }
     }
 

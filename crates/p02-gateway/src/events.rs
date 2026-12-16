@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::fmt;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -18,6 +18,7 @@ use hyper::body::Frame;
 use p02_app::{Daemon, Presence};
 use p02_config::Connector;
 use p02_core::ConversationId;
+use p02_shared::lock;
 use p02_wire::{Event, ProtocolVersion, Ready, RunningTurn};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -124,7 +125,7 @@ impl Streams {
     ) -> Option<Response> {
         let shared = &self.0;
         let presence = {
-            let hub = shared.hub();
+            let hub = lock(&shared.hub);
 
             if hub.closed {
                 return None;
@@ -193,7 +194,7 @@ impl Streams {
 
         loop {
             let read_after = {
-                let mut hub = shared.hub();
+                let mut hub = lock(&shared.hub);
 
                 hub.catch_up(&shared.run);
                 hub.tail.latest
@@ -202,7 +203,7 @@ impl Streams {
             let confirmations = shared.daemon.pending_confirmations();
             let pairings = shared.daemon.pending_pairings();
             let chats = shared.daemon.chat_summaries();
-            let mut hub = shared.hub();
+            let mut hub = lock(&shared.hub);
 
             if hub.closed {
                 return None;
@@ -247,18 +248,13 @@ impl fmt::Debug for Streams {
     }
 }
 
-impl Shared {
-    fn hub(&self) -> MutexGuard<'_, Hub> {
-        self.hub.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
 /// Takes every event as it is announced into the streams, until the close:
 /// then what was announced before it is numbered and handed out, and the
 /// streams end.
 async fn pump(shared: Arc<Shared>) {
     loop {
-        let framed = std::future::poll_fn(|context| shared.hub().frame_next(&shared.run, context));
+        let framed =
+            std::future::poll_fn(|context| lock(&shared.hub).frame_next(&shared.run, context));
 
         tokio::select! {
             biased;
@@ -269,7 +265,7 @@ async fn pump(shared: Arc<Shared>) {
         }
     }
 
-    let mut hub = shared.hub();
+    let mut hub = lock(&shared.hub);
 
     hub.catch_up(&shared.run);
     hub.closed = true;
@@ -536,7 +532,7 @@ mod tests {
             .into_body();
         let opened = Instant::now();
         let burst = |frames: usize| {
-            let mut hub = streams.0.hub();
+            let mut hub = lock(&streams.0.hub);
             let event = Event::PhoneChanged {
                 character_id: Identifier::new("mira").unwrap(),
             };
@@ -568,7 +564,7 @@ mod tests {
         assert!(!connected(&daemon, telegram).await);
 
         burst(1);
-        assert_eq!(streams.0.hub().open.len(), 1);
+        assert_eq!(lock(&streams.0.hub).open.len(), 1);
 
         let handed = take(&mut stalled).await.unwrap();
 

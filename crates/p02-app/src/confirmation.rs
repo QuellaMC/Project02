@@ -3,13 +3,13 @@
 //! by, until the person answers, its deadline passes or the character
 //! stops.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use p02_core::Timestamp;
 use p02_plugins::{ConfirmationDecision, ConfirmationRequest, Confirmer};
-use p02_shared::Identifier;
+use p02_shared::{Identifier, lock};
 use p02_wire::{
     Answer, CancelReason, ConfirmationAnswer, ConfirmationId, ConfirmationQuestion, Event,
     PendingConfirmation, Settlement, TurnStamp,
@@ -58,11 +58,11 @@ impl Broker {
 
     /// The turn running now, or none between turns.
     pub(crate) fn running(&self, turn: Option<TurnStamp>) {
-        *self.turn.lock().unwrap_or_else(PoisonError::into_inner) = turn;
+        *lock(&self.turn) = turn;
     }
 
     pub(crate) fn pending(&self) -> Vec<PendingConfirmation> {
-        self.parked()
+        lock(&self.parked)
             .iter()
             .map(|parked| parked.pending.clone())
             .collect()
@@ -99,12 +99,8 @@ impl Broker {
         ConfirmationAnswer::Answered
     }
 
-    fn parked(&self) -> std::sync::MutexGuard<'_, Vec<Parked>> {
-        self.parked.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn take(&self, id: &str) -> Option<Parked> {
-        let mut parked = self.parked();
+        let mut parked = lock(&self.parked);
         let index = parked
             .iter()
             .position(|parked| parked.pending.id.as_str() == id)?;
@@ -159,15 +155,11 @@ impl Confirmer for Broker {
                 preview: request.preview,
             },
             deadline_at: Timestamp::now().unix_millis().saturating_add(wait),
-            turn: self
-                .turn
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
+            turn: lock(&self.turn).clone(),
         };
         let (answer, mut answered) = oneshot::channel();
 
-        self.parked().push(Parked {
+        lock(&self.parked).push(Parked {
             pending: pending.clone(),
             answer,
         });

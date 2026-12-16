@@ -1,10 +1,10 @@
 //! The embedded engine on this device, in the plugin's own database.
 
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex};
 
 use p02_contracts::{DatabaseKind, PluginDatabase};
 use p02_memory::{Engine, EngineError, SCHEMA_VERSION, Scope, Settings, initialize};
-use p02_shared::{Identifier, error_chain};
+use p02_shared::{Identifier, error_chain, lock};
 use tokio::sync::OnceCell;
 use tokio::task::JoinHandle;
 
@@ -36,10 +36,7 @@ impl Embedded {
     }
 
     pub(super) fn take_set_aside(&self) -> Option<String> {
-        self.set_aside
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
+        lock(&self.set_aside).take()
     }
 
     /// The engine, opened in the plugin's database when no hook has yet;
@@ -76,10 +73,7 @@ impl Embedded {
                 .await
                 .map_err(|_| "its opening job stopped".to_owned())??;
 
-                *self
-                    .set_aside
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = set_aside;
+                *lock(&self.set_aside) = set_aside;
                 Ok(engine)
             })
             .await
@@ -138,10 +132,7 @@ impl Embedded {
     /// Starts re-embedding unless it runs already: what a run before left
     /// waits for this one.
     fn keep_reembedding(&self, engine: &Engine) {
-        let mut running = self
-            .reembedding
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut running = lock(&self.reembedding);
 
         if running.as_ref().is_none_or(JoinHandle::is_finished) {
             let engine = engine.clone();
@@ -155,12 +146,7 @@ impl Embedded {
 
 impl Drop for Embedded {
     fn drop(&mut self) {
-        if let Some(task) = self
-            .reembedding
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Some(task) = lock(&self.reembedding).take() {
             task.abort();
         }
     }

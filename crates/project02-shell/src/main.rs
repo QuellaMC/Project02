@@ -8,12 +8,12 @@ use std::fmt::Display;
 use std::io::{self, Write as _};
 use std::path::{self, Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 
-use p02_shared::{read_text_lossy, sentence};
+use p02_shared::{lock, read_text_lossy, sentence};
 use project02_shell::her_windows::{Area, HerWindow, Memory, Point, Remembered};
 use project02_shell::home;
 use project02_shell::run::{self, DAEMON_LOG, Running};
@@ -331,10 +331,6 @@ fn area(window: &WebviewWindow) -> Option<Area> {
         width: size.width,
         height: size.height,
     })
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The last five lines of the log at `path`, where the daemon says why it

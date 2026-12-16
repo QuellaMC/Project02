@@ -11,7 +11,7 @@
 use std::num::NonZeroU64;
 use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use p02_characters::discover;
@@ -31,7 +31,7 @@ use p02_role_model::{
     ServiceSettings, select_adapter,
 };
 use p02_runtime::{Character, CompletedTurn, Delivery, Mind, Progress, Taken, TurnLog};
-use p02_shared::{Identifier, error_sentence};
+use p02_shared::{Identifier, error_sentence, lock};
 use p02_store::{CharacterData, StorageError};
 use p02_wire::{
     CharacterState, Diagnostic, Event, MaintenanceFailure, PhoneRing, PlanAccount,
@@ -1310,10 +1310,7 @@ async fn take_turn(
             acted.store(true, Ordering::Relaxed);
         }
 
-        let events = told(
-            &mut running.lock().unwrap_or_else(PoisonError::into_inner),
-            &progress,
-        );
+        let events = told(&mut lock(&running), &progress);
 
         for event in events {
             her.world.events.emit(event);
@@ -1332,12 +1329,9 @@ async fn take_turn(
         client_message_id: message.client_message_id.clone(),
     }));
     // Said as it begins, so every surface knows whose turn what follows is.
-    her.world.events.emit(Event::TurnRunning(
-        running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone(),
-    ));
+    her.world
+        .events
+        .emit(Event::TurnRunning(lock(&running).clone()));
 
     let delivery = if let Some(message) = message {
         log.take(message.clone(), &mut mind, &listener).await

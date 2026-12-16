@@ -11,7 +11,7 @@
 //! post in flight.
 
 use std::num::NonZeroU64;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use p02_characters::discover;
 use p02_core::{
@@ -19,7 +19,7 @@ use p02_core::{
     VisibleMessageRole, VisibleText, app_of,
 };
 use p02_runtime::Taken;
-use p02_shared::{Identifier, error_chain, sentence};
+use p02_shared::{Identifier, error_chain, lock, sentence};
 use p02_store::{
     ChatState, ChatView, ChatWriter, Form, Home, NewMessage, StorageError, StoredMessage,
 };
@@ -141,20 +141,16 @@ impl Chats {
 
     /// Lets go of every chat's writer that no post holds any more.
     pub(crate) fn release(&self) {
-        for chat in std::mem::take(&mut *self.all()) {
+        for chat in std::mem::take(&mut *lock(&self.all)) {
             if let Ok(log) = Arc::try_unwrap(chat.log) {
                 log.into_inner().release();
             }
         }
     }
 
-    fn all(&self) -> MutexGuard<'_, Vec<Chat>> {
-        self.all.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// Chat `id`, while the home holds it.
     fn get(&self, id: &ConversationId) -> Option<Chat> {
-        self.all()
+        lock(&self.all)
             .iter()
             .find(|chat| chat.conversation.id() == id)
             .cloned()
@@ -162,7 +158,7 @@ impl Chats {
 
     /// The person's chat with `her`, once it was made.
     fn direct(&self, her: &Identifier) -> Option<Chat> {
-        self.all()
+        lock(&self.all)
             .iter()
             .find(|chat| chat.conversation.character() == Some(her))
             .cloned()
@@ -170,7 +166,7 @@ impl Chats {
 
     /// Every chat `member` is in, in the order they were made.
     fn of(&self, member: &Member) -> Vec<Chat> {
-        self.all()
+        lock(&self.all)
             .iter()
             .filter(|chat| chat.conversation.members().contains(member))
             .cloned()
@@ -537,7 +533,7 @@ impl Daemon {
     /// character in it told.
     fn direct_now(&self, her: &Identifier) -> Result<Chat, StorageError> {
         let chats = self.chats();
-        let _making = chats.making.lock().unwrap_or_else(PoisonError::into_inner);
+        let _making = lock(&chats.making);
 
         if let Some(chat) = chats.direct(her) {
             return Ok(chat);
@@ -548,7 +544,7 @@ impl Daemon {
             home.ensure_chat(vec![Member::character(her.clone()), Member::local_user()])?;
         let chat = Chat::new(conversation.clone(), home.chat_writer(&conversation)?);
 
-        chats.all().push(chat.clone());
+        lock(&chats.all).push(chat.clone());
         self.told(&conversation, None);
         Ok(chat)
     }

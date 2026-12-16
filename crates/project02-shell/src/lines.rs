@@ -5,9 +5,9 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
-use p02_shared::{append_line, create_directories, remove_file};
+use p02_shared::{append_line, create_directories, lock, remove_file};
 use p02_telegram::Lines;
 use project02::{ADDRESS_PREFIX, Console};
 
@@ -36,7 +36,7 @@ impl Log {
     }
 
     fn add(&self, line: &str) {
-        let path = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+        let path = lock(&self.file);
         let _ = append_line(&path, line.as_bytes());
     }
 }

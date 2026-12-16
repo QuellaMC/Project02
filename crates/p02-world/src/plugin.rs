@@ -6,11 +6,11 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use p02_box::{Answer, Itself, MemberError, Now, is_one_line};
 use p02_contracts::TEXT_FILE_KIB;
-use p02_shared::Identifier;
+use p02_shared::{Identifier, lock};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -115,7 +115,7 @@ impl Plugin {
     /// kept. The script runs once, on an empty world that only reads, at
     /// the epoch, and its manifest is what it exports as `manifest`.
     pub fn made(text: &str) -> Result<Arc<Self>, String> {
-        let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut made = lock(&MADE);
 
         if let Some(plugin) = made.get(text) {
             return plugin.clone();

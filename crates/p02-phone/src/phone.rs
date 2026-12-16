@@ -4,11 +4,11 @@
 
 use std::collections::HashMap;
 use std::iter;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use p02_box::{Failure, Now};
 use p02_contracts::{LeasedFiles, StoreError};
-use p02_shared::{Credentials, Identifier, JsonLimits, bound_json};
+use p02_shared::{Credentials, Identifier, JsonLimits, bound_json, lock};
 use p02_wire::Screen;
 use serde_json::{Map, Value};
 
@@ -419,7 +419,7 @@ impl Phone {
     /// The app `text` makes, or why it makes none, in the words of the first
     /// rule it breaks: made at the first call that needs it, and kept.
     pub(crate) fn made(&self, text: &str) -> Result<Arc<App>, String> {
-        let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut made = lock(&self.made);
 
         if let Some(app) = made.get(text) {
             return app.clone();

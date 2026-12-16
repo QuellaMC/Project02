@@ -3,11 +3,11 @@
 //! waits; an approval writes the account into the home's allowlist through
 //! the daemon's one change of settings.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Mutex;
 
 use p02_config::{Connector, Resolution};
 use p02_core::{ClientStamp, SpeakerName, Timestamp};
-use p02_shared::Fingerprint;
+use p02_shared::{Fingerprint, lock};
 use p02_wire::{
     Answer, ChangeOutcome, ConfigChange, ConfigTarget, Event, Namespace, Operation, PairingAnswer,
     PairingDecision, PairingOutcome, PairingRefusal, PairingRequest, PairingSubject,
@@ -46,13 +46,9 @@ impl Waiting {
 impl Pairings {
     /// Its deadlines are watched no more: the daemon stops.
     pub(crate) fn stop(&self) {
-        for waiting in self.waiting().iter_mut() {
+        for waiting in lock(&self.waiting).iter_mut() {
             waiting.disarm();
         }
-    }
-
-    fn waiting(&self) -> MutexGuard<'_, Vec<Waiting>> {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -86,8 +82,7 @@ impl Daemon {
     /// The requests waiting, oldest first.
     #[must_use]
     pub fn pending_pairings(&self) -> Vec<PairingRequest> {
-        self.pairings()
-            .waiting()
+        lock(&self.pairings().waiting)
             .iter()
             .map(|waiting| waiting.request.clone())
             .collect()
@@ -126,7 +121,7 @@ impl Daemon {
             return PairingOutcome::Paired;
         }
 
-        let mut waiting = self.pairings().waiting();
+        let mut waiting = lock(&self.pairings().waiting);
         let asked = waiting.iter().position(|entry| {
             entry.request.connector_id == *connector.id() && entry.request.subject.id == subject.id
         });
@@ -167,7 +162,7 @@ impl Daemon {
 
     fn settle(&self, code: &str, answer: Answer) -> PairingAnswer {
         let (connector, request) = {
-            let mut waiting = self.pairings().waiting();
+            let mut waiting = lock(&self.pairings().waiting);
             let Some(index) = waiting
                 .iter()
                 .position(|entry| entry.request.code == code && !entry.writing)
@@ -198,7 +193,7 @@ impl Daemon {
             (approved.connector, approved.request.clone())
         };
         let written = self.admit(connector, &request.subject);
-        let mut waiting = self.pairings().waiting();
+        let mut waiting = lock(&self.pairings().waiting);
         let index = waiting
             .iter()
             .position(|entry| entry.request.code == request.code);
@@ -228,7 +223,7 @@ impl Daemon {
     /// Settles the request `code` expired at its deadline, unless an
     /// answer settled it first or its approval is being written.
     fn expire(&self, code: &str) {
-        let mut waiting = self.pairings().waiting();
+        let mut waiting = lock(&self.pairings().waiting);
 
         if let Some(index) = waiting
             .iter()

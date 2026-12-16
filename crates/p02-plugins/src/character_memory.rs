@@ -6,7 +6,7 @@
 //! stays the same bytes meanwhile.
 
 use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use p02_contracts::{
@@ -15,7 +15,7 @@ use p02_contracts::{
     StoreError, ToolCall, ToolCallOutcome,
 };
 use p02_core::SessionId;
-use p02_shared::Identifier;
+use p02_shared::{Identifier, lock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -210,8 +210,7 @@ impl RuntimePlugin for CharacterMemoryPlugin {
         context: &HookContext,
     ) -> Result<BeforeRoleModelCallOutput, PluginError> {
         let session = &context.turn()?.session_id;
-        let kept = self
-            .snapshot()
+        let kept = lock(&self.snapshot)
             .as_ref()
             .filter(|(taken, _)| taken == session)
             .map(|(_, sections)| sections.clone());
@@ -221,7 +220,7 @@ impl RuntimePlugin for CharacterMemoryPlugin {
             let memory = leased(store(context)?, |files| read(files)).await?;
             let sections = memory.sections()?;
 
-            *self.snapshot() = Some((session.clone(), sections.clone()));
+            *lock(&self.snapshot) = Some((session.clone(), sections.clone()));
             sections
         };
         let summary = if sections.is_empty() {
@@ -287,12 +286,6 @@ impl RuntimePlugin for CharacterMemoryPlugin {
             })
         })
         .await
-    }
-}
-
-impl CharacterMemoryPlugin {
-    fn snapshot(&self) -> MutexGuard<'_, Option<(SessionId, Vec<CuratedSection>)>> {
-        self.snapshot.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

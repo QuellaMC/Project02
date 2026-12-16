@@ -1,5 +1,6 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
+use p02_shared::lock;
 use rusqlite::Connection;
 
 use crate::extraction::{self, Extraction, SYSTEM_PROMPT, UnreadableExtractionError};
@@ -264,10 +265,7 @@ impl Engine {
     ) -> Result<T, EngineError> {
         let shared = Arc::clone(&self.shared);
         let done = tokio::task::spawn_blocking(move || {
-            let mut connection = shared
-                .connection
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut connection = lock(&shared.connection);
 
             work(&mut connection)
         })

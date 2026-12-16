@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use futures_util::FutureExt;
@@ -21,7 +21,7 @@ use p02_contracts::{
 };
 use p02_core::{AppNames, Timestamp};
 use p02_plugins::{AppCatalog, AppInternet};
-use p02_shared::{BaseUrl, Identifier, error_sentence};
+use p02_shared::{BaseUrl, Identifier, error_sentence, lock};
 use p02_store::{Home, StorageError};
 use p02_wire::{
     Answer, BotState, ChangeOutcome, CharacterSummary, ConfigChange, ConfigHealth, ConfigTarget,
@@ -212,7 +212,7 @@ pub(crate) struct Events {
 
 impl Events {
     pub(crate) fn emit(&self, event: Event) {
-        let mut subscribers = self.subscribers();
+        let mut subscribers = lock(&self.subscribers);
 
         // A subscriber that let go hears nothing more.
         subscribers.retain(|subscriber| !subscriber.is_closed());
@@ -229,14 +229,8 @@ impl Events {
     fn subscribe(&self) -> mpsc::UnboundedReceiver<Event> {
         let (subscriber, events) = mpsc::unbounded_channel();
 
-        self.subscribers().push(subscriber);
+        lock(&self.subscribers).push(subscriber);
         events
-    }
-
-    fn subscribers(&self) -> MutexGuard<'_, Vec<mpsc::UnboundedSender<Event>>> {
-        self.subscribers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -316,7 +310,7 @@ impl Presence {
 impl Drop for Presence {
     fn drop(&mut self) {
         let last = {
-            let mut presence = self.daemon.inner.presence();
+            let mut presence = lock(&self.daemon.inner.presence);
             let connected = presence.entry(self.connector.clone()).or_default();
 
             connected.streams = connected.streams.saturating_sub(1);
@@ -331,18 +325,6 @@ impl Drop for Presence {
         if last {
             self.announce();
         }
-    }
-}
-
-impl Inner {
-    fn characters(&self) -> MutexGuard<'_, Characters> {
-        self.characters
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn presence(&self) -> MutexGuard<'_, BTreeMap<Identifier, Connected>> {
-        self.presence.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -456,7 +438,7 @@ impl Daemon {
                 .map(|(definition, settings)| self.summary(definition, settings))
                 .collect(),
             connectors: {
-                let presence = self.inner.presence();
+                let presence = lock(&self.inner.presence);
 
                 connectors()
                     .iter()
@@ -513,7 +495,7 @@ impl Daemon {
             message: "The daemon is stopped.".to_owned(),
         };
 
-        if self.inner.characters().stopped {
+        if lock(&self.inner.characters).stopped {
             return stopped();
         }
 
@@ -581,7 +563,7 @@ impl Daemon {
     /// marks one more pass after it, so the newest roster has the last
     /// word; passes never overlap.
     pub fn reconcile(&self) -> impl Future<Output = ()> + Send + 'static {
-        if self.inner.characters().stopped {
+        if lock(&self.inner.characters).stopped {
             return std::future::ready(()).boxed();
         }
 
@@ -677,7 +659,7 @@ impl Daemon {
             runtime: tokio::runtime::Handle::current(),
         };
         let first = {
-            let mut counts = self.inner.presence();
+            let mut counts = lock(&self.inner.presence);
             let connected = counts.entry(connector.id().clone()).or_default();
 
             connected.streams += 1;
@@ -711,7 +693,7 @@ impl Daemon {
             }
         };
         let changed = {
-            let mut presence = self.inner.presence();
+            let mut presence = lock(&self.inner.presence);
             let Some(connected) = presence
                 .get_mut(connector.id())
                 .filter(|connected| connected.streams > 0)
@@ -745,7 +727,7 @@ impl Daemon {
     /// and its declared name. Whether an account is paired with the bot is
     /// not asked.
     pub(crate) fn apps_of(&self, character: &Identifier) -> AppNames {
-        let presence = self.inner.presence();
+        let presence = lock(&self.inner.presence);
         let hers = ConfigTarget::Character {
             character_id: character.to_string(),
         };
@@ -776,7 +758,7 @@ impl Daemon {
         self.inner.world.chatgpt.stop();
 
         let handles: Vec<Arc<CharacterHandle>> = {
-            let mut characters = self.inner.characters();
+            let mut characters = lock(&self.inner.characters);
 
             characters.stopped = true;
             characters.handles.values().cloned().collect()
@@ -808,11 +790,15 @@ impl Daemon {
     }
 
     pub(crate) fn handle(&self, id: &Identifier) -> Option<Arc<CharacterHandle>> {
-        self.inner.characters().handles.get(id).cloned()
+        lock(&self.inner.characters).handles.get(id).cloned()
     }
 
     pub(crate) fn handles(&self) -> Vec<Arc<CharacterHandle>> {
-        self.inner.characters().handles.values().cloned().collect()
+        lock(&self.inner.characters)
+            .handles
+            .values()
+            .cloned()
+            .collect()
     }
 
     /// The roster as the disk says it is now.
@@ -840,7 +826,7 @@ impl Daemon {
     pub(crate) async fn actor(&self, id: &Identifier) -> Option<Actor> {
         loop {
             let stopping = {
-                let mut characters = self.inner.characters();
+                let mut characters = lock(&self.inner.characters);
 
                 if characters.stopped {
                     return None;

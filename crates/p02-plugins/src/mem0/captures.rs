@@ -6,10 +6,11 @@
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::FutureExt as _;
+use p02_shared::lock;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -58,7 +59,7 @@ impl Captures {
     pub(super) fn queue(&self, job: Job) {
         self.shared.pending.send_modify(|pending| *pending += 1);
 
-        let mut worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut worker = lock(&self.worker);
 
         drop(worker.get_or_insert_with(|| self.start()).jobs.send(job));
     }
@@ -70,11 +71,7 @@ impl Captures {
 
     /// Why the last capture to settle did not complete, until one does.
     pub(super) fn failure(&self) -> Option<String> {
-        self.shared
-            .failure
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        lock(&self.shared.failure).clone()
     }
 
     /// Waits until every queued capture is done or `stop` is cancelled,
@@ -89,11 +86,7 @@ impl Captures {
         };
 
         if !drained {
-            let worker = self
-                .worker
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
+            let worker = lock(&self.worker).take();
 
             if let Some(worker) = worker {
                 worker.task.abort();
@@ -138,7 +131,7 @@ impl Captures {
 
 impl Shared {
     fn settle(&self, failure: Option<String>) {
-        *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = failure;
+        *lock(&self.failure) = failure;
     }
 }
 
