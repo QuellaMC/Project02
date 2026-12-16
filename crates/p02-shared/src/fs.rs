@@ -230,20 +230,6 @@ pub fn create_directories(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Empties the file at `path` in place, which takes no new file, so it
-/// works where a replacement would not: on a full disk, or in a directory
-/// that takes no new entry. The caller must hold the lock that guards
-/// `path`. The truncation is not flushed to disk: a crash before it lands
-/// leaves the file whole.
-///
-/// # Errors
-///
-/// The `io::Error` the open or the truncation failed with, `NotFound` when
-/// nothing is there.
-pub fn empty_file(path: &Path) -> io::Result<()> {
-    OpenOptions::new().write(true).open(path)?.set_len(0)
-}
-
 /// Removes the file at `path`; a link there is removed, not followed.
 /// Nothing there is no failure, so a removal a crash cut short can be done
 /// again.
@@ -437,27 +423,6 @@ pub fn canonical_path(path: &Path, dangling: DanglingLinks) -> Result<PathBuf, R
     resolve(&fold_dots(&absolute), dangling, &mut Vec::new())
 }
 
-/// The path from `root` down to `path` when `path` lies inside `root`, and
-/// empty when the two are the same. Both are compared as given once `.` and
-/// `..` are read, so a caller that cares about links canonicalizes first;
-/// Windows compares names ignoring case, as its file systems do.
-#[must_use]
-pub fn relative_path_if_contained(root: &Path, path: &Path) -> Option<PathBuf> {
-    let root = fold_dots(root);
-    let path = fold_dots(path);
-    let mut rest = path.components();
-
-    for expected in root.components() {
-        if !same_name(expected, rest.next()?) {
-            return None;
-        }
-    }
-
-    let rest = rest.as_path();
-
-    (rest.components().next() != Some(Component::ParentDir)).then(|| rest.to_path_buf())
-}
-
 fn create_owner_only(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
 
@@ -595,15 +560,6 @@ fn fold_dots(path: &Path) -> PathBuf {
     }
 
     kept.iter().collect()
-}
-
-fn same_name(left: Component<'_>, right: Component<'_>) -> bool {
-    if cfg!(windows) {
-        left.as_os_str().to_string_lossy().to_lowercase()
-            == right.as_os_str().to_string_lossy().to_lowercase()
-    } else {
-        left == right
-    }
 }
 
 #[cfg(test)]
@@ -896,36 +852,5 @@ mod tests {
             canonical_path(&root.join("first"), DanglingLinks::Follow),
             Err(ResolvePathError::Cycle { .. })
         ));
-    }
-
-    #[test]
-    fn containment_compares_paths_as_given_once_dots_are_read() {
-        let root = Path::new("/a/b");
-
-        for (path, expected) in [
-            ("/a/b/c/d", Some("c/d")),
-            ("/a/b", Some("")),
-            ("/a/b/c/../d", Some("d")),
-            ("/a/c", None),
-            ("/a", None),
-            ("/a/bc", None),
-            ("/a/b/../c", None),
-            ("a/b/c", None),
-        ] {
-            assert_eq!(
-                relative_path_if_contained(root, Path::new(path)),
-                expected.map(PathBuf::from),
-                "{path}"
-            );
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn containment_ignores_case_on_windows() {
-        assert_eq!(
-            relative_path_if_contained(Path::new(r"C:\Home"), Path::new(r"c:\home\Notes")),
-            Some(PathBuf::from("Notes"))
-        );
     }
 }

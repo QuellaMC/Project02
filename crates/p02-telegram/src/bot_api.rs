@@ -1,7 +1,6 @@
-//! Telegram's Bot API as the connector calls it: the eight methods it
-//! uses and the lengths of text it takes, each answer read leniently out
-//! of Telegram's envelope, and whatever Telegram or the network does
-//! handed back as an outcome, never an error.
+//! Telegram's Bot API as the connector calls it: each answer read
+//! leniently out of Telegram's envelope, and whatever Telegram or the
+//! network does handed back as an outcome, never an error.
 
 use std::fmt;
 use std::sync::Arc;
