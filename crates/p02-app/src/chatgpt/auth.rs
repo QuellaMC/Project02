@@ -6,13 +6,12 @@
 //! of the exchange is taken out of whatever OpenAI said.
 
 use std::fmt;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD_INDIFFERENT;
 use p02_core::Timestamp;
-use p02_shared::{BaseUrl, http_client};
+use p02_shared::{BaseUrl, LazyClient};
 use p02_store::ChatgptTokens;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use serde_json::{Map, Value, json};
@@ -46,9 +45,7 @@ const EXPIRED: &str = "The code expired before it was approved. Start again.";
 #[derive(Debug)]
 pub(crate) struct Auth {
     base: BaseUrl,
-    /// Made at the first request, not with the sign-in: a client reads the
-    /// system's certificates.
-    http: OnceLock<reqwest::Client>,
+    http: LazyClient,
 }
 
 /// A code for the person to approve on OpenAI's page.
@@ -116,7 +113,7 @@ impl Auth {
             base: stand_in.unwrap_or_else(|| {
                 BaseUrl::parse(OPENAI_AUTH).expect("OpenAI's sign-in is at a base URL")
             }),
-            http: OnceLock::new(),
+            http: LazyClient::default(),
         }
     }
 
@@ -292,7 +289,9 @@ impl Auth {
     /// said naming no address.
     async fn post(&self, path: &str, kind: &str, body: String) -> Result<Answered, String> {
         let response = self
-            .http()?
+            .http
+            .get()
+            .map_err(|_| UNREACHED.to_owned())?
             .post(self.base.endpoint(path))
             .header(CONTENT_TYPE, kind)
             .header(ACCEPT, "application/json")
@@ -311,18 +310,6 @@ impl Auth {
                 _ => None,
             },
         })
-    }
-
-    /// The client its requests go by, made at the first; one that cannot be
-    /// made reaches nothing.
-    fn http(&self) -> Result<&reqwest::Client, String> {
-        if let Some(http) = self.http.get() {
-            return Ok(http);
-        }
-
-        let made = http_client().build().map_err(|_| UNREACHED.to_owned())?;
-
-        Ok(self.http.get_or_init(|| made))
     }
 }
 
@@ -381,7 +368,7 @@ fn tokens(
                 .and_then(|lasts| i64::try_from(lasts.as_millis()).ok())
                 .map(|lasts| now.saturating_add(lasts))
         })
-        .unwrap_or(now.saturating_add(CODE_LIFETIME_MS));
+        .unwrap_or(now);
 
     Ok(ChatgptTokens {
         access_token,

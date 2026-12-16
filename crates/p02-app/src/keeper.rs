@@ -35,10 +35,6 @@ const MOST_DEEDS: usize = 8;
 /// How many of her newest lines of her world's journal the keeper reads.
 const LATELY: usize = 6;
 
-/// Why her world was not kept in step, when the keeper's model has no
-/// plain completion.
-const UNSUPPORTED: &str = "this AI model cannot be asked what she did.";
-
 /// Why her world was not kept in step, when the service's answer held no
 /// list of deeds that can be used.
 const UNUSABLE: &str = "the AI service did not answer with what she did.";
@@ -330,7 +326,7 @@ impl Proposal {
 /// [`MOST_DEEDS`] objects, each of a deed's shape, what one holds beyond
 /// its shape ignored.
 fn proposals(answer: TextCompletion) -> Result<Vec<Proposal>, String> {
-    array_in(answer, UNSUPPORTED, UNUSABLE)?
+    array_in(answer, UNUSABLE)?
         .iter()
         .map(Proposal::of)
         .collect::<Option<Vec<_>>>()
@@ -493,8 +489,7 @@ mod tests {
     /// ignored; an empty array is nothing to do. An array that holds what
     /// is no deed, a deed missing a field or with one of another type, or
     /// more than eight deeds, and an answer that holds no array, cannot be
-    /// used; a blank answer, a failed request and a model with no plain
-    /// completion come to nothing, each saying why.
+    /// used; a failed request comes to nothing, saying why.
     #[test]
     fn an_answer_is_the_deeds_its_array_holds_each_of_five_shapes_and_nothing_else() {
         let drink = Kind::named("drink").unwrap();
@@ -556,18 +551,10 @@ mod tests {
         }
 
         assert_eq!(
-            answered(" \n"),
-            Err("the AI service answered with nothing.".to_owned())
-        );
-        assert_eq!(
             proposals(TextCompletion::Failed {
                 reason: "NVIDIA provider HTTP 502".to_owned(),
             }),
             Err("NVIDIA provider HTTP 502".to_owned())
-        );
-        assert_eq!(
-            proposals(TextCompletion::Unsupported),
-            Err(UNSUPPORTED.to_owned())
         );
     }
 }

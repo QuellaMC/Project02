@@ -7,7 +7,6 @@
 //! or hers into theirs, and its answer comes to a translation of each, or
 //! why none came.
 
-use std::borrow::Cow;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
@@ -15,7 +14,7 @@ use p02_config::{HostSettings, TranslationWord};
 use p02_contracts::{RoleModelAdapter, TextCompletion, TextCompletionRequest};
 use p02_core::{BlankTextError, LanguageTag, SpeakerName, VisibleMessageRole, VisibleText};
 use p02_role_model::Person;
-use p02_shared::sentence;
+use p02_shared::{sentence, within};
 use serde_json::Value;
 
 use crate::character::{plan_sign_in, translator};
@@ -29,10 +28,6 @@ const CONTEXT_CHARS: usize = 500;
 
 /// Why a translation came to nothing, when the service answered blank.
 const BLANK: &str = "the AI service answered with nothing.";
-
-/// Why a translation came to nothing, when her model has no plain
-/// completion.
-const UNSUPPORTED: &str = "this AI model cannot translate.";
 
 /// Why words of her world came to nothing, when the service's answer held
 /// no list of a translation for each.
@@ -316,7 +311,7 @@ impl Between {
                 ),
                 Some(format!(
                     "{person}'s newest message:\n\n{}",
-                    cut(newest.as_str())
+                    within(newest.as_str(), CONTEXT_CHARS)
                 )),
             ),
             (None, None) => (format!("Put {what} into English."), None),
@@ -450,7 +445,13 @@ impl Between {
         let conversation = (!before.is_empty()).then(|| {
             let said: Vec<String> = before
                 .iter()
-                .map(|said| format!("{}: {}", self.name(said.role), cut(said.text.as_str())))
+                .map(|said| {
+                    format!(
+                        "{}: {}",
+                        self.name(said.role),
+                        within(said.text.as_str(), CONTEXT_CHARS)
+                    )
+                })
                 .collect();
 
             format!(
@@ -489,15 +490,6 @@ pub(crate) fn called(name: &SpeakerName) -> String {
     }
 }
 
-/// `text` whole while it holds at most [`CONTEXT_CHARS`] characters, else
-/// its first [`CONTEXT_CHARS`] and an ellipsis.
-fn cut(text: &str) -> Cow<'_, str> {
-    match text.char_indices().nth(CONTEXT_CHARS) {
-        Some((end, _)) => Cow::Owned(format!("{}…", &text[..end])),
-        None => Cow::Borrowed(text),
-    }
-}
-
 /// What `answer` comes to for the message `written`: made into a message's
 /// text, the translation, or the message already in that language when it
 /// is what was written; or why none came.
@@ -509,7 +501,6 @@ fn translation(answer: TextCompletion, written: &VisibleText) -> Translation {
             Err(BlankTextError) => Translation::Failed(BLANK.to_owned()),
         },
         TextCompletion::Failed { reason } => Translation::Failed(reason),
-        TextCompletion::Unsupported => Translation::Failed(UNSUPPORTED.to_owned()),
     }
 }
 
@@ -518,7 +509,7 @@ fn translation(answer: TextCompletion, written: &VisibleText) -> Translation {
 /// into a text as a person sees one; or why none came. It is the JSON array
 /// of strings the answer holds, as [`array_in`] finds it.
 fn listed(answer: TextCompletion, count: usize) -> Result<Vec<String>, String> {
-    array_in(answer, UNSUPPORTED, UNLISTED)?
+    array_in(answer, UNLISTED)?
         .iter()
         .map(|word| {
             word.as_str()
@@ -532,23 +523,13 @@ fn listed(answer: TextCompletion, count: usize) -> Result<Vec<String>, String> {
 
 /// The JSON array a plain completion's `answer` holds, from its first `[`
 /// to its last `]`, so a fence or a word around it does not matter; or why
-/// none came, in a sentence: the service's failure, a blank answer,
-/// `unsupported` for a model with no plain completion, or `unlisted` when
-/// it holds no array.
-pub(crate) fn array_in(
-    answer: TextCompletion,
-    unsupported: &str,
-    unlisted: &str,
-) -> Result<Vec<Value>, String> {
+/// none came, in a sentence: the service's failure, or `unlisted` when it
+/// holds no array.
+pub(crate) fn array_in(answer: TextCompletion, unlisted: &str) -> Result<Vec<Value>, String> {
     let text = match answer {
         TextCompletion::Completed { text, .. } => text,
         TextCompletion::Failed { reason } => return Err(reason),
-        TextCompletion::Unsupported => return Err(unsupported.to_owned()),
     };
-
-    if text.trim().is_empty() {
-        return Err(BLANK.to_owned());
-    }
 
     text.find('[')
         .zip(text.rfind(']'))
@@ -755,14 +736,14 @@ mod tests {
     }
 
     /// A message of the conversation and the person's newest one are read
-    /// for context to their first 500 characters, an ellipsis where one
-    /// was cut; the message to translate is given whole.
+    /// for context within 500 characters, an ellipsis where one was cut;
+    /// the message to translate is given whole.
     #[test]
     fn what_is_read_for_context_is_cut_to_500_characters_and_the_message_is_whole() {
         let (fits, long) = (text(&"茶".repeat(500)), text(&"茶".repeat(501)));
         let before = [theirs(&fits), theirs(&long)];
         let request = between().message_request(&long, &before, Some(&long));
-        let kept = format!("{}…", "茶".repeat(500));
+        let kept = format!("{}…", "茶".repeat(499));
 
         assert_eq!(
             request.input,
@@ -775,9 +756,8 @@ mod tests {
 
     /// An answer is made into a message's text: the translation, unless it
     /// is what was written, when the message is in that language already;
-    /// a blank answer, a failed request and a model with no plain
-    /// completion come to nothing, each saying why, and the person is told
-    /// of her message in one sentence.
+    /// a failed request comes to nothing, saying why, and the person is
+    /// told of her message in one sentence.
     #[test]
     fn an_answer_is_the_translation_the_message_already_or_why_none_came() {
         let written = text("お茶？");
@@ -796,10 +776,6 @@ mod tests {
             Translation::Already
         );
         assert_eq!(
-            translation(completed(" \n"), &written),
-            Translation::Failed("the AI service answered with nothing.".to_owned())
-        );
-        assert_eq!(
             translation(
                 TextCompletion::Failed {
                     reason: "NVIDIA provider error: No translations today.".to_owned(),
@@ -809,12 +785,9 @@ mod tests {
             Translation::Failed("NVIDIA provider error: No translations today.".to_owned())
         );
         assert_eq!(
-            translation(TextCompletion::Unsupported, &written),
-            Translation::Failed("this AI model cannot translate.".to_owned())
-        );
-        assert_eq!(
-            between().untranslated("this AI model cannot translate."),
-            "A message of Kana's was not translated: this AI model cannot translate."
+            between().untranslated("NVIDIA provider error: No translations today."),
+            "A message of Kana's was not translated: NVIDIA provider error: No translations \
+             today."
         );
         assert_eq!(
             between().untranslated("NVIDIA provider HTTP 502"),
@@ -825,9 +798,8 @@ mod tests {
     /// An answer for words of her world is the JSON array of strings it
     /// holds, fenced or not, a translation of each made into a text as a
     /// person sees one; a list of another length, one that holds what is
-    /// no text or is blank, an answer that holds none, a blank answer, a
-    /// failed request and a model with no plain completion come to nothing,
-    /// each saying why.
+    /// no text or is blank, an answer that holds none and a failed request
+    /// come to nothing, each saying why.
     #[test]
     fn an_answer_for_words_is_the_list_it_holds_of_a_translation_of_each() {
         let completed = |text: &str| TextCompletion::Completed {
@@ -862,10 +834,6 @@ mod tests {
         }
 
         assert_eq!(
-            answered(" \n"),
-            Err("the AI service answered with nothing.".to_owned())
-        );
-        assert_eq!(
             listed(
                 TextCompletion::Failed {
                     reason: "NVIDIA provider HTTP 502".to_owned(),
@@ -873,10 +841,6 @@ mod tests {
                 2
             ),
             Err("NVIDIA provider HTTP 502".to_owned())
-        );
-        assert_eq!(
-            listed(TextCompletion::Unsupported, 2),
-            Err("this AI model cannot translate.".to_owned())
         );
     }
 }

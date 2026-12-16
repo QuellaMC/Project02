@@ -2,7 +2,7 @@
 //! is, how a credential travels to it, and the client that carries both.
 
 use std::fmt;
-use std::sync::Once;
+use std::sync::{Once, OnceLock};
 
 use reqwest::header::HeaderValue;
 use reqwest::{Client, ClientBuilder, Url, redirect};
@@ -115,6 +115,22 @@ pub fn http_client() -> ClientBuilder {
     Client::builder()
         .redirect(redirect::Policy::none())
         .no_proxy()
+}
+
+/// Made at its first request: building one reads the system's certificates.
+#[derive(Debug, Default)]
+pub struct LazyClient(OnceLock<Client>);
+
+impl LazyClient {
+    pub fn get(&self) -> Result<&Client, reqwest::Error> {
+        if let Some(client) = self.0.get() {
+            return Ok(client);
+        }
+
+        let made = http_client().build()?;
+
+        Ok(self.0.get_or_init(|| made))
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,6 @@
-//! What a person reads of an error, and of a list. Every error of the
-//! workspace displays itself as a lowercase fragment, its cause kept
-//! beneath it; where a person is told, the fragments become one sentence,
-//! and a list is said as a person says one.
+//! Every error of the workspace displays itself as a lowercase fragment,
+//! its cause kept beneath it; where a person is told, the fragments become
+//! one sentence, and a list is said as a person says one.
 
 use std::error::Error;
 
@@ -55,6 +54,18 @@ pub fn joined(items: &[String], conjunction: &str) -> Option<String> {
     } else {
         format!("{} {conjunction} {last}", rest.join(", "))
     })
+}
+
+#[must_use]
+pub fn within(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_owned();
+    }
+
+    text.chars()
+        .take(most.saturating_sub(1))
+        .chain(['…'])
+        .collect()
 }
 
 #[cfg(test)]

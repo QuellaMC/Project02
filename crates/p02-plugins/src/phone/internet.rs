@@ -7,11 +7,10 @@
 //! which nothing prints and no answer hands back.
 
 use std::fmt;
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use p02_phone::{Fetch, Fetched, Method};
-use p02_shared::{BaseUrl, credential_header, http_client};
+use p02_shared::{BaseUrl, LazyClient, credential_header};
 use reqwest::Url;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 
@@ -29,9 +28,7 @@ const TOO_MUCH: &str = "Its server answered more than the phone takes.";
 pub struct AppInternet {
     /// The stand-in every request goes to instead, under the test switch.
     stand_in: Option<BaseUrl>,
-    /// Made at the first request, not with the seam: a client reads the
-    /// system's certificates.
-    http: OnceLock<reqwest::Client>,
+    http: LazyClient,
 }
 
 /// A key the person gave for an account of theirs, and the header it
@@ -49,7 +46,7 @@ impl AppInternet {
     pub fn new(stand_in: Option<BaseUrl>) -> Self {
         Self {
             stand_in,
-            http: OnceLock::new(),
+            http: LazyClient::default(),
         }
     }
 
@@ -73,7 +70,9 @@ impl AppInternet {
             Method::Post => reqwest::Method::POST,
         };
         let mut request = self
-            .http()?
+            .http
+            .get()
+            .map_err(|_| UNREACHED.to_owned())?
             .request(method, self.address(fetch))
             .timeout(wait);
 
@@ -89,18 +88,12 @@ impl AppInternet {
             request = request.body(body.to_owned());
         }
 
-        let mut response = request.send().await.map_err(|error| said(&error))?;
+        let response = request.send().await.map_err(|error| said(&error))?;
         let status = response.status().as_u16();
-        let mut body = Vec::new();
-
-        while let Some(chunk) = response.chunk().await.map_err(|error| said(&error))? {
-            if body.len() + chunk.len() > ANSWER_KIB * 1_024 {
-                return Err(TOO_MUCH.to_owned());
-            }
-
-            body.extend_from_slice(&chunk);
-        }
-
+        let body = super::bounded(response, ANSWER_KIB)
+            .await
+            .map_err(|error| said(&error))?
+            .ok_or_else(|| TOO_MUCH.to_owned())?;
         let body = String::from_utf8_lossy(&body).into_owned();
 
         Ok(Fetched {
@@ -122,18 +115,6 @@ impl AppInternet {
 
         address.set_query(fetch.url().query());
         address
-    }
-
-    /// The client its requests go by, made at the first; one that cannot be
-    /// made reaches nothing.
-    fn http(&self) -> Result<&reqwest::Client, String> {
-        if let Some(http) = self.http.get() {
-            return Ok(http);
-        }
-
-        let made = http_client().build().map_err(|_| UNREACHED.to_owned())?;
-
-        Ok(self.http.get_or_init(|| made))
     }
 }
 

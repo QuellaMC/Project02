@@ -15,22 +15,19 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use p02_contracts::{
-    ChatCompletionTool, ChatMessage, Invocation, ModelOutput, ProviderAnswer, ProviderName,
-    RoleModelAdapter, TextCompletion, TextCompletionRequest, TokenUsage, ToolCallId, WrittenCall,
-    scrub_reasoning_blocks,
+    ChatCompletionTool, ChatMessage, Invocation, ProviderAnswer, ProviderName, RoleModelAdapter,
+    TextCompletion, TextCompletionRequest, TokenUsage, ToolCallId,
 };
-use p02_shared::BaseUrl;
+use p02_shared::{BaseUrl, LazyClient};
 use reqwest::{Response, Url};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::prompt::{
-    CallIds, ToolNameMapping, json_text, provider_name, provider_names, runtime_name,
-};
+use crate::prompt::{CallIds, ToolNameMapping, json_text, provider_name, provider_names};
 use crate::transport::{
-    self, Access, Answer, BuildAdapterError, Client, Failure, FailureCode, Fault,
-    MAX_OUTPUT_TOKENS, Silence, said,
+    self, Access, Answer, BuildAdapterError, Call, Failure, FailureCode, Fault, MAX_OUTPUT_TOKENS,
+    Silence, said,
 };
 pub use plan::{ChatgptSettings, PlanAccess, PlanSignIn};
 use stream::{Ended, Ending, EventFold};
@@ -106,7 +103,7 @@ impl ResponsesService {
 pub(crate) struct ResponsesAdapter {
     service: ResponsesService,
     model: String,
-    http: Client,
+    http: LazyClient,
     silence: Duration,
 }
 
@@ -148,7 +145,7 @@ impl ResponsesAdapter {
         Self {
             service,
             model: model.to_owned(),
-            http: Client::default(),
+            http: LazyClient::default(),
             silence,
         }
     }
@@ -158,10 +155,10 @@ impl ResponsesAdapter {
     async fn send(&self, request: &Request, silence: &mut Silence) -> Sent {
         let http = match self.http.get() {
             Ok(http) => http,
-            Err(failure) => {
+            Err(error) => {
                 return Sent {
                     access: Access::open(),
-                    answered: Err(failure.into()),
+                    answered: Err(Failure::Broken(error).into()),
                 };
             }
         };
@@ -203,13 +200,15 @@ impl ResponsesAdapter {
             Ok(response) => {
                 let status = response.status().as_u16();
 
-                streamed(response, &mut silence).await.and_then(|ended| {
-                    answer(ended, &request.mappings).map_err(|(code, message)| Fault {
-                        code,
-                        message,
-                        status: Some(status),
+                transport::streamed(response, &mut silence, EventFold::default())
+                    .await
+                    .and_then(|ended| {
+                        answer(ended, &request.mappings).map_err(|(code, message)| Fault {
+                            code,
+                            message,
+                            status: Some(status),
+                        })
                     })
-                })
             }
             Err(fault) => Err(fault),
         };
@@ -229,11 +228,7 @@ impl ResponsesAdapter {
         };
 
         output
-            .and_then(|output| {
-                Some(scrub_reasoning_blocks(&text_of(&output)).trim().to_owned())
-                    .filter(|text| !text.is_empty())
-                    .ok_or_else(|| "completion returned no text.".to_owned())
-            })
+            .and_then(|output| transport::completion_text(&text_of(&output)))
             .map_err(|reason| said(self.service.name, &access, &reason))
     }
 
@@ -262,7 +257,7 @@ impl ResponsesAdapter {
                     done: Vec::new(),
                 }
             }
-            Dialect::Plan(_) => streamed(response, silence)
+            Dialect::Plan(_) => transport::streamed(response, silence, EventFold::default())
                 .await
                 .map_err(|fault| fault.message)?,
         };
@@ -285,23 +280,12 @@ impl RoleModelAdapter for ResponsesAdapter {
     }
 
     async fn complete_text(&self, request: &TextCompletionRequest) -> TextCompletion {
-        match self.completion(request).await {
-            Ok(text) => TextCompletion::Completed {
-                text,
-                provider: ProviderName::Openai,
-                model: Some(self.model.clone()),
-            },
-            Err(reason) => TextCompletion::Failed { reason },
-        }
+        transport::completed(
+            ProviderName::Openai,
+            &self.model,
+            self.completion(request).await,
+        )
     }
-}
-
-/// A streamed answer read to the event that ends it: how it ended, or why
-/// it did not, under the status that answered.
-async fn streamed(response: Response, silence: &mut Silence) -> Result<Ended, Fault> {
-    let mut fold = EventFold::default();
-
-    transport::streamed(response, silence, |chunk| fold.push(chunk)).await
 }
 
 /// A request as it goes on the wire: its body exactly, and the session it
@@ -656,44 +640,32 @@ fn output_of(
     }
 }
 
-/// A response at its end as the model's answer, once it completed: its
-/// function calls under the runtime's names, each call's arguments as JSON
-/// when they parse and as their text when they do not, so a bad call is
-/// refused where every other is; its text with leaked reasoning taken out;
-/// and the tokens it took.
 fn answer(
     ended: Ended,
     mappings: &[ToolNameMapping],
 ) -> Result<ProviderAnswer, (FailureCode, String)> {
     let usage = usage(&ended.response);
     let output = output_of(ended.ending, &ended.response, ended.done)?;
-    let tool_calls = output
+    let calls = output
         .iter()
-        .enumerate()
-        .filter(|(_, item)| item.get("type").and_then(Value::as_str) == Some("function_call"))
-        .map(|(index, item)| {
-            let name = item.get("name").and_then(Value::as_str).ok_or_else(|| {
-                (
-                    FailureCode::MalformedResponse,
-                    format!("response output[{index}].name must be a string."),
-                )
-            })?;
-            let arguments = item.get("arguments").and_then(Value::as_str).unwrap_or("");
-
-            Ok(WrittenCall {
-                name: runtime_name(name, mappings),
-                input: serde_json::from_str(arguments)
-                    .unwrap_or_else(|_| Value::String(arguments.to_owned())),
-            })
+        .filter(|item| item.get("type").and_then(Value::as_str) == Some("function_call"))
+        .map(|item| Call {
+            name: item.get("name").and_then(Value::as_str).map(str::to_owned),
+            arguments: item
+                .get("arguments")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    let text = Some(scrub_reasoning_blocks(&text_of(&output))).filter(|text| !text.is_empty());
+        .collect();
 
-    Ok(ProviderAnswer::Answered {
-        output: ModelOutput { tool_calls, text },
-        finish_reason: Some("completed".to_owned()),
+    transport::answered(
+        calls,
+        &text_of(&output),
+        "completed".to_owned(),
         usage,
-    })
+        mappings,
+    )
 }
 
 /// What the output's messages say: their text, and any refusal, in order.

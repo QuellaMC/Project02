@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use p02_shared::SseFrameSplitter;
 use serde_json::{Map, Value};
 
-use crate::transport::{FailureCode, StreamError, malformed, provider_error, typed_event};
+use crate::transport::{FailureCode, Fold, StreamError, malformed, provider_error, typed_event};
 
 #[derive(Debug, Default)]
 pub(super) struct EventFold {
@@ -35,11 +35,13 @@ pub(super) struct Ended {
     pub(super) done: Vec<Value>,
 }
 
-impl EventFold {
+impl Fold for EventFold {
+    type Answer = Ended;
+
     /// Takes the next bytes, cut anywhere: the response once an event ends
     /// it, whichever of the protocol's ends that is, or a `[DONE]` line,
     /// which completes it; what follows it is not read.
-    pub(super) fn push(&mut self, bytes: &[u8]) -> Result<Option<Ended>, StreamError> {
+    fn push(&mut self, bytes: &[u8]) -> Result<Option<Ended>, StreamError> {
         for frame in self.frames.push(bytes) {
             if let Some(data) = frame.data.as_deref()
                 && let Some(ending) = self.take(data)?
@@ -50,10 +52,12 @@ impl EventFold {
 
         Ok(None)
     }
+}
 
+impl EventFold {
     fn take(&mut self, data: &str) -> Result<Option<Ended>, StreamError> {
         if data == "[DONE]" {
-            return Ok(Some(self.ended(Ending::Completed, None)?));
+            return Ok(Some(self.end(Ending::Completed, None)?));
         }
 
         let (kind, mut event) = typed_event(data)?;
@@ -74,12 +78,12 @@ impl EventFold {
             _ => return Ok(None),
         };
 
-        Ok(Some(self.ended(ending, event.remove("response"))?))
+        Ok(Some(self.end(ending, event.remove("response"))?))
     }
 
     /// The response ended as `ending`, with the response its ending event
     /// carried, which must be an object when there is one.
-    fn ended(&mut self, ending: Ending, response: Option<Value>) -> Result<Ended, StreamError> {
+    fn end(&mut self, ending: Ending, response: Option<Value>) -> Result<Ended, StreamError> {
         let response = match response {
             None => Value::Object(Map::new()),
             Some(response @ Value::Object(_)) => response,

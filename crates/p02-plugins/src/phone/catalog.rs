@@ -4,12 +4,11 @@
 //! changes, so whatever a cache between holds, the catalog names a file
 //! that says what its entry says.
 
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use p02_contracts::TEXT_FILE_KIB;
 use p02_phone::{Catalog, CatalogApp, CatalogError};
-use p02_shared::{BaseUrl, http_client};
+use p02_shared::{BaseUrl, LazyClient};
 
 /// How long one request may take, from connecting to its body's end.
 const REQUEST: Duration = Duration::from_secs(8);
@@ -21,9 +20,7 @@ const CATALOG_KIB: usize = 256;
 #[derive(Debug)]
 pub struct AppCatalog {
     base: BaseUrl,
-    /// Made at the first request, not with the reader: a client reads the
-    /// system's certificates.
-    http: OnceLock<reqwest::Client>,
+    http: LazyClient,
 }
 
 impl AppCatalog {
@@ -32,7 +29,7 @@ impl AppCatalog {
     pub fn new(base: BaseUrl) -> Self {
         Self {
             base,
-            http: OnceLock::new(),
+            http: LazyClient::default(),
         }
     }
 
@@ -79,8 +76,10 @@ impl AppCatalog {
     /// `kib` KiB. A transport error is never repeated, since it can name
     /// the address; a redirect is no answer, as any status but success.
     async fn fetch(&self, path: &str, kib: usize) -> Result<Option<Vec<u8>>, CatalogError> {
-        let mut response = self
-            .http()?
+        let response = self
+            .http
+            .get()
+            .map_err(|_| CatalogError::Unreachable)?
             .get(self.base.endpoint(path))
             .timeout(REQUEST)
             .send()
@@ -91,34 +90,8 @@ impl AppCatalog {
             return Err(CatalogError::Unreachable);
         }
 
-        let mut body = Vec::new();
-
-        while let Some(chunk) = response
-            .chunk()
+        super::bounded(response, kib)
             .await
-            .map_err(|_| CatalogError::Unreachable)?
-        {
-            if body.len() + chunk.len() > kib * 1_024 {
-                return Ok(None);
-            }
-
-            body.extend_from_slice(&chunk);
-        }
-
-        Ok(Some(body))
-    }
-
-    /// The client its requests go by, made at the first; one that cannot
-    /// be made reaches nothing.
-    fn http(&self) -> Result<&reqwest::Client, CatalogError> {
-        if let Some(http) = self.http.get() {
-            return Ok(http);
-        }
-
-        let made = http_client()
-            .build()
-            .map_err(|_| CatalogError::Unreachable)?;
-
-        Ok(self.http.get_or_init(|| made))
+            .map_err(|_| CatalogError::Unreachable)
     }
 }

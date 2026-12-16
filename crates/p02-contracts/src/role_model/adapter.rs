@@ -22,7 +22,9 @@ pub trait RoleModelAdapter: Send + Sync + fmt::Debug {
     async fn complete_text(&self, request: &TextCompletionRequest) -> TextCompletion {
         let _ = request;
 
-        TextCompletion::Unsupported
+        TextCompletion::Failed {
+            reason: "this AI model cannot answer a question.".to_owned(),
+        }
     }
 }
 
@@ -137,41 +139,4 @@ pub enum TextCompletion {
     },
     /// The provider failed, and says why.
     Failed { reason: String },
-    /// The provider has no model to ask.
-    Unsupported,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::role_model::answer::ModelOutput;
-
-    #[derive(Debug)]
-    struct Silent;
-
-    #[async_trait]
-    impl RoleModelAdapter for Silent {
-        async fn invoke(&self, _invocation: &Invocation<'_>) -> ProviderAnswer {
-            ProviderAnswer::Answered {
-                output: ModelOutput::default(),
-                finish_reason: None,
-                usage: None,
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_provider_without_a_completion_model_says_so() {
-        let request = TextCompletionRequest {
-            instructions: "Condense.".to_owned(),
-            input: "Earlier turns.".to_owned(),
-            max_output_chars: NonZeroUsize::MIN,
-        };
-        let adapter: &dyn RoleModelAdapter = &Silent;
-
-        assert_eq!(
-            adapter.complete_text(&request).await,
-            TextCompletion::Unsupported
-        );
-    }
 }

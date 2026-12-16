@@ -169,11 +169,7 @@ async fn a_system_line_other_messages_follow_goes_to_the_start_and_one_that_clos
             content: "That did not go through.".to_owned(),
         },
     ]);
-    stub.answer(Answer::events(&[
-        content("Yes."),
-        finish("stop"),
-        DONE.to_owned(),
-    ]));
+    stub.answer(Answer::events(&[content("Yes."), finish("stop")]));
 
     let answer = adapter(&stub)
         .invoke(&Invocation::new(&messages, &tools))
@@ -226,7 +222,7 @@ async fn an_answer_that_is_no_whole_completion_fails_the_round_without_the_key()
         (
             vec![begun],
             "malformed_response",
-            "NVIDIA response choice.finish_reason is required.".to_owned(),
+            "NVIDIA response ended before it finished.".to_owned(),
         ),
     ];
 

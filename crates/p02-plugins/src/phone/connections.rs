@@ -106,7 +106,7 @@ pub(super) async fn answered(
 
     match answered {
         Ok(Ok(text)) => Ok(Answer {
-            text: bounded(text),
+            text: p02_shared::within(&text, ANSWER_CHARS.get()),
         }),
         Ok(Err(Unanswered::NotConnected(connection))) => Err(format!(
             "This app is signed in with {} {connection}, which is no longer connected. Ask {} \
@@ -132,18 +132,4 @@ fn instructions(question: &Question) -> String {
         Some(own) => format!("{own}\n\n{within}"),
         None => within,
     }
-}
-
-/// `text` as an app is handed it: whole, or, since a service may answer
-/// more than it was asked for, cut to what an app is handed, an ellipsis
-/// where it was cut.
-fn bounded(text: String) -> String {
-    if text.chars().count() <= ANSWER_CHARS.get() {
-        return text;
-    }
-
-    let mut cut: String = text.chars().take(ANSWER_CHARS.get() - 1).collect();
-
-    cut.push('…');
-    cut
 }

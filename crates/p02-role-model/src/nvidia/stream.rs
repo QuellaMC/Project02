@@ -10,29 +10,15 @@ use p02_contracts::TokenUsage;
 use p02_shared::SseFrameSplitter;
 use serde_json::{Map, Value};
 
-use crate::transport::{FailureCode, StreamError, malformed, provider_error};
-
-/// A tool call as its pieces left it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct StreamedCall {
-    pub(super) name: Option<String>,
-    pub(super) arguments: String,
-}
+use crate::transport::{Call, FailureCode, Fold, StreamError, malformed, provider_error};
 
 /// The whole message, as a body that was not streamed would carry it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Completion {
     pub(super) content: Option<String>,
     pub(super) finish_reason: Option<String>,
-    pub(super) calls: Vec<StreamedCall>,
+    pub(super) calls: Vec<Call>,
     pub(super) usage: Option<TokenUsage>,
-}
-
-/// Whether the stream said all it has to say.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Flow {
-    More,
-    Done,
 }
 
 #[derive(Debug, Default)]
@@ -41,30 +27,41 @@ pub(super) struct StreamFold {
     content: Option<String>,
     finish_reason: Option<String>,
     usage: Option<TokenUsage>,
-    calls: BTreeMap<u64, StreamedCall>,
+    calls: BTreeMap<u64, Call>,
 }
 
-impl StreamFold {
+impl Fold for StreamFold {
+    type Answer = Completion;
+
     /// Takes the next bytes, cut anywhere. `data: [DONE]` ends the stream;
     /// what follows it is not read.
-    pub(super) fn push(&mut self, bytes: &[u8]) -> Result<Flow, StreamError> {
+    fn push(&mut self, bytes: &[u8]) -> Result<Option<Completion>, StreamError> {
         for frame in self.frames.push(bytes) {
             match frame.data.as_deref() {
                 None => {}
-                Some("[DONE]") => return Ok(Flow::Done),
+                Some("[DONE]") => return Ok(Some(self.finished())),
                 Some(data) => self.take(data)?,
             }
         }
 
-        Ok(Flow::More)
+        Ok(None)
     }
 
-    pub(super) fn finish(self) -> Completion {
+    /// A finish reason makes the message whole; `[DONE]` only ends the read.
+    fn ended(&mut self) -> Option<Completion> {
+        self.finish_reason.is_some().then(|| self.finished())
+    }
+}
+
+impl StreamFold {
+    fn finished(&mut self) -> Completion {
+        let fold = std::mem::take(self);
+
         Completion {
-            content: self.content,
-            finish_reason: self.finish_reason,
-            calls: self.calls.into_values().collect(),
-            usage: self.usage,
+            content: fold.content,
+            finish_reason: fold.finish_reason,
+            calls: fold.calls.into_values().collect(),
+            usage: fold.usage,
         }
     }
 
@@ -188,20 +185,20 @@ mod tests {
         "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"never read\"}}]}\n\n",
     );
 
-    fn read(pieces: &[&[u8]]) -> Result<Completion, StreamError> {
+    fn read(pieces: &[&[u8]]) -> Result<Option<Completion>, StreamError> {
         let mut fold = StreamFold::default();
 
         for piece in pieces {
-            if fold.push(piece)? == Flow::Done {
-                break;
+            if let Some(completion) = fold.push(piece)? {
+                return Ok(Some(completion));
             }
         }
 
-        Ok(fold.finish())
+        Ok(None)
     }
 
-    fn call(name: &str, arguments: &str) -> StreamedCall {
-        StreamedCall {
+    fn call(name: &str, arguments: &str) -> Call {
+        Call {
             name: Some(name.to_owned()),
             arguments: arguments.to_owned(),
         }
@@ -214,7 +211,7 @@ mod tests {
 
         assert_eq!(
             whole,
-            Ok(Completion {
+            Ok(Some(Completion {
                 content: Some("ダーリン、一緒に".to_owned()),
                 finish_reason: Some("tool_calls".to_owned()),
                 calls: vec![
@@ -226,7 +223,7 @@ mod tests {
                     completion_tokens: 17,
                     cached_prompt_tokens: None,
                 }),
-            })
+            }))
         );
 
         for cut in 0..=bytes.len() {
@@ -247,14 +244,21 @@ mod tests {
     #[test]
     fn a_stream_says_no_more_than_arrived() {
         assert_eq!(
-            read(&[b"data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n\n"]),
-            Ok(Completion::default())
+            read(&[
+                b"data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+                b"data: [DONE]\n\n"
+            ]),
+            Ok(Some(Completion::default()))
         );
         assert_eq!(
-            read(&[b"data: {\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n\n"])
-                .unwrap()
-                .content
-                .as_deref(),
+            read(&[
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n\n",
+                b"data: [DONE]\n\n"
+            ])
+            .unwrap()
+            .unwrap()
+            .content
+            .as_deref(),
             Some("")
         );
     }

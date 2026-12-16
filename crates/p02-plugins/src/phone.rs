@@ -743,6 +743,23 @@ fn listed(what: &str, names: impl Iterator<Item = impl ToString>) -> String {
     }
 }
 
+async fn bounded(
+    mut response: reqwest::Response,
+    kib: usize,
+) -> Result<Option<Vec<u8>>, reqwest::Error> {
+    let mut body = Vec::new();
+
+    while let Some(chunk) = response.chunk().await? {
+        if body.len() + chunk.len() > kib * 1_024 {
+            return Ok(None);
+        }
+
+        body.extend_from_slice(&chunk);
+    }
+
+    Ok(Some(body))
+}
+
 #[cfg(test)]
 mod tests {
     use p02_contracts::ConfigScope;
