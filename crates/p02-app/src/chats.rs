@@ -601,18 +601,20 @@ impl Daemon {
                     .view
                     .read(|state| (recent(state), person_wrote(state).cloned()));
                 let before = said(&recent);
-                let (reader, translation) = if theirs {
-                    (
-                        Member::character(her.clone()),
-                        translator.for_her(self, &text, &before).await,
-                    )
+                let reader = if theirs {
+                    Member::character(her.clone())
                 } else {
-                    (
-                        Member::local_user(),
-                        translator
-                            .for_person(self, &text, &before, newest.as_ref())
-                            .await,
-                    )
+                    Member::local_user()
+                };
+                let between = &translator.between;
+                let translation = match translator.model(self) {
+                    Ok(model) if theirs => between.for_her(model.as_ref(), &text, &before).await,
+                    Ok(model) => {
+                        between
+                            .for_person(model.as_ref(), &text, &before, newest.as_ref())
+                            .await
+                    }
+                    Err(needed) => Translation::Failed(needed),
                 };
 
                 match translation {
@@ -629,7 +631,7 @@ impl Daemon {
                         };
                     }
                     Translation::Failed(reason) => {
-                        self.note_maintenance(&her, translator.between.untranslated(&reason));
+                        self.note_maintenance(&her, between.untranslated(&reason));
                         Vec::new()
                     }
                 }

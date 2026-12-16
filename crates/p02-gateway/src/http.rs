@@ -16,11 +16,11 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
-use p02_app::{Daemon, HistoryPage};
+use p02_app::{CLOSING, Daemon, HistoryPage};
 use p02_config::connector;
 use p02_contracts::TEXT_FILE_KIB;
 use p02_core::SpeakerName;
-use p02_shared::DaemonToken;
+use p02_shared::{DaemonToken, sentence};
 use p02_wire::{
     AnswerBody, AppSignInBody, ConfigChange, ConfigTarget, ConnectorBotsBody, ErrorBody,
     GatewayMessage, LeaveThingBody, NotificationsBody, OpenConversationBody, PairingRequestBody,
@@ -235,7 +235,7 @@ impl Refused {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "unavailable",
-            "The daemon is stopping.".to_owned(),
+            sentence(CLOSING),
         )
     }
 

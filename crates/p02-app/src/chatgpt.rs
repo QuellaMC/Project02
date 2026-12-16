@@ -366,7 +366,7 @@ impl Daemon {
 
             match chatgpt.sign_out() {
                 Ok(()) => {
-                    daemon.sign_in_changed();
+                    daemon.home_changed();
                     ChatgptOutcome::Ok {
                         sign_in: chatgpt.view(),
                     }
@@ -382,7 +382,7 @@ impl Daemon {
     /// with the plan up to date. It waits on the disk.
     fn wait_ended(&self, number: u64, approved: Result<ChatgptTokens, String>) {
         if self.world().chatgpt.end(number, approved) {
-            self.sign_in_changed();
+            self.home_changed();
         }
     }
 
@@ -400,29 +400,12 @@ impl Daemon {
                 if ended {
                     let daemon = self.clone();
 
-                    blocking(move || daemon.sign_in_changed()).await;
+                    blocking(move || daemon.home_changed()).await;
                 }
 
                 Err(sentence)
             }
         }
-    }
-
-    /// The home's sign-in changed: health as it now stands goes to every
-    /// surface, and a reconcile pass brings each running character up to
-    /// date with it, built again when she thinks with the plan. It waits on
-    /// the disk.
-    fn sign_in_changed(&self) {
-        self.announce_health();
-        tokio::spawn(self.reconcile());
-    }
-
-    /// Health as it now stands, sent to every surface from the blocking
-    /// pool.
-    async fn announced(&self) {
-        let daemon = self.clone();
-
-        blocking(move || daemon.announce_health()).await;
     }
 }
 
@@ -435,18 +418,14 @@ impl PlanTokens {
     pub(crate) fn new(daemon: WeakDaemon) -> Self {
         Self(daemon)
     }
-
-    fn daemon(&self) -> Result<Daemon, String> {
-        self.0
-            .upgrade()
-            .ok_or_else(|| "The daemon is stopped.".to_owned())
-    }
 }
 
 #[async_trait]
 impl PlanSignIn for PlanTokens {
     async fn access(&self, refused: Option<&PlanAccess>) -> Result<PlanAccess, String> {
-        self.daemon()?
+        self.0
+            .reached()
+            .map_err(|closing| sentence(&closing))?
             .plan_access(refused.map(|refused| refused.access_token.as_str()))
             .await
     }

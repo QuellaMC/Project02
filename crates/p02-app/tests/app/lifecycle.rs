@@ -64,7 +64,7 @@ async fn a_stop_during_her_boot_wins_and_no_start_follows() {
     assert_eq!(ear.states("mira"), [Starting, Stopping, Stopped]);
     assert_eq!(
         wire(&daemon.start_character("mira").await),
-        json!({"status": "refused", "reason": "gateway_stopped", "message": "The daemon is stopped."})
+        json!({"status": "refused", "reason": "gateway_stopped", "message": "The app is closing."})
     );
 }
 

@@ -21,7 +21,7 @@ use p02_contracts::{
 };
 use p02_core::{AppNames, Timestamp};
 use p02_plugins::{AppCatalog, AppInternet};
-use p02_shared::{BaseUrl, Identifier, error_sentence, lock};
+use p02_shared::{BaseUrl, Identifier, error_sentence, lock, sentence};
 use p02_store::{Home, StorageError};
 use p02_wire::{
     Answer, BotState, ChangeOutcome, CharacterSummary, ConfigChange, ConfigHealth, ConfigTarget,
@@ -43,6 +43,8 @@ use crate::world::{lodged, moved_out};
 
 type Factory =
     dyn Fn(&FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> + Send + Sync;
+
+pub const CLOSING: &str = "the app is closing";
 
 /// A plugin the daemon can run for a character: its manifest, the check of
 /// whether her settings are enough to build it, and what builds an
@@ -266,6 +268,10 @@ pub(crate) struct WeakDaemon(Weak<Inner>);
 impl WeakDaemon {
     pub(crate) fn upgrade(&self) -> Option<Daemon> {
         self.0.upgrade().map(|inner| Daemon { inner })
+    }
+
+    pub(crate) fn reached(&self) -> Result<Daemon, String> {
+        self.upgrade().ok_or_else(|| CLOSING.to_owned())
     }
 
     /// The apps that carry `character`'s messages now, as
@@ -492,7 +498,7 @@ impl Daemon {
     pub async fn start_character(&self, character: &str) -> StartOutcome {
         let stopped = || StartOutcome::Refused {
             reason: StartRefusal::GatewayStopped,
-            message: "The daemon is stopped.".to_owned(),
+            message: sentence(CLOSING),
         };
 
         if lock(&self.inner.characters).stopped {
@@ -642,8 +648,7 @@ impl Daemon {
 
         if matches!(outcome, ChangeOutcome::Applied { .. }) {
             moved_out(self, &lodged);
-            self.announce_health();
-            tokio::spawn(self.reconcile());
+            self.home_changed();
         }
 
         outcome
@@ -714,9 +719,7 @@ impl Daemon {
         };
 
         if changed {
-            let daemon = self.clone();
-
-            blocking(move || daemon.announce_health()).await;
+            self.announced().await;
         }
 
         ConnectorBotsOutcome::Kept
@@ -859,6 +862,21 @@ impl Daemon {
             .world
             .events
             .emit(Event::HealthChanged { health });
+    }
+
+    /// Health as it now stands, sent to every surface from the blocking
+    /// pool.
+    pub(crate) async fn announced(&self) {
+        let daemon = self.clone();
+
+        blocking(move || daemon.announce_health()).await;
+    }
+
+    /// Health as it now stands to every surface, and a reconcile pass
+    /// behind the answer. It waits on the disk.
+    pub(crate) fn home_changed(&self) {
+        self.announce_health();
+        tokio::spawn(self.reconcile());
     }
 
     /// Her summary as her package and her settings, where they can be

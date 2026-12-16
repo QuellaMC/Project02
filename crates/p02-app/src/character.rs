@@ -1013,13 +1013,6 @@ impl Her {
         self.health.borrow().state
     }
 
-    /// The daemon, while it lasts; otherwise what to say of it.
-    fn daemon(&self) -> Result<Daemon, String> {
-        self.daemon
-            .upgrade()
-            .ok_or_else(|| "the app is closing".to_owned())
-    }
-
     /// The messages in her chats she has not read, as the daemon says
     /// while it lasts.
     fn unread(&self) -> Vec<Taken> {
@@ -1038,7 +1031,8 @@ impl Her {
     /// Her chat with the person, made when there is none; or why it could
     /// not be, in a sentence.
     async fn direct_chat(&self) -> Result<ConversationId, String> {
-        self.daemon()?
+        self.daemon
+            .reached()?
             .direct_chat(&self.id)
             .await
             .map_err(|error| error_sentence(&error))
@@ -1230,13 +1224,18 @@ impl Mind for Current<'_> {
     }
 
     async fn read(&self, message: &MessageId) -> Result<(), String> {
-        self.her.daemon()?.read_by_her(&self.her.id, message).await
+        self.her
+            .daemon
+            .reached()?
+            .read_by_her(&self.her.id, message)
+            .await
     }
 
     async fn post(&self, text: &VisibleText, app: &str) -> Result<VisibleMessage, String> {
         let message = self
             .her
-            .daemon()?
+            .daemon
+            .reached()?
             .post_hers(&self.her.id, &self.chat, text, app)
             .await?;
 

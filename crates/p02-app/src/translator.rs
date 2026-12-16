@@ -96,42 +96,6 @@ impl HerTranslator {
             plan_sign_in(world, &self.host).as_ref(),
         )
     }
-
-    /// The person's `line`, after `before`, put into her language by the
-    /// model `daemon` builds it now, which fails it saying what it needs
-    /// while it has none.
-    pub(crate) async fn for_her(
-        &self,
-        daemon: &Daemon,
-        line: &VisibleText,
-        before: &[Said<'_>],
-    ) -> Translation {
-        match self.model(daemon) {
-            Ok(model) => self.between.for_her(model.as_ref(), line, before).await,
-            Err(needed) => Translation::Failed(needed),
-        }
-    }
-
-    /// Her `message`, after `before`, put into the person's language, as
-    /// [`Between::for_person`] says with `newest`, by the model `daemon`
-    /// builds it now, which fails it saying what it needs while it has
-    /// none.
-    pub(crate) async fn for_person(
-        &self,
-        daemon: &Daemon,
-        message: &VisibleText,
-        before: &[Said<'_>],
-        newest: Option<&VisibleText>,
-    ) -> Translation {
-        match self.model(daemon) {
-            Ok(model) => {
-                self.between
-                    .for_person(model.as_ref(), message, before, newest)
-                    .await
-            }
-            Err(needed) => Translation::Failed(needed),
-        }
-    }
 }
 
 impl Between {

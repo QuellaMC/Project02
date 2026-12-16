@@ -204,7 +204,7 @@ it('lifecycle.stop-drains-in-flight: a stop says so, answers a line sent meanwhi
 
   expect(late.status).toBe(503);
   expect(JSON.parse(await late.whole())).toEqual({
-    error: {code: 'unavailable', message: 'The daemon is stopping.'},
+    error: {code: 'unavailable', message: 'The app is closing.'},
   });
   held.release(reply('Still here.'));
   expect(await turn).toMatchObject({

@@ -91,7 +91,7 @@ impl Daemon {
             // A write that failed may have taken her descriptor with it, so
             // the roster is told as the disk now holds it.
             AddCharacterOutcome::Added { .. } | AddCharacterOutcome::Failed(_) => {
-                self.roster_changed(None);
+                self.home_changed();
             }
             AddCharacterOutcome::Updated { .. } => self.roster_changed(self.live(&id)),
             AddCharacterOutcome::Refused { .. } => {}
@@ -134,7 +134,7 @@ impl Daemon {
             .unwrap_or_else(|error| RemoveCharacterOutcome::Failed(storage_failure(&error)));
 
         if matches!(removed, RemoveCharacterOutcome::Removed) {
-            self.roster_changed(None);
+            self.home_changed();
         }
 
         removed
