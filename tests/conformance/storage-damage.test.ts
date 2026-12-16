@@ -44,9 +44,9 @@ const rotatingEveryTurn = configJson({project02: {contextWindowTokens: 1}});
 const damagedRecord = '{"eventId": "evt_torn"}\n';
 
 /**
- * A stopped home where Mira's conversation took two lines, one per
- * session of her turn log, and goes on in a third that holds only its
- * continuation record; later runs no longer rotate.
+ * A stopped home where Mira's chat took two lines, one per session of her
+ * turn log, which goes on in a third that holds only its continuation
+ * record; later runs no longer rotate.
  */
 async function threeSegments(): Promise<{
   readonly home: string;
@@ -73,7 +73,17 @@ async function threeSegments(): Promise<{
   };
 }
 
-/** A line of the local user on the conversation, answered as its turn ended. */
+/** The texts of the messages Mira's session `session` committed. */
+function committed(home: string, session: string): unknown[] {
+  return sessionLog(home, 'mira', session)
+    .filter(record => record['kind'] === 'visible_message_committed')
+    .map(
+      record =>
+        (record['visibleMessage'] as {readonly text: string} | undefined)?.text,
+    );
+}
+
+/** A line of the local user in the chat, answered as its turn ended. */
 async function lineOn(
   wire: Wire,
   conversationId: string,
@@ -90,7 +100,7 @@ async function lineOn(
   });
 }
 
-it("storage.torn-final-record: a log whose last line a crash cut short reads back without it and the next turn completes, and a plugin's store drops a torn or blank tail the same way", async () => {
+it("storage.torn-final-record: a log whose last line a crash cut short, her turn log's or her chat's, reads back without it and the next turn completes after it, and a plugin's store drops a torn or blank tail the same way", async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -112,8 +122,9 @@ it("storage.torn-final-record: a log whose last line a crash cut short reads bac
     return {outcome, history};
   };
 
-  await patch('curious');
-
+  const {history} = (await patch('curious')) as {
+    readonly history: {readonly conversationId: string};
+  };
   const events = join(
     home,
     'character-data',
@@ -133,6 +144,10 @@ it("storage.torn-final-record: a log whose last line a crash cut short reads bac
       'raw-events.jsonl',
     ),
     '{"eventId":"evt_torn","kin',
+  );
+  appendFileSync(
+    join(home, 'chats', history.conversationId, 'log.jsonl'),
+    '{"kind":"message","n":3,"fr',
   );
   appendFileSync(events, '{"type":"character_state.pat');
   expect(await patch('playful')).toMatchObject({
@@ -280,9 +295,9 @@ it('storage.catalog-torn-tail: a sessions catalog a crash cut off in its last ro
   // The crash came before the third segment's first record.
   rmSync(join(segment(3), 'raw-events.jsonl'));
 
-  for (const [tail, id] of [
-    [three.slice(0, three.length / 2), 'cut'],
-    [three, 'unterminated'],
+  for (const [tail, id, text] of [
+    [three.slice(0, three.length / 2), 'cut', 'Cut.'],
+    [three, 'unterminated', 'Unterminated.'],
   ] as const) {
     writeFileSync(catalog, `${one}\n${two}\n${tail}`);
 
@@ -290,35 +305,17 @@ it('storage.catalog-torn-tail: a sessions catalog a crash cut off in its last ro
     const wire = wireOf(daemon);
 
     await wire.start('mira');
-    await expect(wire.open('mira'), id).resolves.toMatchObject({
-      status: 'opened',
-      conversationId,
-    });
-    await expect(wire.history(conversationId), id).resolves.toMatchObject({
-      messages: [
-        {text: 'One.'},
-        {role: 'character'},
-        {text: 'Two.'},
-        {role: 'character'},
-        ...(id === 'unterminated' ? [{text: 'Cut.'}, {role: 'character'}] : []),
-      ],
-    });
     await expect(
-      lineOn(wire, conversationId, id === 'cut' ? 'Cut.' : 'Unterminated.', id),
+      lineOn(wire, conversationId, text, id),
       id,
-    ).resolves.toMatchObject({
-      status: 'completed',
-      messages: [
-        {messageId: expect.stringMatching(/^mira\.2:message-/u) as string},
-        {},
-      ],
-    });
+    ).resolves.toMatchObject({status: 'completed'});
+    expect(committed(home, 'mira.2'), id).toContain(text);
     daemon.signal('SIGINT');
     await daemon.exit();
   }
 });
 
-it('storage.crash-residue-tolerated: residue an interrupted operation left is passed over: a session directory nothing names, a conversation directory without its record, a cataloged continuation that holds no record, which is let go so that the session before it takes the next line, and an uncataloged session holding only a torn line, which the next rotation takes with the torn bytes gone', async () => {
+it('storage.crash-residue-tolerated: residue an interrupted operation left is passed over: a session directory nothing names, a chat directory without its record, a cataloged continuation that holds no record, which is let go so that the session before it takes the next line, and an uncataloged session holding only a torn line, which the next rotation takes with the torn bytes gone', async () => {
   const {home, conversationId, segment} = await threeSegments();
   const catalog = join(
     home,
@@ -329,7 +326,7 @@ it('storage.crash-residue-tolerated: residue an interrupted operation left is pa
   );
 
   mkdirSync(segment(9));
-  mkdirSync(join(home, 'conversations', 'conv_unfinished'));
+  mkdirSync(join(home, 'chats', 'conv_unfinished'));
   // The rotation into the third session was cut off before its first record.
   rmSync(join(segment(3), 'raw-events.jsonl'));
 
@@ -347,10 +344,8 @@ it('storage.crash-residue-tolerated: residue an interrupted operation left is pa
   });
   await expect(
     lineOn(wire, conversationId, 'Three.', 'three'),
-  ).resolves.toMatchObject({
-    status: 'completed',
-    messages: [{messageId: 'mira.2:message-3'}, {}],
-  });
+  ).resolves.toMatchObject({status: 'completed'});
+  expect(committed(home, 'mira.2')).toContain('Three.');
   expect(readFileSync(catalog, 'utf8')).not.toContain('mira.3');
   daemon.signal('SIGINT');
   await daemon.exit();
@@ -373,7 +368,7 @@ it('storage.crash-residue-tolerated: residue an interrupted operation left is pa
   expect(readFileSync(catalog, 'utf8')).toContain('mira.3');
 });
 
-it('storage.damaged-record: damage that would lose history is reported, never read as a shorter history: a session the catalog names that the disk lacks, or a catalog gone or empty while session directories hold records, fails the open, history and turns missing_file, the catalog left as it was', async () => {
+it('storage.damaged-record: damage that would lose her turn log is reported, never read as a shorter one: a session the catalog names that the disk lacks, or a catalog gone or empty while session directories hold records, fails her turns saying what is missing, the catalog left as it was', async () => {
   const {home: stopped, conversationId} = await threeSegments();
   const turnLog = join('character-data', 'mira', 'turn-log');
   const catalog = join(turnLog, 'sessions.jsonl');
@@ -411,23 +406,13 @@ it('storage.damaged-record: damage that would lose history is reported, never re
     const left = catalogOf();
     const daemon = await startDaemon(home, fixedReplies);
     const wire = wireOf(daemon);
-    const failed = {
-      status: 'failed',
-      code: 'missing_file',
-      message: expect.stringContaining(said) as string,
-    };
 
     await wire.start('mira');
-    await expect(wire.open('mira'), said).resolves.toMatchObject(failed);
-    await expect(wire.history(conversationId), said).resolves.toMatchObject(
-      failed,
-    );
     await expect(
       lineOn(wire, conversationId, 'Three.', 'three'),
       said,
     ).resolves.toMatchObject({
       status: 'failed',
-      committed: false,
       message: expect.stringContaining(said) as string,
     });
     daemon.signal('SIGINT');
@@ -436,42 +421,51 @@ it('storage.damaged-record: damage that would lose history is reported, never re
   }
 });
 
-it('storage.damaged-segment-tolerance: a committed line that is no record, in an older session or the current one, a sessions catalog row that is no session row, and a line of her inbox that is no line are skipped and said: serve warns once on stderr as the thread opens past them, and once as she reads her inbox, inspect --session warns of the lines and --sessions of the row, the character chats on, history reads every message around them, and a line the damaged session took is still refused duplicate_submission', async () => {
+it('storage.damaged-segment-tolerance: a committed line that is no record, in an older session or the current one, a sessions catalog row that is no session row, and a line of her chat that is no line are skipped and said: serve warns once on stderr as she starts past her chat, and once as her turn log opens past the rest, inspect --session warns of the lines and --sessions of the row, the character chats on, history reads every message around them, and a line posted before is still answered as posted already', async () => {
   const {home, conversationId, segment} = await threeSegments();
   const data = join(home, 'character-data', 'mira');
+  const chatLog = join(home, 'chats', conversationId, 'log.jsonl');
   const current = 'mira.3';
+  const damagedLine =
+    readFileSync(chatLog, 'utf8').trimEnd().split('\n').length + 1;
 
-  rmSync(join(data, 'taken-lines', `${conversationId}.json`));
   appendFileSync(join(segment(1), 'raw-events.jsonl'), damagedRecord);
   appendFileSync(join(segment(3), 'raw-events.jsonl'), damagedRecord);
   appendFileSync(
     join(data, 'turn-log', 'sessions.jsonl'),
     '{"session": "lost"}\n',
   );
-  appendFileSync(join(data, 'inbox.jsonl'), '{"text": "No stamps."}\n');
+  appendFileSync(chatLog, '{"kind": "message"}\n');
 
   const daemon = await startDaemon(home, fixedReplies);
   const wire = wireOf(daemon);
 
   expect(await wire.start('mira')).toMatchObject({character: {state: 'ready'}});
-  await expect(wire.open('mira')).resolves.toMatchObject({status: 'opened'});
   await daemon.printedOnStderr(
-    `mira: Skipped what could not be read, line 4 of her sessions catalog and line 2 of session ${current}; the rest was read.`,
-  );
-  await daemon.printedOnStderr(
-    'mira: Skipped what could not be read, line 1 of her inbox; the rest was read.',
+    `mira: Skipped what could not be read, line ${String(damagedLine)} of chat ${conversationId}; the rest was read.`,
   );
   await expect(
-    lineOn(wire, conversationId, 'One.', 'one'),
-  ).resolves.toMatchObject({status: 'refused', reason: 'duplicate_submission'});
+    wire.turn({
+      conversationId,
+      text: 'One.',
+      source: 'web',
+      clientMessageId: 'one',
+    }),
+  ).resolves.toEqual({
+    status: 'already_posted',
+    messageId: `${conversationId}:message-1`,
+  });
   await expect(
     lineOn(wire, conversationId, 'Three.', 'three'),
   ).resolves.toMatchObject({status: 'completed'});
+  await daemon.printedOnStderr(
+    `mira: Skipped what could not be read, line 4 of her sessions catalog and line 2 of session ${current}; the rest was read.`,
+  );
   expect(
     daemon
       .stderr()
       .split('\n')
-      .filter(line => line.includes('of her inbox')),
+      .filter(line => line.includes('of chat')),
   ).toHaveLength(1);
   await expect(wire.history(conversationId)).resolves.toMatchObject({
     messages: [
@@ -647,19 +641,19 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
   expect(readFileSync(memory, 'utf8')).toBe('{"notes": [');
 });
 
-it('storage.symlink-guards: storage behind a symbolic link is refused, never followed: the character-data, conversations, character data, turn-log and taken-lines directories, a session or conversation directory, the catalog, her inbox, the overlay and a plugin store, nothing written where the link points', async () => {
+it("storage.symlink-guards: storage behind a symbolic link is refused, never followed: the character-data, chats, character data and turn-log directories, a session or chat directory, a chat's log, the catalog, the overlay and a plugin store, nothing written where the link points; a chat refused so is left out, and said to her as she starts", async () => {
   const {home: stopped, conversationId} = await threeSegments();
   const data = join('character-data', 'mira');
+  const chat = join('chats', conversationId);
   const linked = [
     join('character-data'),
-    join('conversations'),
+    join('chats'),
     data,
     join(data, 'turn-log'),
-    join(data, 'taken-lines'),
     join(data, 'turn-log', 'mira.1'),
-    join('conversations', conversationId),
+    chat,
+    join(chat, 'log.jsonl'),
     join(data, 'turn-log', 'sessions.jsonl'),
-    join(data, 'inbox.jsonl'),
     join(data, 'config.json'),
     join(data, 'plugin-data', 'character-state'),
   ];
@@ -675,13 +669,25 @@ it('storage.symlink-guards: storage behind a symbolic link is refused, never fol
     const moved = snapshot(elsewhere);
     const run = serve(['--store', home, '--init'], fixedReplies);
 
-    if (path === 'character-data' || path === 'conversations') {
+    if (path === 'character-data' || path === 'chats') {
       expect(await run.exit(), path).toBe(1);
     } else {
       const daemon = {...run, ...(await run.address())};
       const wire = wireOf(daemon);
+      const started = await wire.start('mira');
 
-      await wire.start('mira');
+      if (path.startsWith('chats')) {
+        expect(started, path).toMatchObject({
+          character: {
+            maintenance: {
+              message: expect.stringContaining(
+                `Left out chat ${conversationId}, which cannot be used: `,
+              ) as string,
+            },
+          },
+        });
+      }
+
       await expect(
         lineOn(wire, conversationId, 'Through the link?', 'link'),
         path,
@@ -694,18 +700,26 @@ it('storage.symlink-guards: storage behind a symbolic link is refused, never fol
   }
 });
 
-it('storage.finder-metadata: Finder metadata in her turn log, or alone in a session directory a crash interrupted, breaks neither reading a conversation nor starting a fresh one', async () => {
+it("storage.finder-metadata: what other programs leave in a home, Finder metadata in her turn log, a file among the chats or a copy of a chat's directory beside it, or Finder metadata alone in a session directory a crash interrupted, breaks neither reading a conversation nor starting a fresh one", async () => {
   const {home, conversationId} = await threeSegments();
+  const chats = join(home, 'chats');
 
   writeFileSync(
     join(home, 'character-data', 'mira', 'turn-log', '.DS_Store'),
     'Finder',
   );
+  writeFileSync(join(chats, 'desktop.ini'), '[.ShellClassInfo]');
+  cpSync(join(chats, conversationId), join(chats, `${conversationId} (1)`), {
+    recursive: true,
+  });
 
   const daemon = await startDaemon(home, fixedReplies);
   const wire = wireOf(daemon);
 
-  await wire.start('mira');
+  expect(await wire.start('mira')).not.toHaveProperty('character.maintenance');
+  await expect(conversationOf(wire, 'mira')).resolves.toMatchObject({
+    conversationId,
+  });
   await expect(wire.history(conversationId)).resolves.toMatchObject({
     status: 'ok',
   });

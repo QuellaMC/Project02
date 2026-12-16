@@ -21,7 +21,7 @@ import type {Clock} from './thread-layout.ts';
 
 /** Health with nobody in it: what health says is no matter to her needs, only that it changed. */
 const emptyHealth: GatewayHealth = {
-  protocolVersion: 19,
+  protocolVersion: 20,
   homeRoot: '/home/person/.project02',
   config: {diagnostics: []},
   packages: {diagnostics: []},

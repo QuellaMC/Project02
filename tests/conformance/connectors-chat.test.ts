@@ -142,6 +142,7 @@ it("connectors.telegram-carry-line: a paired account's lines reach the character
 
   const {conversationId} = await conversationOf(wire, 'mira');
 
+  // Both lines are in her chat before her first reply is.
   expect(await wire.history(conversationId)).toMatchObject({
     messages: [
       {
@@ -151,7 +152,6 @@ it("connectors.telegram-carry-line: a paired account's lines reach the character
         source: 'telegram:mira_bot',
         clientMessageId: '987654.4242.7',
       },
-      {role: 'character', text: 'First, noted.'},
       {
         role: 'user',
         speakerId: 'local-user',
@@ -159,6 +159,7 @@ it("connectors.telegram-carry-line: a paired account's lines reach the character
         source: 'telegram:mira_bot',
         clientMessageId: '987654.4242.8',
       },
+      {role: 'character', text: 'First, noted.'},
       {role: 'character', text: 'Second, noted.'},
     ],
   });
@@ -280,7 +281,13 @@ it("connectors.telegram-turn-ended-told: the chat a line came from is told why i
   await run.printed(miraAnswers);
   await run.printed('Telegram: @nova_bot answers for Nova.');
 
-  const unavailable = (await wire.open('nova')) as {readonly message: string};
+  const {conversationId} = await conversationOf(wire, 'nova');
+  const unavailable = (await wire.turn({
+    conversationId,
+    text: 'Hello?',
+    source: 'web',
+    clientMessageId: 'unavailable',
+  })) as {readonly message: string};
 
   telegram.push(novaBot.token, messageFrom(alice, 1, 'Hello, Nova.'));
   await telegram.shows(

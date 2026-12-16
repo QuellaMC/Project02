@@ -435,7 +435,7 @@ message?: string, } | { "kind": "health_changed", health: GatewayHealth, } | { "
 /**
  * The daemon's whole state in one read.
  */
-export type GatewayHealth = { protocolVersion: 19, homeRoot: string, 
+export type GatewayHealth = { protocolVersion: 20, homeRoot: string, 
 /**
  * What the home's settings document says of itself.
  */
@@ -465,18 +465,18 @@ export type GatewayMessage = { conversationId: Short, text: Text, source: Client
  * The first frame of a stream that cannot be caught up: the state every
  * later frame moves on from.
  */
-export type GatewayReady = { protocolVersion: 19, health: GatewayHealth, confirmations: ReadonlyArray<PendingConfirmation>, pairings: ReadonlyArray<PairingRequest>, turns: ReadonlyArray<RunningTurn>, };
+export type GatewayReady = { protocolVersion: 20, health: GatewayHealth, confirmations: ReadonlyArray<PendingConfirmation>, pairings: ReadonlyArray<PairingRequest>, turns: ReadonlyArray<RunningTurn>, };
 
 /**
- * Why a line was refused before any turn ran.
+ * Why a line was refused before it was posted.
  */
-export type GatewayRefusalReason = "unknown_conversation" | "character_unavailable" | "duplicate_submission";
+export type GatewayRefusalReason = "unknown_conversation" | "character_unavailable" | "line_not_translated";
 
 /**
- * A committed message as the scrollback shows it: when it was sent, the
- * app it is in, by its id, its other form when she speaks another
- * language than the person, and for the person's line when she read it
- * and the stamps its client put on it.
+ * A message as the scrollback shows it: when it was sent, when the other
+ * member read it, the app it is in, by its id, its other form when she
+ * speaks another language than the person, and for the person's line the
+ * stamps its client put on it.
  */
 export type HistoryMessage = { messageId: MessageId, role: VisibleMessageRole, speakerId: Identifier, speakerName: SpeakerName, 
 /**
@@ -493,8 +493,8 @@ written?: VisibleText,
  */
 translation?: VisibleText, sentAt: Timestamp, 
 /**
- * When she read the person's line: the moment her turn took it. Hers
- * has none.
+ * When the other member read it: she the person's line, as her turn
+ * took it, and the person hers.
  */
 readAt?: Timestamp, 
 /**
@@ -591,10 +591,9 @@ export type LiveReading = { "counts": "up", from: number, } | { "counts": "down"
 export type MaintenanceFailure = { at: Timestamp, message: string, };
 
 /**
- * A message's place in its session: `<session id>:message-<n>`, numbered
- * from 1. Numbers climb but may skip, so a message's number is its order,
- * not a count. Messages order by session, then by number: a
- * conversation's, as they were committed.
+ * A message's place in its chat: `<conversation id>:message-<n>`,
+ * numbered from 1, one more than the message before it. Messages order by
+ * chat, then by number: a chat's, as they were posted.
  */
 export type MessageId = string;
 
@@ -675,12 +674,12 @@ export type NeedsRefusal = "unknown_character" | "no_needs" | "unknown_need" | "
 export type NeedsView = { on: boolean, her: WorldCharacter, where: WorldWords, needs: ReadonlyArray<Need>, steps: ReadonlyArray<NeedStep>, speeds: ReadonlyArray<NeedSpeed>, };
 
 /**
- * The character whose thread with the person to open.
+ * The character whose chat with the person to open.
  */
 export type OpenConversationBody = { characterId: Short, };
 
 /**
- * What came of opening a character's thread with the person.
+ * What came of opening a character's chat with the person.
  */
 export type OpenOutcome = { "status": "opened", conversationId: ConversationId, characterId: Identifier, } | { "status": "refused", reason: OpenRefusal, message: string, } | { "status": "failed" } & StorageFailure;
 
@@ -970,12 +969,12 @@ export type PortraitRefusal = "unknown_character";
 export type ReadBody = { messageId: Short, };
 
 /**
- * What came of the person reading a message of hers: kept with her phone,
- * whose Messages says so; or why it is not.
+ * What came of the person reading a message of hers: kept in their chat,
+ * whose read her phone's Messages shows; or why it is not.
  */
 export type ReadOutcome = { "status": "ok" } | { "status": "refused", reason: ReadRefusal, message: string, } | { "status": "failed", message: string, };
 
-export type ReadRefusal = "unknown_conversation" | "unknown_message" | "no_phone";
+export type ReadRefusal = "unknown_conversation" | "unknown_message";
 
 /**
  * A transport refusal: the envelope's code and sentence.
@@ -1315,11 +1314,11 @@ export type StoreAppStatus = "not_on_phone" | "update" | "installed";
 export type StoreOutcome = { "status": "ok", apps: ReadonlyArray<StoreApp>, } | { "status": "refused", reason: PhoneRefusal, message: string, } | { "status": "failed", message: string, };
 
 /**
- * What became of a line sent to a character: queued in her inbox, where
- * she takes it in its turn and the stream tells how that ended, or
+ * What became of a line posted to a character: in her chat, where her
+ * phone rings with it and the stream tells how her turn on it ended, or
  * refused at once.
  */
-export type SubmitOutcome = { "status": "queued" } | { "status": "already_queued" } | { "status": "refused", reason: GatewayRefusalReason, message: string, } | { "status": "failed" } & StorageFailure;
+export type SubmitOutcome = { "status": "posted", messageId: MessageId, } | { "status": "already_posted", messageId: MessageId, } | { "status": "refused", reason: GatewayRefusalReason, message: string, } | { "status": "failed" } & StorageFailure;
 
 /**
  * The person's switch for her needs: on, they grow and are eased; off,
@@ -1328,9 +1327,10 @@ export type SubmitOutcome = { "status": "queued" } | { "status": "already_queued
 export type SwitchNeedsBody = { on: boolean, };
 
 /**
- * A line's text, as long as a line may be.
+ * A line's text, as long as a line may be, normalized as a person sees
+ * it, something left.
  */
-export type Text = string;
+export type Text = VisibleText;
 
 /**
  * A moment, in the one spelling every record uses: UTC to the

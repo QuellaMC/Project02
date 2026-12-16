@@ -8,7 +8,7 @@ use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use p02_contracts::{PLUGIN_LIST_TOOL, Rang, RuntimeNote};
-use p02_core::{Participant, SpeakerName, Told, ago};
+use p02_core::{Member, SpeakerName, Told, ago};
 use p02_shared::Identifier;
 
 /// The fence around what the character remembers of its own accord.
@@ -40,7 +40,7 @@ impl<'a> Person<'a> {
     /// name they go by until they choose one.
     #[must_use]
     pub fn of(name: &'a SpeakerName) -> Self {
-        if name.as_str() == Participant::DEFAULT_LOCAL_USER_NAME {
+        if name.as_str() == Member::DEFAULT_LOCAL_USER_NAME {
             Self::Unnamed
         } else {
             Self::Named(name)

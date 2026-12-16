@@ -3,21 +3,21 @@
 //! those installed on it, what she has in front with its screen, what she
 //! last did on it, the newest message of hers the person read and what
 //! rings; and one view's screen, which a person looking around her phone
-//! reads, and which changes nothing of hers. Her conversation with the
-//! person, as her phone's own apps show it, is the daemon's to say.
+//! reads, and which changes nothing of hers. Her chat with the person, as
+//! her phone's own apps show it, is the daemon's to say.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use p02_characters::discover;
 use p02_contracts::{CharacterStorage, FileStoreBackend, LeasedFiles, StoreError};
-use p02_core::{AppNames, Calendar};
+use p02_core::{AppNames, Calendar, Conversation, Member, MessageId, Timestamp};
 use p02_phone::{
-    Account, AccountKind, Chats, Listed, Now, OnPhone, Phone, PhoneError, Read, Source, it_may,
+    Account, AccountKind, Chats, Listed, Now, OnPhone, Phone, PhoneError, Source, it_may,
 };
 use p02_plugins::PHONE_PLUGIN;
 use p02_shared::{Identifier, error_chain, error_sentence, sentence};
-use p02_store::{CharacterData, Home};
+use p02_store::{CharacterData, ChatState};
 use p02_wire::{
     AppAccount, AppSignIn, AppSource, AppView, HistoryMessage, PersonAccount, PhoneApp, PhoneDid,
     PhoneFront, PhoneOutcome, PhoneRead, PhoneRefusal, PhoneRing, Screen, ScreenOutcome,
@@ -43,9 +43,9 @@ pub(crate) enum Unread {
 }
 
 /// Her phone as the daemon reaches it, whether she runs or not: whose it
-/// is, the phone every character has, its store in her data, her
-/// conversation with the person as her phone's own apps show it, and the
-/// calendar of her world, which it tells its dates in.
+/// is, the phone every character has, its store in her data, her chat with
+/// the person as her phone's own apps show it, and the calendar of her
+/// world, which it tells its dates in.
 #[derive(Clone, Debug)]
 pub(crate) struct HerPhone {
     /// Her id, as the daemon knows her.
@@ -56,12 +56,12 @@ pub(crate) struct HerPhone {
     calendar: Calendar,
 }
 
-/// Her conversation with the person as her phone's own apps show it: the
-/// apps that carry her messages now, as the daemon says while it lasts,
-/// and the newest messages that went through one, read from the store.
+/// Her chat with the person as her phone's own apps show it, as the
+/// daemon says while it lasts: the apps that carry her messages now, the
+/// newest messages that went through one, and the newest of hers the
+/// person read.
 #[derive(Clone, Debug)]
 pub(crate) struct HerChats {
-    home: Home,
     daemon: WeakDaemon,
     id: Identifier,
 }
@@ -167,7 +167,7 @@ impl HerPhone {
             id: definition.profile.id.clone(),
             phone,
             store: data.file_store(plugin),
-            chats: HerChats::new(world.home.clone(), daemon, definition.profile.id.clone()),
+            chats: HerChats::new(daemon, definition.profile.id.clone()),
             calendar,
         })
     }
@@ -193,10 +193,14 @@ impl HerPhone {
 }
 
 impl HerChats {
-    /// The conversation between the character `id` of `home` and the
-    /// person, with the apps that carry her messages as `daemon` says them.
-    pub(crate) fn new(home: Home, daemon: WeakDaemon, id: Identifier) -> Self {
-        Self { home, daemon, id }
+    /// The chat between the character `id` and the person, as `daemon`
+    /// says it.
+    pub(crate) fn new(daemon: WeakDaemon, id: Identifier) -> Self {
+        Self { daemon, id }
+    }
+
+    fn read_chat<T>(&self, read: impl FnOnce(&Conversation, &ChatState) -> T) -> Option<T> {
+        self.daemon.upgrade()?.in_direct_chat(&self.id, read)
     }
 }
 
@@ -205,9 +209,15 @@ impl Chats for HerChats {
         self.daemon.apps_of(&self.id)
     }
 
-    fn newest(&self, app: &str, count: usize) -> Result<Vec<HistoryMessage>, String> {
-        history::newest(&self.home, &self.id, |message| message.app == app, count)
-            .map_err(|error| error_chain(&error))
+    fn newest(&self, app: &str, count: usize) -> Vec<HistoryMessage> {
+        self.read_chat(|chat, state| {
+            history::newest(chat, state, |message| message.app == app, count)
+        })
+        .unwrap_or_default()
+    }
+
+    fn read(&self) -> Option<(MessageId, Timestamp)> {
+        self.read_chat(newest_read).flatten()
     }
 }
 
@@ -234,7 +244,6 @@ fn shown(
     let state = phone
         .state(files, chats)
         .map_err(|error| Unread::Failed(unread(&error)))?;
-    let read = Read::kept(files).map_err(|error| Unread::Failed(unread(&error)))?;
     let front = match state.front {
         None => None,
         Some(front) => {
@@ -266,12 +275,28 @@ fn shown(
             words: did.words,
             at: did.at,
         }),
-        read: read.map(|read| PhoneRead {
-            message_id: read.message,
-            at: read.at,
-        }),
+        read: chats
+            .read()
+            .map(|(message_id, at)| PhoneRead { message_id, at }),
         ringing,
     })
+}
+
+/// The newest message of hers in `chat` the person read, as its log
+/// `state` says, and when they read it.
+fn newest_read(chat: &Conversation, state: &ChatState) -> Option<(MessageId, Timestamp)> {
+    let person = Member::local_user();
+    let mark = state.read_mark(&person)?;
+    let hers = state
+        .messages()
+        .iter()
+        .rev()
+        .find(|message| message.n <= mark && message.from != person)?;
+
+    Some((
+        MessageId::new(chat.id().clone(), hers.n),
+        state.read_at(&person, hers.n)?.clone(),
+    ))
 }
 
 /// What came of a look at a view: its screen, or the phone's refusal of

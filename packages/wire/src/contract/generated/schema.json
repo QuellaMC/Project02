@@ -2080,7 +2080,7 @@
       "type": "object",
       "properties": {
         "protocolVersion": {
-          "const": 19
+          "const": 20
         },
         "homeRoot": {
           "type": "string"
@@ -2158,7 +2158,7 @@
       "type": "object",
       "properties": {
         "protocolVersion": {
-          "const": 19
+          "const": 20
         },
         "health": {
           "$ref": "#/$defs/GatewayHealth"
@@ -2196,9 +2196,9 @@
       "enum": [
         "unknown_conversation",
         "character_unavailable",
-        "duplicate_submission"
+        "line_not_translated"
       ],
-      "description": "Why a line was refused before any turn ran."
+      "description": "Why a line was refused before it was posted."
     },
     "HistoryMessage": {
       "type": "object",
@@ -2231,7 +2231,7 @@
           "$ref": "#/$defs/Timestamp"
         },
         "readAt": {
-          "description": "When she read the person's line: the moment her turn took it. Hers\nhas none.",
+          "description": "When the other member read it: she the person's line, as her turn\ntook it, and the person hers.",
           "$ref": "#/$defs/Timestamp"
         },
         "app": {
@@ -2254,7 +2254,7 @@
         "sentAt",
         "app"
       ],
-      "description": "A committed message as the scrollback shows it: when it was sent, the\napp it is in, by its id, its other form when she speaks another\nlanguage than the person, and for the person's line when she read it\nand the stamps its client put on it."
+      "description": "A message as the scrollback shows it: when it was sent, when the other\nmember read it, the app it is in, by its id, its other form when she\nspeaks another language than the person, and for the person's line the\nstamps its client put on it."
     },
     "HistoryOutcome": {
       "oneOf": [
@@ -2625,7 +2625,7 @@
     },
     "MessageId": {
       "type": "string",
-      "description": "A message's place in its session: `<session id>:message-<n>`, numbered\nfrom 1. Numbers climb but may skip, so a message's number is its order,\nnot a count. Messages order by session, then by number: a\nconversation's, as they were committed."
+      "description": "A message's place in its chat: `<conversation id>:message-<n>`,\nnumbered from 1, one more than the message before it. Messages order by\nchat, then by number: a chat's, as they were posted."
     },
     "ModelService": {
       "type": "object",
@@ -2888,7 +2888,7 @@
       "required": [
         "characterId"
       ],
-      "description": "The character whose thread with the person to open."
+      "description": "The character whose chat with the person to open."
     },
     "OpenOutcome": {
       "oneOf": [
@@ -2946,7 +2946,7 @@
           ]
         }
       ],
-      "description": "What came of opening a character's thread with the person."
+      "description": "What came of opening a character's chat with the person."
     },
     "OpenRefusal": {
       "type": "string",
@@ -4234,10 +4234,10 @@
             "status",
             "message"
           ],
-          "description": "The conversation, or her phone, could not be read or written."
+          "description": "The chat could not be written."
         }
       ],
-      "description": "What came of the person reading a message of hers: kept with her phone,\nwhose Messages says so; or why it is not."
+      "description": "What came of the person reading a message of hers: kept in their chat,\nwhose read her phone's Messages shows; or why it is not."
     },
     "ReadRefusal": {
       "oneOf": [
@@ -4251,11 +4251,6 @@
           "type": "string",
           "const": "unknown_message",
           "description": "The conversation holds no message of hers by that id."
-        },
-        {
-          "type": "string",
-          "const": "no_phone",
-          "description": "She has no phone to keep it: her settings switch it off."
         }
       ]
     },
@@ -5603,28 +5598,36 @@
         {
           "type": "object",
           "properties": {
+            "messageId": {
+              "$ref": "#/$defs/MessageId"
+            },
             "status": {
               "type": "string",
-              "const": "queued"
+              "const": "posted"
             }
           },
           "required": [
-            "status"
+            "status",
+            "messageId"
           ],
-          "description": "In her inbox now, behind every line before it."
+          "description": "In her chat now, after every message before it."
         },
         {
           "type": "object",
           "properties": {
+            "messageId": {
+              "$ref": "#/$defs/MessageId"
+            },
             "status": {
               "type": "string",
-              "const": "already_queued"
+              "const": "already_posted"
             }
           },
           "required": [
-            "status"
+            "status",
+            "messageId"
           ],
-          "description": "In her inbox already, under the same id."
+          "description": "In her chat already, under the same id."
         },
         {
           "type": "object",
@@ -5645,7 +5648,7 @@
             "reason",
             "message"
           ],
-          "description": "Refused before it was queued."
+          "description": "Refused before it was posted."
         },
         {
           "$ref": "#/$defs/StorageFailure",
@@ -5659,10 +5662,10 @@
           "required": [
             "status"
           ],
-          "description": "Her inbox could not take it."
+          "description": "Her chat could not take it."
         }
       ],
-      "description": "What became of a line sent to a character: queued in her inbox, where\nshe takes it in its turn and the stream tells how that ended, or\nrefused at once."
+      "description": "What became of a line posted to a character: in her chat, where her\nphone rings with it and the stream tells how her turn on it ended, or\nrefused at once."
     },
     "SwitchNeedsBody": {
       "type": "object",
@@ -5678,8 +5681,8 @@
       "description": "The person's switch for her needs: on, they grow and are eased; off,\nthey stand still where they are."
     },
     "Text": {
-      "type": "string",
-      "description": "A line's text, as long as a line may be."
+      "$ref": "#/$defs/VisibleText",
+      "description": "A line's text, as long as a line may be, normalized as a person sees\nit, something left."
     },
     "Timestamp": {
       "type": "string",

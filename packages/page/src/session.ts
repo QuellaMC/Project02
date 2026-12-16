@@ -312,11 +312,10 @@ export function createSession(address: string): Session {
       }
 
       // Silence says nothing of the line, so the log is asked; a line it
-      // does not carry was never queued, or is queued and waits or runs.
-      // The same line goes again under the same id, which the daemon
-      // answers as queued already if the first one did arrive: the
-      // person's words are either in the thread or on their way, never
-      // left in a bubble nothing will ever settle.
+      // does not carry was never posted. The same line goes again under
+      // the same id, which the daemon answers as posted already if the
+      // first one did arrive: the person's words are either in the thread
+      // or on their way, never left in a bubble nothing will ever settle.
       if (!(await deliverOnce(sending(), line, clientMessageId))) {
         return;
       }
@@ -327,7 +326,7 @@ export function createSession(address: string): Session {
       await accountForPending(accounting());
 
       // Nothing answered, so the log is asked; a line it does not carry
-      // goes again under the same id, which the daemon answers as queued
+      // goes again under the same id, which the daemon answers as posted
       // already if the first one did arrive. One that nothing answers
       // either waits for the next connection, which sends it again.
       await readPage(line.conversationId, {});
@@ -627,12 +626,11 @@ type Accounting = Sending & {
  * Every line this tab holds that is still on its way, accounted for: the
  * log first, which settles one it carries whoever wrote it. What remains
  * goes again under its own id, whether this tab or a gone one wrote it:
- * the daemon answers one still in her inbox as queued already, and
- * refuses one she took anywhere in the conversation, in this run or an
- * earlier one — so a line goes twice only if the person sends it twice.
- * Each line's conversation is opened first: a daemon that has restarted
- * holds no route to it, and would refuse the line as one it does not
- * know. A line that did not reach her waits for the person.
+ * the daemon answers one its chat holds as posted already, in this run or
+ * an earlier one — so a line goes twice only if the person sends it
+ * twice. Each line's conversation is opened first, which finds its chat
+ * whatever the daemon has been through. A line that did not reach her
+ * waits for the person.
  */
 async function accountForPending(accounting: Accounting): Promise<void> {
   const onTheirWay = (): ReadonlyMap<string, PendingLine> =>
@@ -719,8 +717,9 @@ type Sending = {
 /**
  * One attempt at a line, and what the daemon answered: `true` when
  * nothing answered at all, which is the only thing the tab can act on
- * further. A line in her inbox is delivered, and waits for the stream to
- * say how its turn ended; a refusal is the daemon's word on the line.
+ * further. A line posted in her chat is delivered, and waits for the
+ * stream to say how her turn on it ended; a refusal is the daemon's word
+ * on the line.
  */
 async function deliverOnce(
   sending: Sending,

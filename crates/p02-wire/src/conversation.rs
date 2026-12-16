@@ -1,5 +1,5 @@
-//! A conversation as a client reaches it: a character's thread with the
-//! person opened, a line sent into it, a page of its scrollback, and a
+//! A conversation as a client reaches it: a character's chat with the
+//! person opened, a line posted into it, a page of its scrollback, and a
 //! message of hers the person read.
 
 use p02_core::{
@@ -12,14 +12,14 @@ use ts_rs::TS;
 
 use crate::text::{Short, Text};
 
-/// The character whose thread with the person to open.
+/// The character whose chat with the person to open.
 #[derive(Debug, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenConversationBody {
     pub character_id: Short,
 }
 
-/// What came of opening a character's thread with the person.
+/// What came of opening a character's chat with the person.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(
     tag = "status",
@@ -56,8 +56,8 @@ pub struct GatewayMessage {
     pub client_message_id: ClientStamp,
 }
 
-/// What became of a line sent to a character: queued in her inbox, where
-/// she takes it in its turn and the stream tells how that ended, or
+/// What became of a line posted to a character: in her chat, where her
+/// phone rings with it and the stream tells how her turn on it ended, or
 /// refused at once.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(
@@ -66,27 +66,27 @@ pub struct GatewayMessage {
     rename_all_fields = "camelCase"
 )]
 pub enum SubmitOutcome {
-    /// In her inbox now, behind every line before it.
-    Queued,
-    /// In her inbox already, under the same id.
-    AlreadyQueued,
-    /// Refused before it was queued.
+    /// In her chat now, after every message before it.
+    Posted { message_id: MessageId },
+    /// In her chat already, under the same id.
+    AlreadyPosted { message_id: MessageId },
+    /// Refused before it was posted.
     Refused {
         reason: TurnRefusal,
         message: String,
     },
-    /// Her inbox could not take it.
+    /// Her chat could not take it.
     Failed(StorageFailure),
 }
 
 vocabulary! {
-    /// Why a line was refused before any turn ran.
+    /// Why a line was refused before it was posted.
     #[ts(rename = "GatewayRefusalReason")]
     #[schemars(rename = "GatewayRefusalReason")]
     TurnRefusal {
         UnknownConversation = "unknown_conversation",
         CharacterUnavailable = "character_unavailable",
-        DuplicateSubmission = "duplicate_submission",
+        LineNotTranslated = "line_not_translated",
     }
 }
 
@@ -130,10 +130,10 @@ pub enum HistoryRefusal {
     InvalidPage,
 }
 
-/// A committed message as the scrollback shows it: when it was sent, the
-/// app it is in, by its id, its other form when she speaks another
-/// language than the person, and for the person's line when she read it
-/// and the stamps its client put on it.
+/// A message as the scrollback shows it: when it was sent, when the other
+/// member read it, the app it is in, by its id, its other form when she
+/// speaks another language than the person, and for the person's line the
+/// stamps its client put on it.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
@@ -152,8 +152,8 @@ pub struct HistoryMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub translation: Option<VisibleText>,
     pub sent_at: Timestamp,
-    /// When she read the person's line: the moment her turn took it. Hers
-    /// has none.
+    /// When the other member read it: she the person's line, as her turn
+    /// took it, and the person hers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_at: Option<Timestamp>,
     /// The id of the app the person's line came in, or hers went in, as
@@ -173,8 +173,8 @@ pub struct ReadBody {
     pub message_id: Short,
 }
 
-/// What came of the person reading a message of hers: kept with her phone,
-/// whose Messages says so; or why it is not.
+/// What came of the person reading a message of hers: kept in their chat,
+/// whose read her phone's Messages shows; or why it is not.
 #[derive(Clone, Debug, Serialize, JsonSchema, TS)]
 #[serde(
     tag = "status",
@@ -187,7 +187,7 @@ pub enum ReadOutcome {
         reason: ReadRefusal,
         message: String,
     },
-    /// The conversation, or her phone, could not be read or written.
+    /// The chat could not be written.
     Failed {
         message: String,
     },
@@ -199,6 +199,4 @@ pub enum ReadRefusal {
     UnknownConversation,
     /// The conversation holds no message of hers by that id.
     UnknownMessage,
-    /// She has no phone to keep it: her settings switch it off.
-    NoPhone,
 }

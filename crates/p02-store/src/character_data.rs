@@ -1,6 +1,5 @@
 //! A character's data directory, `<home>/character-data/<id>/`: her turn
-//! log, the record of the lines her conversations took, her inbox, her
-//! plugins' data, her locks, her settings overlay, and her marker.
+//! log, her plugins' data, her locks, her settings overlay, and her marker.
 
 use std::path::{Path, PathBuf};
 
@@ -11,8 +10,8 @@ use p02_shared::{Identifier, PathEntry, create_directories, describe_entry};
 use crate::error::StorageError;
 use crate::home::{Home, check_real, check_root};
 use crate::layout::{
-    CONFIG_FILE, EntryKind, INBOX_FILE, LOCKS_DIRECTORY, PLUGIN_DATA_DIRECTORY,
-    SESSION_CATALOG_FILE, TAKEN_LINES_DIRECTORY, TURN_LOG_DIRECTORY,
+    CONFIG_FILE, EntryKind, LOCKS_DIRECTORY, PLUGIN_DATA_DIRECTORY, SESSION_CATALOG_FILE,
+    TURN_LOG_DIRECTORY,
 };
 use crate::marker::{self, Marker, Scope};
 
@@ -152,14 +151,6 @@ impl CharacterData {
         self.root.join(TURN_LOG_DIRECTORY)
     }
 
-    pub(crate) fn taken_lines_root(&self) -> PathBuf {
-        self.root.join(TAKEN_LINES_DIRECTORY)
-    }
-
-    pub(crate) fn inbox_path(&self) -> PathBuf {
-        self.root.join(INBOX_FILE)
-    }
-
     /// Where a plugin's own data lives in hers, `plugin-data/<plugin>/`.
     pub(crate) fn plugin_root(&self, plugin: &Identifier) -> PathBuf {
         self.root.join(PLUGIN_DATA_DIRECTORY).join(plugin.as_str())
@@ -210,10 +201,8 @@ fn checked_marker(home: &Home, root: &Path) -> Result<Option<Marker>, StorageErr
     for (path, expected) in [
         (root.join(LOCKS_DIRECTORY), EntryKind::Directory),
         (turn_log.clone(), EntryKind::Directory),
-        (root.join(TAKEN_LINES_DIRECTORY), EntryKind::Directory),
         (root.join(PLUGIN_DATA_DIRECTORY), EntryKind::Directory),
         (turn_log.join(SESSION_CATALOG_FILE), EntryKind::File),
-        (root.join(INBOX_FILE), EntryKind::File),
         (root.join(CONFIG_FILE), EntryKind::File),
     ] {
         check_real(&path, expected)?;

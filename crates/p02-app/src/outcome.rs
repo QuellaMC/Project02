@@ -7,11 +7,11 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use p02_characters::{PackageDiagnostic, PackageLocation, Picture};
-use p02_core::{ClientStamp, ConversationId, MessageId, app_of};
+use p02_core::{ConversationId, app_of};
 use p02_plugins::PHONE_PLUGIN;
-use p02_runtime::Progress;
+use p02_runtime::{Progress, Taken};
 use p02_shared::{Identifier, error_sentence};
-use p02_store::{QueuedLine, StorageError};
+use p02_store::StorageError;
 use p02_wire::{
     Event, PackageReport, Portrait, RunningTurn, StorageFailure, ToolCallStatus, TurnProgress,
 };
@@ -20,15 +20,6 @@ use p02_wire::{
 /// which says whether it changed it: then the stream says so.
 pub(crate) trait Changed {
     fn changed(&self) -> bool;
-}
-
-/// What a line sent again once a turn took it is refused with: the
-/// message it was committed as.
-pub(crate) fn duplicate(client_message_id: &ClientStamp, message_id: &MessageId) -> String {
-    format!(
-        "clientMessageId \"{client_message_id}\" is already on this conversation as message \
-         {message_id}; read the thread for its reply."
-    )
 }
 
 /// `error` as the failure the person is told.
@@ -62,18 +53,18 @@ pub fn package_report(diagnostic: &PackageDiagnostic) -> PackageReport {
 }
 
 /// A turn of `character`'s on `conversation`, before anything of it is
-/// told: the turn of `line`, under its stamps, or one of her own when there
-/// is none; she is not writing yet.
+/// told: the turn of `taken`, the message she takes, under its stamps, or
+/// one of her own when there is none; she is not writing yet.
 pub(crate) fn running_turn(
     character: Identifier,
     conversation: ConversationId,
-    line: Option<&QueuedLine>,
+    taken: Option<&Taken>,
 ) -> RunningTurn {
     RunningTurn {
         character_id: character,
         conversation_id: conversation,
-        source: line.map(|line| line.source.clone()),
-        client_message_id: line.map(|line| line.client_message_id.clone()),
+        source: taken.map(|taken| taken.source.clone()),
+        client_message_id: taken.map(|taken| taken.client_message_id.clone()),
         writing: false,
     }
 }

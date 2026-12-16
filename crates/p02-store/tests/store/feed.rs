@@ -38,7 +38,7 @@ fn texts(batch: &MessageBatch) -> Vec<&str> {
 #[test]
 fn history_is_read_a_batch_at_a_time_from_cursors_that_hold_across_a_reopen() {
     let world = World::new();
-    let mut script = Script::new(world.segment(1));
+    let mut script = Script::new();
     let writer = world.data.create_session().unwrap();
     let entry = world.data.session(writer.session_id()).unwrap();
 
@@ -137,7 +137,7 @@ fn history_is_read_a_batch_at_a_time_from_cursors_that_hold_across_a_reopen() {
 #[test]
 fn damage_is_read_past() {
     let world = World::new();
-    let mut script = Script::new(world.segment(1));
+    let mut script = Script::new();
 
     world.data.create_session().unwrap().release();
 

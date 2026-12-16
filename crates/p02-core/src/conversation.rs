@@ -5,16 +5,16 @@ use crate::event::Timestamp;
 use crate::id::ConversationId;
 use crate::message::{LOCAL_USER, VisibleMessageRole};
 
-/// Someone a conversation is between, by kind and id: a name is no part of
-/// a thread, since each message carries its speaker's. Participants order
-/// by kind, characters first, then by id.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Participant {
+/// A member of a chat, the person or a character, by kind and id: a name is
+/// no part of a chat, since each message carries its sender's. Members
+/// order by kind, characters first, then by id.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Member {
     pub kind: VisibleMessageRole,
     pub id: Identifier,
 }
 
-impl Participant {
+impl Member {
     /// The name the person goes by until they choose one: what the settings
     /// default to, and what the prompt reads as no name at all.
     pub const DEFAULT_LOCAL_USER_NAME: &'static str = "You";
@@ -42,32 +42,31 @@ impl Participant {
         }
     }
 
-    /// Whether this is the person, whoever else a conversation is between.
+    /// Whether this is the person, whoever else is in the chat.
     #[must_use]
     pub fn is_local_user(&self) -> bool {
         self.kind == VisibleMessageRole::User && self.id == *LOCAL_USER
     }
 }
 
-/// One thread between a set of participants. A direct message is the
-/// two-participant case; a group, or characters among themselves, is the
-/// same shape with another set. Which sets a runtime can drive is the
-/// driver's rule, never this model's.
+/// One chat between a set of members. A direct chat is the two-member
+/// case; a group, or characters among themselves, is the same shape with
+/// another set.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", try_from = "UncheckedConversation")]
 pub struct Conversation {
     id: ConversationId,
-    participants: Vec<Participant>,
+    members: Vec<Member>,
     created_at: Timestamp,
 }
 
-/// Why participants do not make a [`Conversation`].
+/// Why members do not make a [`Conversation`].
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseConversationError {
-    #[error("a conversation needs at least two participants")]
-    TooFewParticipants,
-    #[error("a conversation lists participant \"{id}\" twice")]
-    RepeatedParticipant {
+    #[error("a chat needs at least two members")]
+    TooFewMembers,
+    #[error("a chat lists member \"{id}\" twice")]
+    RepeatedMember {
         kind: VisibleMessageRole,
         id: Identifier,
     },
@@ -77,34 +76,31 @@ pub enum ParseConversationError {
 #[serde(rename_all = "camelCase")]
 struct UncheckedConversation {
     id: ConversationId,
-    participants: Vec<Participant>,
+    members: Vec<Member>,
     created_at: Timestamp,
 }
 
 impl Conversation {
-    /// A thread between `participants`, which it keeps in one order
-    /// whatever order they come in.
+    /// A chat between `members`, which it keeps in one order whatever
+    /// order they come in.
     ///
     /// # Errors
     ///
-    /// [`ParseConversationError`] when there are fewer than two
-    /// participants, or one is listed twice.
+    /// [`ParseConversationError`] when there are fewer than two members, or
+    /// one is listed twice.
     pub fn new(
         id: ConversationId,
-        mut participants: Vec<Participant>,
+        mut members: Vec<Member>,
         created_at: Timestamp,
     ) -> Result<Self, ParseConversationError> {
-        participants.sort();
+        members.sort();
 
-        if participants.len() < 2 {
-            return Err(ParseConversationError::TooFewParticipants);
+        if members.len() < 2 {
+            return Err(ParseConversationError::TooFewMembers);
         }
 
-        if let Some([repeated, _]) = participants
-            .array_windows()
-            .find(|[left, right]| left == right)
-        {
-            return Err(ParseConversationError::RepeatedParticipant {
+        if let Some([repeated, _]) = members.array_windows().find(|[left, right]| left == right) {
+            return Err(ParseConversationError::RepeatedMember {
                 kind: repeated.kind,
                 id: repeated.id.clone(),
             });
@@ -112,7 +108,7 @@ impl Conversation {
 
         Ok(Self {
             id,
-            participants,
+            members,
             created_at,
         })
     }
@@ -123,8 +119,8 @@ impl Conversation {
     }
 
     #[must_use]
-    pub fn participants(&self) -> &[Participant] {
-        &self.participants
+    pub fn members(&self) -> &[Member] {
+        &self.members
     }
 
     #[must_use]
@@ -132,14 +128,28 @@ impl Conversation {
         &self.created_at
     }
 
-    /// Whether this is the thread between exactly `participants`, in
-    /// whatever order they come.
+    /// Whether this is the chat between exactly `members`, in whatever
+    /// order they come.
     #[must_use]
-    pub fn is_between(&self, participants: &[Participant]) -> bool {
-        let mut sorted = participants.to_vec();
+    pub fn is_between(&self, members: &[Member]) -> bool {
+        let mut sorted = members.to_vec();
 
         sorted.sort();
-        self.participants == sorted
+        self.members == sorted
+    }
+
+    /// The character of a direct chat with the person; none for any other
+    /// chat.
+    #[must_use]
+    pub fn character(&self) -> Option<&Identifier> {
+        match self.members.as_slice() {
+            [her, person]
+                if her.kind == VisibleMessageRole::Character && person.is_local_user() =>
+            {
+                Some(&her.id)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -147,7 +157,7 @@ impl TryFrom<UncheckedConversation> for Conversation {
     type Error = ParseConversationError;
 
     fn try_from(unchecked: UncheckedConversation) -> Result<Self, Self::Error> {
-        Self::new(unchecked.id, unchecked.participants, unchecked.created_at)
+        Self::new(unchecked.id, unchecked.members, unchecked.created_at)
     }
 }
 
@@ -157,31 +167,29 @@ mod tests {
 
     use super::*;
 
-    fn character(id: &str) -> Participant {
-        Participant::character(Identifier::new(id).unwrap())
+    fn character(id: &str) -> Member {
+        Member::character(Identifier::new(id).unwrap())
     }
 
-    fn conversation(
-        participants: Vec<Participant>,
-    ) -> Result<Conversation, ParseConversationError> {
+    fn conversation(members: Vec<Member>) -> Result<Conversation, ParseConversationError> {
         Conversation::new(
             ConversationId::new("conv_a").unwrap(),
-            participants,
+            members,
             Timestamp::new("2026-08-20T00:00:00.000Z").unwrap(),
         )
     }
 
     fn ids(conversation: &Conversation) -> Vec<&str> {
         conversation
-            .participants()
+            .members()
             .iter()
-            .map(|participant| participant.id.as_str())
+            .map(|member| member.id.as_str())
             .collect()
     }
 
     #[test]
-    fn a_conversation_keeps_its_participants_in_one_order_whatever_order_they_came_in() {
-        let user = Participant::local_user();
+    fn a_chat_keeps_its_members_in_one_order_whatever_order_they_came_in() {
+        let user = Member::local_user();
         let mira = character("mira");
         let kai = character("kai");
 
@@ -203,22 +211,22 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_needs_two_participants_each_listed_once() {
+    fn a_chat_needs_two_members_each_listed_once() {
         let mira = character("mira");
 
         assert_eq!(
             conversation(vec![mira.clone()]),
-            Err(ParseConversationError::TooFewParticipants)
+            Err(ParseConversationError::TooFewMembers)
         );
         assert_eq!(
             conversation(vec![mira.clone(), mira.clone()]),
-            Err(ParseConversationError::RepeatedParticipant {
+            Err(ParseConversationError::RepeatedMember {
                 kind: VisibleMessageRole::Character,
                 id: Identifier::new("mira").unwrap(),
             })
         );
 
-        let namesake = Participant {
+        let namesake = Member {
             kind: VisibleMessageRole::User,
             ..mira.clone()
         };
@@ -227,10 +235,10 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_reads_back_as_it_was_written() {
+    fn a_chat_reads_back_as_it_was_written() {
         let record = json!({
             "id": "conv_a",
-            "participants": [
+            "members": [
                 {"kind": "character", "id": "mira"},
                 {"kind": "user", "id": "local-user"},
             ],
@@ -240,33 +248,24 @@ mod tests {
 
         assert_eq!(serde_json::to_value(&parsed).unwrap(), record);
 
-        // An earlier build named each participant; its record reads the same.
-        let mut named = record.clone();
-
-        named["participants"][0]["displayName"] = json!("Mira");
-        assert_eq!(
-            serde_json::from_value::<Conversation>(named).unwrap(),
-            parsed
-        );
-
         let mut alone = record;
-        alone["participants"] = json!([{"kind": "user", "id": "local-user"}]);
+        alone["members"] = json!([{"kind": "user", "id": "local-user"}]);
 
         assert!(serde_json::from_value::<Conversation>(alone).is_err());
     }
 
     #[test]
-    fn a_conversation_is_between_the_same_participants_whatever_their_order() {
-        let user = Participant::local_user();
+    fn a_chat_is_between_the_same_members_whatever_their_order() {
+        let user = Member::local_user();
         let mira = character("mira");
-        let thread = conversation(vec![user.clone(), mira.clone()]).unwrap();
+        let chat = conversation(vec![user.clone(), mira.clone()]).unwrap();
 
-        assert!(thread.is_between(&[mira.clone(), user.clone()]));
-        assert!(!thread.is_between(&[user.clone(), character("kai")]));
-        assert!(!thread.is_between(&[user.clone(), mira.clone(), character("kai")]));
-        assert!(!thread.is_between(&[
+        assert!(chat.is_between(&[mira.clone(), user.clone()]));
+        assert!(!chat.is_between(&[user.clone(), character("kai")]));
+        assert!(!chat.is_between(&[user.clone(), mira.clone(), character("kai")]));
+        assert!(!chat.is_between(&[
             user,
-            Participant {
+            Member {
                 kind: VisibleMessageRole::User,
                 ..mira
             }

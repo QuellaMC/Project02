@@ -78,14 +78,13 @@ fn an_unmarked_data_directory_is_adopted() {
     );
 }
 
-/// What a home holds before its marker, its conversations directory still
-/// empty among it, is no reason to refuse it; history, or anything else,
-/// is, whichever way in is asked.
+/// What a home holds before its marker is no reason to refuse it; history,
+/// or anything else, is, whichever way in is asked.
 #[test]
 fn an_unmarked_home_holding_history_or_more_than_a_home_holds_is_refused_and_left_as_it_was() {
     for (entry, held) in [
         ("notes.txt", "notes.txt"),
-        ("conversations", "conversations/conv_a/conversation.json"),
+        ("chats", "chats/conv_a/chat.json"),
     ] {
         let (_directory, home) = World::empty();
         let elsewhere = tempfile::TempDir::new().unwrap();
@@ -100,7 +99,6 @@ fn an_unmarked_home_holding_history_or_more_than_a_home_holds_is_refused_and_lef
         .unwrap();
         std::fs::create_dir(home.root().join("character-data")).unwrap();
         std::fs::create_dir(home.root().join("world-data")).unwrap();
-        std::fs::create_dir(home.root().join("conversations")).unwrap();
         std::fs::create_dir(home.root().join("worlds")).unwrap();
         link(elsewhere.path(), &home.root().join("characters"));
         home.check().unwrap();
@@ -117,7 +115,7 @@ fn an_unmarked_home_holding_history_or_more_than_a_home_holds_is_refused_and_lef
             CharacterData::open(&home, &mira().id)
                 .map(drop)
                 .unwrap_err(),
-            home.conversations().map(drop).unwrap_err(),
+            home.chats().map(drop).unwrap_err(),
         ] {
             assert_eq!(refused.code(), "missing_file", "{entry}");
             assert!(

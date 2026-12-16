@@ -3,6 +3,7 @@
 mod apps;
 mod character;
 mod chatgpt;
+mod chats;
 mod config_control;
 mod confirmation;
 mod connections;
@@ -19,6 +20,7 @@ mod translator;
 mod world;
 
 pub use chatgpt::kept_sign_in;
-pub use daemon::{Daemon, DaemonSettings, Durations, Message, OpenDaemonError, Plugin, Presence};
+pub use chats::Message;
+pub use daemon::{Daemon, DaemonSettings, Durations, OpenDaemonError, Plugin, Presence};
 pub use history::HistoryPage;
 pub use outcome::package_report;

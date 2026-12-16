@@ -1,14 +1,10 @@
-//! The catalogs: the sessions of a character's turn log and their
-//! directories, a row that is no session row skipped, and the record of the
-//! lines her sessions took.
+//! The catalog: the sessions of a character's turn log and their
+//! directories, a row that is no session row skipped.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::num::NonZeroU64;
 
-use p02_core::{ClientStamp, MessageId};
-use p02_store::{SessionEntry, TakenLines};
-use serde_json::{Value, json};
+use p02_store::SessionEntry;
+use serde_json::Value;
 
 use crate::support::{Script, World, answer, lines_of};
 
@@ -35,7 +31,7 @@ fn catalog_ids(world: &World) -> Vec<String> {
 fn segments_are_made_in_order_and_only_the_newest_goes_on_or_is_discarded() {
     let world = World::new();
     let mut first = world.data.create_session().unwrap();
-    let mut script = Script::new(world.segment(1));
+    let mut script = Script::new();
 
     assert_eq!(
         world.data.create_session().unwrap_err().code(),
@@ -112,7 +108,7 @@ fn what_an_interrupted_operation_leaves_is_tolerated() {
     );
 
     let mut continued = world.data.continue_session(&world.segment(1)).unwrap();
-    let mut script = Script::new(continued.session_id().clone());
+    let mut script = Script::new();
 
     script.turn("Hello?");
     continued.append(script.records[0].clone()).unwrap();
@@ -169,66 +165,6 @@ fn a_damaged_or_repeated_catalog_row_is_skipped_and_named_and_the_next_rewrite_l
     assert!(world.data.sessions().unwrap().skipped_lines.is_empty());
 }
 
-#[test]
-fn taken_lines_read_back_whole_and_a_record_that_cannot_be_read_reads_as_none() {
-    let world = World::new();
-    let message = |segment: u64, number: u64| {
-        MessageId::new(world.segment(segment), NonZeroU64::new(number).unwrap())
-    };
-    let stamp = |text: &str| ClientStamp::new(text).unwrap();
-    let mut taken = TakenLines::default();
-
-    taken.insert(
-        NonZeroU64::new(2).unwrap(),
-        BTreeMap::from([(stamp("two"), message(2, 1))]),
-    );
-    taken.insert(
-        NonZeroU64::MIN,
-        BTreeMap::from([
-            (stamp("one"), message(1, 1)),
-            (stamp("again"), message(1, 3)),
-        ]),
-    );
-    taken.write(&world.data, world.conversation.id()).unwrap();
-
-    let path = world
-        .data
-        .root()
-        .join("taken-lines")
-        .join(format!("{}.json", world.conversation.id()));
-    let read = TakenLines::read(&world.data, world.conversation.id());
-
-    assert_eq!(read, taken);
-    assert_eq!(read.taken(&stamp("again")), Some(&message(1, 3)));
-    assert_eq!(read.taken(&stamp("absent")), None);
-    assert!(read.covers(NonZeroU64::new(2).unwrap()));
-    assert_eq!(
-        serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap(),
-        json!({"segments": {
-            "1": {"again": message(1, 3), "one": message(1, 1)},
-            "2": {"two": message(2, 1)},
-        }})
-    );
-
-    for unreadable in [
-        "not JSON".to_owned(),
-        r#"{"segments": {"01": {}}}"#.to_owned(),
-        r#"{"segments": {"1": {"one": 7}}}"#.to_owned(),
-        json!({"segments": {"1": {"two words": message(1, 1)}}}).to_string(),
-        r#"{"segments": []}"#.to_owned(),
-        json!({"segments": {"1": {"one": "wren.1:message-1"}}}).to_string(),
-        json!({"segments": {"2": {"one": message(1, 1)}}}).to_string(),
-    ] {
-        std::fs::write(&path, &unreadable).unwrap();
-
-        assert_eq!(
-            TakenLines::read(&world.data, world.conversation.id()),
-            TakenLines::default(),
-            "{unreadable}"
-        );
-    }
-}
-
 /// A listing that meets a session being made or discarded in the middle of
 /// its read is read again, and never reports what it raced as damage. The
 /// race needs a read that takes a while, as a long-lived home's does, so
@@ -256,7 +192,7 @@ fn a_listing_raced_by_a_session_made_or_discarded_never_reports_damage() {
         let writer = scope.spawn(|| {
             for latest in 3_000..3_020 {
                 let mut kept = world.data.continue_session(&world.segment(latest)).unwrap();
-                let mut script = Script::new(kept.session_id().clone());
+                let mut script = Script::new();
 
                 script.turn("Hello?");
                 kept.append(script.records[0].clone()).unwrap();

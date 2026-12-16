@@ -70,11 +70,6 @@ pub enum TurnRejection {
 /// A turn the runtime refused before any round judged it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuntimeRejection {
-    /// The person's line was not one.
-    InputValidationRejected,
-    /// The person's line could not be put into the character's language,
-    /// so it never reached her.
-    LineNotTranslated,
     /// A plugin refused the turn before the model was called.
     PluginBeforeRoleModelCallRejected,
     /// The runtime failed before the turn could complete.
@@ -82,9 +77,7 @@ pub enum RuntimeRejection {
 }
 
 impl RuntimeRejection {
-    const ALL: [Self; 4] = [
-        Self::InputValidationRejected,
-        Self::LineNotTranslated,
+    const ALL: [Self; 2] = [
         Self::PluginBeforeRoleModelCallRejected,
         Self::RuntimeFailure,
     ];
@@ -92,8 +85,6 @@ impl RuntimeRejection {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::InputValidationRejected => "input_validation_rejected",
-            Self::LineNotTranslated => "line_not_translated",
             Self::PluginBeforeRoleModelCallRejected => BEFORE_ROLE_MODEL_CALL_REJECTION,
             Self::RuntimeFailure => "runtime_failure",
         }

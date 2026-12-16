@@ -569,7 +569,7 @@ async fn history(
         limit: parameter(query.as_deref(), "limit"),
     };
 
-    answer(&app.0.daemon.history(&id, page).await)
+    answer(&app.0.daemon.history(&id, &page))
 }
 
 async fn read_hers(

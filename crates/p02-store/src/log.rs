@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use p02_core::{Session, SessionId};
+use p02_core::SessionId;
 use p02_shared::{FileStamp, PathEntry, append_line, describe_entry, file_stamp};
 
 use crate::character_data::CharacterData;
@@ -181,14 +181,14 @@ impl SessionLog {
 
         let (stamp, content) = read_coherently(&path, || read_lines(&path))?;
 
-        Ok((stamp, self.replay(&content)))
+        Ok((stamp, ReadLog::of(&content)))
     }
+}
 
-    fn replay(&self, content: &[u8]) -> ReadLog {
-        let mut replay = SessionReplay::new(Session::new(
-            self.session.clone(),
-            self.data.character().clone(),
-        ));
+impl ReadLog {
+    /// The log as the committed lines of `content` replay.
+    fn of(content: &[u8]) -> Self {
+        let mut replay = SessionReplay::default();
         let mut lines = Vec::new();
         let mut end = 0;
 
@@ -202,11 +202,9 @@ impl SessionLog {
             lines.push((end, taken));
         }
 
-        ReadLog { replay, lines }
+        Self { replay, lines }
     }
-}
 
-impl ReadLog {
     /// Each committed line, oldest first: where it ends, just past its
     /// newline, and the record of it the replay took, none when it skipped
     /// the line.

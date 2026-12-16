@@ -1,5 +1,5 @@
 //! A turn the runtime itself fails, on a write the disk refuses, and the
-//! thread a restarted character opens after it.
+//! turn log a restarted character opens after it.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -12,11 +12,12 @@ use tokio::sync::Notify;
 
 use crate::support::{Chat, Round, Toy, id, make_read_only, reply, restore};
 
-/// A reply whose write fails after the reply before it was shown is never
-/// announced, the turn's rejection names the shown reply, and what a plugin
-/// wrote to its store before the failure stays.
+/// A reply whose record fails after the reply before it was shown is never
+/// announced, though its chat took it first, the turn's rejection names the
+/// shown reply, and what a plugin wrote to its store before the failure
+/// stays.
 #[tokio::test]
-async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
+async fn a_turn_log_reopened_after_a_failed_write_reads_back_and_goes_on() {
     let keeper = Toy::new("keeper")
         .access(json!({"character_file_store": "write"}))
         .before(|context| {
@@ -63,7 +64,7 @@ async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
     assert_eq!(chat.reopen().await, None);
 
     let Delivery::Completed(turn) = chat.say("hello again", "again").await else {
-        panic!("the reopened thread takes the next line");
+        panic!("the reopened turn log takes the next line");
     };
     let store = chat.world.data().file_store(&id("keeper"));
     let mood = store
@@ -71,7 +72,7 @@ async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
         .unwrap()
         .read_json("mood.json")
         .unwrap();
-    let message = |n: u32| format!("mira.1:message-{n}");
+    let message = |n: u32| format!("conv_1:message-{n}");
 
     assert_eq!(
         chat.kinds(1),
@@ -111,16 +112,17 @@ async fn a_thread_reopened_after_a_failed_write_reads_back_and_goes_on() {
             .iter()
             .map(|message| message.id.to_string())
             .collect::<Vec<_>>(),
-        [message(3), message(4)]
+        [message(4), message(5)]
     );
     assert_eq!(mood, Some(json!({"mood": "curious"})));
 }
 
-/// A delivery its caller drops while the model is still answering loses the
-/// thread, every later step failing, its close too, and the thread opened
-/// again goes on, its next line closing the turn the dropped one left open.
+/// A turn its caller drops while the model is still answering loses the
+/// turn log, every later step failing, its close too, and the turn log
+/// opened again goes on, its next line closing the turn the dropped one
+/// left open.
 #[tokio::test]
-async fn a_thread_whose_delivery_was_dropped_opens_again_and_goes_on() {
+async fn a_turn_log_whose_turn_was_dropped_opens_again_and_goes_on() {
     let mut chat = Chat::new(&[]);
     let asking = Notify::new();
 
@@ -146,7 +148,7 @@ async fn a_thread_whose_delivery_was_dropped_opens_again_and_goes_on() {
     );
     assert_eq!(
         closed.as_deref(),
-        Some("the conversation lost its hold on the disk to an earlier failure")
+        Some("her turn log lost its hold on the disk to an earlier failure")
     );
     assert!(matches!(reopened, Delivery::Completed(_)), "{reopened:?}");
     assert_eq!(

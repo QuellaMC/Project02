@@ -778,7 +778,7 @@ test("page.line-status: under the person's newest message one line says how far 
   await send(page, 'Morning.');
   await held.arrived();
   await expect(under('Morning.').locator('b')).toHaveText('Read');
-  // Her turn holds at the model, so the next line waits in her inbox.
+  // Her turn holds at the model, so the next line waits unread in her chat.
   await send(page, 'Tea?');
   await expect(under('Tea?')).toHaveText('Delivered');
   await expect(status).toHaveCount(1);
@@ -793,16 +793,19 @@ test("page.line-status: under the person's newest message one line says how far 
   const {messages} = (await wire.history(conversationId)) as {
     readonly messages: readonly {
       readonly text: string;
+      readonly sentAt: string;
       readonly readAt?: string;
     }[];
   };
+  const tea = messages.find(message => message.text === 'Tea?');
 
+  expect(tea?.readAt).not.toBe(tea?.sentAt);
   await expect(status).toHaveCount(1);
   await expect(under('Tea?').locator('b')).toHaveText('Read');
   // The time is when her turn took the line in, as the daemon keeps it.
   await expect(under('Tea?').locator('time')).toHaveAttribute(
     'datetime',
-    messages.find(message => message.text === 'Tea?')?.readAt ?? '',
+    tea?.readAt ?? '',
   );
   await expect(under('Tea?').locator('time')).toHaveText(/\d/u);
   await expect(
@@ -839,27 +842,38 @@ test('page.line-left: a line she leaves for later says Read under it, and nothin
   await expect(page.locator('main > .notice')).toHaveCount(0);
 });
 
-test('page.rejected-line-kept: a line whose turn the daemon rejected stays on the thread with a notice saying why, and the composer is empty', async ({
+test('page.rejected-line-kept: a line the post refuses, one that could not be put into her language, stays Not Delivered with the reason as a notice, to take back: pressing it puts it back in the message box', async ({
   page,
 }) => {
-  const {model, daemon} = await miraHome();
-  const events = await openEvents(daemon);
+  // Nova lives in no world, so the post's is the one translation asked for.
+  const {model, daemon} = await miraHome({
+    characters: {
+      nova: {
+        'project02.character.json': characterJson('nova', 'Nova', {
+          identity: {id: 'nova', displayName: 'Nova', language: 'ja'},
+        }),
+      },
+    },
+  });
+  const composer = page.getByRole('textbox', {name: 'Message Nova'});
 
-  model.answer(...undecided());
+  model.answer({
+    status: 400,
+    body: {error: {message: 'No translations today.'}},
+  });
   await page.goto(daemon.url);
-  await send(page, 'Say something.');
-
-  const rejected = JSON.parse(
-    (await events.next(frameOf('turn_completed', {status: 'rejected'}))).data ??
-      '',
-  ) as {readonly message: string};
-
-  await expect(page.locator('.bubble-text')).toHaveText(['Say something.']);
+  await page.getByRole('button', {name: /^Nova\b/u}).click();
+  await composer.fill('Say something.');
+  await composer.press('Enter');
   await expect(page.locator('main > .notice')).toHaveText([
-    `Mira: ${rejected.message}`,
+    'Nova: Your message did not reach Nova, because it could not be put into her language: NVIDIA provider error: No translations today.',
   ]);
-  await expect(page.locator('[data-pending]')).toHaveCount(0);
-  await expect(composerFor(page)).toHaveValue('');
+  await expect(page.locator('.bubble-status')).toHaveText('Not Delivered');
+  await expect(composer).toHaveValue('');
+  await page
+    .getByRole('button', {name: /^Put back in the message box: Say something/u})
+    .click();
+  await expect(composer).toHaveValue('Say something.');
 });
 
 test('page.refused-line-not-delivered: a line the daemon refuses before any turn, longer than it takes, stays in the thread as Not Delivered with its reason as a notice, and pressing it puts it back in the message box', async ({

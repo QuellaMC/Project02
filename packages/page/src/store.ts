@@ -796,11 +796,10 @@ export function lineSent(state: WebState, clientMessageId: string): WebState {
 }
 
 /**
- * The daemon's answer to a send of a line. In her inbox, now or already,
- * a line on its way is delivered; one whose end came first stays as it
- * ended. A refusal or a failure is the line's end, as `lineEnded` takes
- * it: a duplicate is the one refusal whose line is in the log, as a turn
- * took it under this same id.
+ * The daemon's answer to a send of a line. Posted in her chat, now or
+ * already, a line on its way is delivered; one whose end came first stays
+ * as it ended. A refusal or a failure is the line's end, as `lineEnded`
+ * takes it, with nothing posted.
  */
 export function lineAnswered(
   state: WebState,
@@ -808,7 +807,7 @@ export function lineAnswered(
   clientMessageId: string,
   outcome: SubmitOutcome,
 ): WebState {
-  if (outcome.status === 'queued' || outcome.status === 'already_queued') {
+  if (outcome.status === 'posted' || outcome.status === 'already_posted') {
     const line = state.pending.get(clientMessageId);
 
     return line?.state === 'sending'
@@ -818,8 +817,7 @@ export function lineAnswered(
 
   return lineEnded(state, characterId, clientMessageId, {
     status: outcome.status,
-    committed:
-      outcome.status === 'refused' && outcome.reason === 'duplicate_submission',
+    committed: false,
     message: outcome.message,
   });
 }

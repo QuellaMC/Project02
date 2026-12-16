@@ -11,7 +11,7 @@ use std::process;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use p02_core::{SessionId, Timestamp};
+use p02_core::{ConversationId, SessionId, Timestamp};
 use p02_shared::{
     LockedFile, create_directories, create_new_file, read_file, remove_file, try_lock_file,
 };
@@ -29,14 +29,14 @@ use crate::error::{BusyCode, StorageError};
 pub(crate) enum Resource<'a> {
     /// The one daemon serving a home.
     Daemon,
-    /// The making of a conversation.
-    ConversationsCatalog,
+    /// The making of a chat.
+    ChatsCatalog,
     /// A directory's schema marker.
     StorageSchema,
     /// A character's sessions catalog.
     SessionCatalog,
-    /// A character's inbox.
-    Inbox,
+    /// A chat's log, which one writer appends to.
+    ChatWriter(&'a ConversationId),
     /// A session's log, which one writer appends to.
     SessionWriter(&'a SessionId),
     /// A plugin's files in a character's data, at their root, which one
@@ -55,10 +55,10 @@ impl Resource<'_> {
     fn key(&self) -> String {
         match self {
             Self::Daemon => "daemon".to_owned(),
-            Self::ConversationsCatalog => "conversations-catalog".to_owned(),
+            Self::ChatsCatalog => "chats-catalog".to_owned(),
             Self::StorageSchema => "storage-schema".to_owned(),
             Self::SessionCatalog => "session-catalog".to_owned(),
-            Self::Inbox => "inbox".to_owned(),
+            Self::ChatWriter(id) => format!("chat-writer:{id}"),
             Self::SessionWriter(id) => format!("session-writer:{id}"),
             Self::PluginFiles(root) => format!("plugin:{}", root.display()),
             Self::WorldFiles(root) => format!("world:{}", root.display()),
@@ -69,17 +69,16 @@ impl Resource<'_> {
     }
 
     /// How long a waiter waits while the holder makes no progress: a lease
-    /// held for as long as a daemon or a session lasts is refused at
-    /// once, a short guarded write is waited out, and a plugin's or a
+    /// held for as long as a daemon, a chat or a session lasts is refused
+    /// at once, a short guarded write is waited out, and a plugin's or a
     /// world's files, which a hook holds for its own short work, are waited
     /// for briefly, since the hook that waits has a deadline of its own.
     fn stall_budget(&self) -> Duration {
         match self {
-            Self::Daemon | Self::SessionWriter(_) => Duration::ZERO,
-            Self::ConversationsCatalog
-            | Self::StorageSchema
-            | Self::SessionCatalog
-            | Self::Inbox => Duration::from_secs(10),
+            Self::Daemon | Self::ChatWriter(_) | Self::SessionWriter(_) => Duration::ZERO,
+            Self::ChatsCatalog | Self::StorageSchema | Self::SessionCatalog => {
+                Duration::from_secs(10)
+            }
             Self::PluginFiles(_) | Self::WorldFiles(_) => Duration::from_secs(2),
             Self::SettingsDocument { wait, .. } => *wait,
         }
@@ -365,6 +364,7 @@ mod tests {
     fn every_lock_keeps_the_key_the_wait_and_the_report_of_its_kind() {
         let (_directory, root) = temp_root();
         let session = session();
+        let chat = ConversationId::new("conv_1").unwrap();
         let plugin = root.join("plugin-data").join("character-state");
         let plugin_key = format!("plugin:{}", plugin.display());
         let world = root.join("world-data").join("the-port");
@@ -377,8 +377,8 @@ mod tests {
         for (resource, key, budget, busy) in [
             (Resource::Daemon, "daemon", instant, BusyCode::Storage),
             (
-                Resource::ConversationsCatalog,
-                "conversations-catalog",
+                Resource::ChatsCatalog,
+                "chats-catalog",
                 waited,
                 BusyCode::Storage,
             ),
@@ -394,7 +394,12 @@ mod tests {
                 waited,
                 BusyCode::Storage,
             ),
-            (Resource::Inbox, "inbox", waited, BusyCode::Storage),
+            (
+                Resource::ChatWriter(&chat),
+                "chat-writer:conv_1",
+                instant,
+                BusyCode::Storage,
+            ),
             (
                 Resource::SessionWriter(&session),
                 "session-writer:mira.1",

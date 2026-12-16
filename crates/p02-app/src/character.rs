@@ -1,12 +1,12 @@
 //! One actor per character: a task owning everything of hers, her state,
-//! the parts she is assembled from, her thread with the person, her
-//! confirmations, her phone's rings and her world's wakes, which answers
-//! what it is asked in the order it was asked, takes the lines in her inbox
-//! one at a time while she is ready, gives her a moment of her own whenever
-//! something on her phone rings, a plugin of her world wakes her, once for
-//! all that came due by then, or she has been quiet for as long as her
-//! heartbeat says and is not asleep in her world, and between two steps
-//! reads whether she is to stop.
+//! the parts she is assembled from, her turn log, her confirmations, the
+//! messages in her chats she has not read, her phone's rings and her
+//! world's wakes, which answers what it is asked in the order it was asked,
+//! takes those messages one at a time while she is ready, gives her a
+//! moment of her own whenever something on her phone rings, a plugin of her
+//! world wakes her, once for all that came due by then, or she has been
+//! quiet for as long as her heartbeat says and is not asleep in her world,
+//! and between two steps reads whether she is to stop.
 
 use std::num::NonZeroU64;
 use std::pin::{Pin, pin};
@@ -21,8 +21,8 @@ use p02_config::{
 };
 use p02_contracts::{CharacterStorage, FileStoreBackend, Rang, RoleModelAdapter};
 use p02_core::{
-    AppNames, Calendar, ConversationId, SpeakerName, Timestamp, VisibleMessage, VisibleMessageRole,
-    VisibleText,
+    AppNames, Calendar, ConversationId, MessageId, SpeakerName, Timestamp, VisibleMessage,
+    VisibleMessageRole, VisibleText,
 };
 use p02_phone::SetRing;
 use p02_plugins::{PHONE_PLUGIN, PluginHost};
@@ -30,15 +30,12 @@ use p02_role_model::{
     AnthropicSettings, ChatgptSettings, NvidiaSettings, OpenaiSettings, PlanSignIn,
     ServiceSettings, select_adapter,
 };
-use p02_runtime::{
-    Character, CompletedTurn, Conversation, Delivery, Mind, Progress, Said, Submission,
-    Translation, Translator,
-};
+use p02_runtime::{Character, CompletedTurn, Delivery, Mind, Posted, Progress, Taken, TurnLog};
 use p02_shared::{Identifier, error_sentence};
-use p02_store::{CharacterData, Inbox, QueuedLine, StorageError};
+use p02_store::{CharacterData, StorageError};
 use p02_wire::{
-    CharacterState, Diagnostic, Event, MaintenanceFailure, OpenOutcome, OpenRefusal, PhoneRing,
-    PlanAccount, RoleModelProvider, RunningTurn, TurnRefusal, TurnStamp, TurnStatus,
+    CharacterState, Diagnostic, Event, MaintenanceFailure, PhoneRing, PlanAccount,
+    RoleModelProvider, RunningTurn, TurnStamp, TurnStatus,
 };
 use p02_world::WORLD_PLUGIN;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -50,13 +47,11 @@ use crate::config_control::CharacterConfig;
 use crate::confirmation::Broker;
 use crate::connections::PersonConnections;
 use crate::daemon::{Daemon, WeakDaemon, World, blocking};
-use crate::history;
 use crate::keeper::Keeper;
-use crate::outcome::{duplicate, running_turn, storage_failure, told};
+use crate::outcome::{running_turn, told};
 use crate::phone::HerChats;
 use crate::reconcile::settings_now;
-use crate::rings::{Rings, WorldWake, rang, ringing};
-use crate::translator::Between;
+use crate::rings::{ChatRings, Rings, WorldWake, rang, ringing};
 use crate::world::{Residents, asleep, calendar_of, next_wake};
 
 /// What a character whose settings choose no AI service needs, which the
@@ -80,9 +75,9 @@ pub(crate) struct CharacterHealth {
 enum Command {
     /// Answered once her start settles, whichever start that is.
     Start(oneshot::Sender<()>),
-    Open(oneshot::Sender<OpenOutcome>),
-    /// A line was queued for her, which she takes in its turn.
-    Queued,
+    /// Her chats changed: a message rings her, or a chat new to her is one
+    /// she is in.
+    ChatsChanged,
     /// The person changed her phone: she reads its rings again.
     PhoneChanged,
     /// The world of this id changed: when it is hers, she reads again when
@@ -137,6 +132,7 @@ impl CharacterHandle {
                 commands: receiver,
                 parts: None,
                 quiet: None,
+                chat_rings: ChatRings::default(),
                 rings: Rings::default(),
                 world_wake: WorldWake::default(),
             }
@@ -169,9 +165,9 @@ impl CharacterHandle {
         self.commands.is_closed()
     }
 
-    /// Whether a line queued for her now is one she takes: she is starting,
-    /// ready, or waits for a model, and no failure of hers waits for the
-    /// person.
+    /// Whether a message posted to her now is one she takes: she is
+    /// starting, ready, or waits for a model, and no failure of hers waits
+    /// for the person.
     pub(crate) fn takes_lines(&self) -> bool {
         matches!(
             self.health.borrow().state,
@@ -201,20 +197,11 @@ impl CharacterHandle {
         }
     }
 
-    pub(crate) async fn open(&self) -> OpenOutcome {
-        self.ask(Command::Open)
-            .await
-            .unwrap_or_else(|_| OpenOutcome::Refused {
-                reason: OpenRefusal::CharacterUnavailable,
-                message: self.unavailable(),
-            })
-    }
-
-    /// Tells her a line was queued for her, which she takes once she is
+    /// Tells her that her chats changed, which she reads again once she is
     /// free.
-    pub(crate) fn queued(&self) {
-        // One whose stop began takes no line: it waits for her next start.
-        let _ = self.commands.send(Command::Queued);
+    pub(crate) fn chats_changed(&self) {
+        // One whose stop began reads her chats at her next start.
+        let _ = self.commands.send(Command::ChatsChanged);
     }
 
     /// Tells her the person changed her phone, whose rings she reads again
@@ -290,13 +277,13 @@ fn not_ready(id: &Identifier, health: &CharacterHealth) -> String {
 
 /// What she is built of, from her package and her settings as they were
 /// when she was built: who she is, her data, the name the person goes by,
-/// the model she answers with, or what she needs for one, the model her
-/// translator asks, or what it needs for one, her world keeper while her
-/// settings choose it a service, the plugins she answers with, her model's
-/// window, and those settings, the world she lives in among them, the
-/// calendar of that world, which her dates are told in, and the home's
-/// sign-in to the plan she, her translator or her keeper thinks with, if
-/// any does, which her next request compares with what they are then.
+/// the model she answers with, or what she needs for one, her world keeper
+/// while her settings choose it a service, the plugins she answers with,
+/// her model's window, and those settings, the world she lives in among
+/// them, the calendar of that world, which her dates are told in, and the
+/// home's sign-in to the plan she, her translator or her keeper thinks
+/// with, if any does, which her next request compares with what they are
+/// then.
 #[derive(Debug)]
 struct Built {
     character: Character,
@@ -304,7 +291,6 @@ struct Built {
     person: SpeakerName,
     context_window: NonZeroU64,
     model: Result<Arc<dyn RoleModelAdapter>, String>,
-    translator: Result<Arc<dyn RoleModelAdapter>, String>,
     keeper: Option<Keeper>,
     host: PluginHost,
     settings: CharacterSettings,
@@ -312,12 +298,12 @@ struct Built {
     signed_in: Option<PlanAccount>,
 }
 
-/// What a character runs on: what she is built of, and her thread with the
-/// person once it is open, which outlasts her being built again.
+/// What a character runs on: what she is built of, and her turn log once it
+/// is open, which outlasts her being built again.
 #[derive(Debug)]
 struct Parts {
     built: Built,
-    thread: Option<Conversation>,
+    log: Option<TurnLog>,
 }
 
 /// A character built, and the state that leaves her in: ready, with what
@@ -341,11 +327,14 @@ struct Actor {
     her: Her,
     commands: mpsc::UnboundedReceiver<Command>,
     parts: Option<Parts>,
-    /// Since when she has been quiet in this run: since her thread with the
-    /// person opened, her last turn ended, her boot found her thread made
-    /// before, or her world last said she was asleep when a moment of her
-    /// own came due; none while her thread has never been made.
+    /// Since when she has been quiet in this run: since she was first in a
+    /// chat, her last turn ended, her boot found her in one, or her world
+    /// last said she was asleep when a moment of her own came due; none
+    /// while she is in no chat.
     quiet: Option<Instant>,
+    /// The messages in her chats she has not read, which this run keeps: a
+    /// restart after a turn the runtime failed is not a start.
+    chat_rings: ChatRings,
     /// Her phone's rings, which this run keeps: a restart after a turn the
     /// runtime failed is not a start, so a ring held stays held.
     rings: Rings,
@@ -355,19 +344,19 @@ struct Actor {
     world_wake: WorldWake,
 }
 
-/// What begins a turn of hers: the person's line, what rang on her phone,
-/// or her heartbeat.
+/// What begins a turn of hers: a message she has not read, what rang on
+/// her phone, or her heartbeat.
 #[derive(Debug)]
 enum Cause {
-    Line(QueuedLine),
+    Message(Taken),
     Rang(Vec<SetRing>),
     Heartbeat,
 }
 
 impl Cause {
-    fn line(&self) -> Option<&QueuedLine> {
+    fn message(&self) -> Option<&Taken> {
         match self {
-            Self::Line(line) => Some(line),
+            Self::Message(message) => Some(message),
             Self::Rang(_) | Self::Heartbeat => None,
         }
     }
@@ -377,7 +366,7 @@ impl Cause {
     fn rang(&self) -> Vec<Rang> {
         match self {
             Self::Rang(rings) => rang(rings),
-            Self::Line(_) | Self::Heartbeat => Vec::new(),
+            Self::Message(_) | Self::Heartbeat => Vec::new(),
         }
     }
 
@@ -386,7 +375,7 @@ impl Cause {
     fn ringing(&self) -> Vec<PhoneRing> {
         match self {
             Self::Rang(rings) => ringing(rings),
-            Self::Line(_) | Self::Heartbeat => Vec::new(),
+            Self::Message(_) | Self::Heartbeat => Vec::new(),
         }
     }
 }
@@ -408,10 +397,6 @@ impl Actor {
         self.boot().await;
 
         while !self.her.stop.is_cancelled() {
-            if self.take_next().await {
-                continue;
-            }
-
             let waking = self.waking();
 
             tokio::select! {
@@ -431,12 +416,19 @@ impl Actor {
         self.stop_now().await;
     }
 
-    /// When she next wakes by herself, while she is ready: when her
-    /// heartbeat's moment is due, or when the wall clock is read again for
-    /// her next ring or her world's next wake, whichever comes first.
+    /// When she next wakes by herself, while she is ready: now while a
+    /// message she has not read rings her; otherwise when her heartbeat's
+    /// moment is due, or when the wall clock is read again for her next
+    /// ring or her world's next wake, whichever comes first.
     fn waking(&self) -> Option<Instant> {
+        let ready = self.her.state() == CharacterState::Ready;
+
+        if ready && self.chat_rings.next().is_some() {
+            return Some(Instant::now());
+        }
+
         let now = Timestamp::now();
-        let rung = (self.her.state() == CharacterState::Ready)
+        let rung = ready
             .then(|| {
                 self.rings
                     .wait(&now)
@@ -450,11 +442,17 @@ impl Actor {
         self.due().into_iter().chain(rung).min()
     }
 
-    /// She woke by herself: what rang on her phone by the wall clock begins
-    /// a moment of her own; when nothing did, her world's wake begins one
-    /// once it is due, as it does whether she is asleep or not, and so does
-    /// her heartbeat, unless she sleeps through it.
+    /// She woke by herself: the oldest message she has not read begins its
+    /// turn; otherwise what rang on her phone by the wall clock begins a
+    /// moment of her own; when nothing did, her world's wake begins one once
+    /// it is due, as it does whether she is asleep or not, and so does her
+    /// heartbeat, unless she sleeps through it.
     async fn wake(&mut self) {
+        if let Some(message) = self.chat_rings.next().cloned() {
+            self.message(message).await;
+            return;
+        }
+
         let now = Timestamp::now();
         let rang = self.rings.due(&now);
 
@@ -520,16 +518,28 @@ impl Actor {
 
                 let _ = reply.send(());
             }
-            Command::Open(reply) => {
-                let opened = self.open().await;
-                let _ = reply.send(opened);
-            }
-            // She looks in her inbox whenever she is free.
-            Command::Queued => {}
+            Command::ChatsChanged => self.chats_changed(),
             Command::PhoneChanged => self.phone_changed().await,
             Command::WorldChanged(world) => self.world_changed(&world).await,
             Command::Maintenance(message) => self.her.note_maintenance(message),
         }
+    }
+
+    /// Her chats changed: she reads again what in them she has not read,
+    /// and the first time she is in one, she has been quiet since.
+    fn chats_changed(&mut self) {
+        if self.quiet.is_none() && self.her.met() {
+            self.quiet = Some(Instant::now());
+        }
+
+        self.read_chats();
+    }
+
+    /// Reads the messages in her chats she has not read, which ring her.
+    fn read_chats(&mut self) {
+        let unread = self.her.unread();
+
+        self.chat_rings.read(unread);
     }
 
     /// The person changed her phone: while she is built, she reads its
@@ -563,35 +573,33 @@ impl Actor {
         self.world_wake.changed(next, &Timestamp::now());
     }
 
-    /// Takes the oldest line in her inbox through her thread, while she is
-    /// ready and her settings still build her with a model: true when she
-    /// took one.
-    async fn take_next(&mut self) -> bool {
-        let Some(line) = self.oldest_queued().await else {
-            return false;
-        };
+    /// Takes `message`, the oldest she has not read, through her turn log,
+    /// while her settings still build her with a model.
+    async fn message(&mut self, message: Taken) {
         // Her stop came, or her settings no longer give her a model: the
-        // line waits in her inbox.
+        // message waits, unread.
         let Some((parts, adapter)) = self.runnable().await else {
-            return false;
+            return;
         };
         let turn = running_turn(
             self.her.id.clone(),
-            line.conversation_id.clone(),
-            Some(&line),
+            message.message.id.conversation_id().clone(),
+            Some(&message),
         );
 
-        self.take(parts, adapter, turn, Cause::Line(line)).await;
-        true
+        self.chat_rings.took(&message);
+        self.take(parts, adapter, turn, Cause::Message(message))
+            .await;
     }
 
     /// A moment of her own, which `cause` begins, what rang on her phone or
     /// her heartbeat: she is brought up to date with her settings first,
-    /// and it runs through her thread while they still give her a model,
-    /// and her heartbeat's while they still give her a heartbeat or her
-    /// world's wake is due, when it is the moment that wake gives her. A
-    /// moment whose thread cannot be opened never begins, and is noted as
-    /// maintenance; what it would have told waits, as what a moment told
+    /// and it runs through her turn log, in her chat with the person, made
+    /// for it when there is none, while they still give her a model, and
+    /// her heartbeat's while they still give her a heartbeat or her world's
+    /// wake is due, when it is the moment that wake gives her. A moment
+    /// whose chat or turn log cannot be opened never begins, and is noted
+    /// as maintenance; what it would have told waits, as what a moment told
     /// that did not complete does, and her world's wake waits for her next
     /// turn.
     async fn moment(&mut self, cause: Cause) {
@@ -609,10 +617,14 @@ impl Actor {
             return;
         }
 
-        let held = self
-            .hold(&mut parts.thread, &parts.built.character)
-            .await
-            .map(|thread| thread.id().clone());
+        let held = match self.her.direct_chat().await {
+            Ok(chat) => self
+                .hold(&mut parts.log, &parts.built.character)
+                .await
+                .map(|_| chat)
+                .map_err(|error| error_sentence(&error)),
+            Err(failure) => Err(failure),
+        };
 
         match held {
             Ok(conversation) => {
@@ -624,7 +636,7 @@ impl Actor {
 
                 self.take(parts, adapter, turn, cause).await;
             }
-            Err(error) => {
+            Err(failure) => {
                 self.parts = Some(parts);
                 self.quiet = Some(Instant::now());
                 self.world_wake.missed(&Timestamp::now());
@@ -633,7 +645,7 @@ impl Actor {
                     self.rings.hold(told);
                 }
 
-                self.her.note_maintenance(error_sentence(&error));
+                self.her.note_maintenance(failure);
             }
         }
     }
@@ -657,22 +669,21 @@ impl Actor {
         }
     }
 
-    /// Takes `turn` through her thread on `parts` with `adapter` her model,
-    /// as `cause` began it; when what rang on her phone began it, that
-    /// rings there while it runs. Once it ended, however it ended, she has
-    /// been quiet since; the line that began it leaves her inbox, her phone
-    /// is looked at again, what rang handed to its apps once the moment it
-    /// began completed and its ringing over, she reads again when her world
-    /// next wakes her after the moment it last gave her, and only then is
-    /// the end announced, so a client that hears it and sends the line
-    /// again is answered as her thread has it, and finds her phone as the
-    /// turn left it. A turn the runtime fails leaves her failed, and she is
-    /// built again behind it; her inbox failing fails her. Last, while her
-    /// settings choose her a world keeper and she lives in a world, a turn
-    /// that completed with a message of hers, in which she did nothing in
-    /// her world herself, and left her standing, has her world kept in step
-    /// with what she wrote: her turn is over before her world follows, and
-    /// nothing of hers begins until it has.
+    /// Takes `turn` through her turn log on `parts` with `adapter` her
+    /// model, as `cause` began it; when what rang on her phone began it,
+    /// that rings there while it runs. Once it ended, however it ended, she
+    /// has been quiet since; her phone is looked at again, what rang handed
+    /// to its apps once the moment it began completed and its ringing over,
+    /// she reads again what in her chats she has not read, and when her
+    /// world next wakes her after the moment it last gave her, and only then
+    /// is the end announced, so a client that hears it finds her phone as
+    /// the turn left it. A turn the runtime fails leaves her failed, and she
+    /// is built again behind it. Last, while her settings choose her a world
+    /// keeper and she lives in a world, a turn that completed with a message
+    /// of hers, in which she did nothing in her world herself, and left her
+    /// standing, has her world kept in step with what she wrote: her turn is
+    /// over before her world follows, and nothing of hers begins until it
+    /// has.
     async fn take(
         &mut self,
         mut parts: Parts,
@@ -687,9 +698,8 @@ impl Actor {
             self.her.ring(ringing);
         }
 
-        let taken = self.turn(&mut parts, adapter, &turn, &cause).await;
-        let acted = taken.as_ref().is_ok_and(|taken| taken.acted);
-        let data = parts.built.data.clone();
+        let ran = self.turn(&mut parts, adapter, &turn, &cause).await;
+        let acted = ran.as_ref().is_ok_and(|ran| ran.acted);
         let phone = parts.built.phone();
         let hers = parts.built.settings.world().cloned();
         let keeping = parts
@@ -697,16 +707,13 @@ impl Actor {
             .keeper
             .clone()
             .zip(hers.as_ref().map(|hers| hers.id.clone()));
-        let conversation = turn.conversation_id.clone();
-
         self.parts = Some(parts);
         self.quiet = Some(Instant::now());
 
-        let (ending, failure, said) = self.ended(taken);
-        let (removed, told) = match cause {
-            Cause::Line(line) => (blocking(move || data.unqueue(&line)).await, Vec::new()),
-            Cause::Rang(told) => (Ok(()), told),
-            Cause::Heartbeat => (Ok(()), Vec::new()),
+        let (ending, failure, said) = self.ended(ran);
+        let told = match cause {
+            Cause::Rang(told) => told,
+            Cause::Message(_) | Cause::Heartbeat => Vec::new(),
         };
         let completed = ending.status == TurnStatus::Completed;
         let phoned = self.rings.after_turn(phone, told, completed).await;
@@ -716,77 +723,69 @@ impl Actor {
         }
 
         self.her.noted(&phoned);
+        self.read_chats();
 
         let next = self.her.next_wake(hers).await;
 
         self.world_wake.read(next);
         self.her.world.events.emit(ending.announced(turn));
 
-        match (removed, failure) {
-            (Err(error), _) => self.fail(error_sentence(&error)).await,
-            (Ok(()), Some(failure)) => {
+        match failure {
+            Some(failure) => {
                 self.her.publish(Change::Failed(failure));
                 self.restart().await;
             }
-            (Ok(()), None) => {
+            None => {
                 if let Some((keeper, world)) = keeping
                     && !acted
                     && said
                         .iter()
                         .any(|message| message.role == VisibleMessageRole::Character)
                 {
-                    self.keep(&keeper, &world, &said, &conversation).await;
+                    self.keep(&keeper, &world, &said).await;
                 }
             }
         }
     }
 
-    /// Takes `turn` through her thread on `parts`, opened before it begins,
-    /// with `adapter` her model, as `cause` began it, while she still hears
-    /// what she is asked, as [`meanwhile`] has it.
+    /// Takes `turn` through her turn log on `parts`, opened before it
+    /// begins, with `adapter` her model, as `cause` began it, while she
+    /// still hears what she is asked, as [`meanwhile`] has it.
     async fn turn(
         &mut self,
         parts: &mut Parts,
         adapter: Arc<dyn RoleModelAdapter>,
         turn: &RunningTurn,
         cause: &Cause,
-    ) -> Result<Taken, Ending> {
-        let Parts { built, thread } = parts;
-        let thread = self
-            .hold(thread, &built.character)
+    ) -> Result<Ran, Ending> {
+        let Parts { built, log } = parts;
+        let log = self
+            .hold(log, &built.character)
             .await
-            .map_err(|error| Ending::failed(error_sentence(&error), false))?;
-        let conversation = thread.id().clone();
+            .map_err(|error| Ending::failed(error_sentence(&error)))?;
         let taking = pin!(take_turn(
             &self.her,
-            thread,
+            log,
             built,
             adapter,
             turn.clone(),
             cause
         ));
-        // She looks in her inbox, and reads her phone's rings and her
-        // world's next wake, again once the turn ends.
-        let (taken, _) = meanwhile(&mut self.commands, &self.her, &conversation, taking).await;
+        // She reads her chats, her phone's rings and her world's next wake
+        // again once the turn ends.
+        let (ran, _) = meanwhile(&mut self.commands, &self.her, taking).await;
 
-        Ok(taken)
+        Ok(ran)
     }
 
     /// Keeps the world of id `world` she lives in in step with `said`, what
     /// a turn of hers committed, as `keeper` does, while she still hears
-    /// what she is asked, as [`meanwhile`] has it, her thread with the
-    /// person being `conversation`; her stop abandons it. Why it could not,
-    /// she notes as maintenance; and what she reads again once free she
-    /// reads again once it is done. What the keeper changed of her world
-    /// reaches her as a change of the person's does, and she reads again
-    /// when her world next wakes her.
-    async fn keep(
-        &mut self,
-        keeper: &Keeper,
-        world: &Identifier,
-        said: &[VisibleMessage],
-        conversation: &ConversationId,
-    ) {
+    /// what she is asked, as [`meanwhile`] has it; her stop abandons it. Why
+    /// it could not, she notes as maintenance; and what she reads again once
+    /// free she reads again once it is done. What the keeper changed of her
+    /// world reaches her as a change of the person's does, and she reads
+    /// again when her world next wakes her.
+    async fn keep(&mut self, keeper: &Keeper, world: &Identifier, said: &[VisibleMessage]) {
         let (kept, later) = {
             let keeping = pin!(self.her.stop.run_until_cancelled(keeper.keep(
                 &self.her.daemon,
@@ -795,7 +794,7 @@ impl Actor {
                 said
             )));
 
-            meanwhile(&mut self.commands, &self.her, conversation, keeping).await
+            meanwhile(&mut self.commands, &self.her, keeping).await
         };
 
         if let Some(Err(reason)) = kept {
@@ -804,34 +803,6 @@ impl Actor {
 
         for command in later {
             self.handle(command).await;
-        }
-    }
-
-    /// The oldest line in her inbox, while she is ready; what the read
-    /// skipped is noted as maintenance, and a read that fails fails her.
-    async fn oldest_queued(&mut self) -> Option<QueuedLine> {
-        let data = self
-            .parts
-            .as_ref()
-            .filter(|_| self.her.state() == CharacterState::Ready)?
-            .built
-            .data
-            .clone();
-
-        match blocking(move || data.inbox()).await {
-            Ok(Inbox { lines, skipped }) => {
-                if !skipped.is_empty() {
-                    self.her.note_maintenance(format!(
-                        "Skipped what could not be read, {skipped} of her inbox; the rest was read."
-                    ));
-                }
-
-                lines.into_iter().next()
-            }
-            Err(error) => {
-                self.fail(error_sentence(&error)).await;
-                None
-            }
         }
     }
 
@@ -880,34 +851,33 @@ impl Actor {
         Ok(parts)
     }
 
-    /// Her thread with the person, opened on the blocking pool the first
-    /// time it is asked for, when she has been quiet since; what the open
-    /// read past is noted as maintenance.
+    /// Her turn log, opened on the blocking pool the first time it is asked
+    /// for; what the open read past is noted as maintenance.
     async fn hold<'t>(
-        &mut self,
-        thread: &'t mut Option<Conversation>,
+        &self,
+        log: &'t mut Option<TurnLog>,
         character: &Character,
-    ) -> Result<&'t mut Conversation, StorageError> {
-        let held = if let Some(held) = thread.take() {
+    ) -> Result<&'t mut TurnLog, StorageError> {
+        let held = if let Some(held) = log.take() {
             held
         } else {
             let home = self.her.world.home.clone();
             let character = character.clone();
-            let opened = blocking(move || Conversation::open(&home, character)).await?;
+            let opened = blocking(move || TurnLog::open(&home, character)).await?;
 
             if let Some(skipped) = opened.skipped() {
                 self.her.note_maintenance(skipped.to_owned());
             }
 
-            self.quiet = Some(Instant::now());
             opened
         };
 
-        Ok(thread.insert(held))
+        Ok(log.insert(held))
     }
 
-    /// Builds her, and reads her phone's rings and her world's next wake
-    /// once she is.
+    /// Builds her, and reads what in her chats she has not read, her
+    /// phone's rings and her world's next wake once she is; what reading
+    /// her chats skipped is noted as maintenance.
     async fn boot(&mut self) {
         self.her.publish(Change::Starting);
 
@@ -916,16 +886,15 @@ impl Actor {
                 let phone = built.phone();
                 let hers = built.settings.world().cloned();
 
-                self.quiet = self.her.met(&built.character).await.then(Instant::now);
-                self.parts = Some(Parts {
-                    built,
-                    thread: None,
-                });
+                self.quiet = self.her.met().then(Instant::now);
+                self.parts = Some(Parts { built, log: None });
 
                 let phoned = self.rings.read(phone).await;
                 let next = self.her.next_wake(hers).await;
 
                 self.her.noted(&phoned);
+                self.her.noted(self.her.skipped_in_chats().as_slice());
+                self.read_chats();
                 self.world_wake.read(next);
                 self.her.settle(state);
             }
@@ -933,65 +902,18 @@ impl Actor {
         }
     }
 
-    async fn open(&mut self) -> OpenOutcome {
-        let mut parts = match self.current().await {
-            Ok(parts) => parts,
-            Err(message) => {
-                return OpenOutcome::Refused {
-                    reason: OpenRefusal::CharacterUnavailable,
-                    message,
-                };
-            }
-        };
-        let held = self
-            .hold(&mut parts.thread, &parts.built.character)
-            .await
-            .map(|thread| thread.id().clone());
-
-        self.parts = Some(parts);
-
-        match held {
-            Ok(conversation_id) => OpenOutcome::Opened {
-                conversation_id,
-                character_id: self.her.id.clone(),
-            },
-            Err(error) => OpenOutcome::Failed(storage_failure(&error)),
-        }
-    }
-
-    /// How `taken` ended its turn, the sentence of the runtime's failure of
+    /// How `ran` ended its turn, the sentence of the runtime's failure of
     /// it, which fails her, and the messages it committed, none but for a
     /// turn that completed.
-    fn ended(&self, taken: Result<Taken, Ending>) -> (Ending, Option<String>, Vec<VisibleMessage>) {
-        let Taken {
-            delivery,
-            committed,
-            ..
-        } = match taken {
-            Ok(taken) => taken,
+    fn ended(&self, ran: Result<Ran, Ending>) -> (Ending, Option<String>, Vec<VisibleMessage>) {
+        let delivery = match ran {
+            Ok(ran) => ran.delivery,
             Err(ending) => return (ending, None, Vec::new()),
         };
 
         match delivery {
-            Delivery::Duplicate {
-                client_message_id,
-                message_id,
-            } => (
-                Ending::refused(
-                    TurnRefusal::DuplicateSubmission,
-                    duplicate(&client_message_id, &message_id),
-                    true,
-                ),
-                None,
-                Vec::new(),
-            ),
-            Delivery::LineRefused(turn) => (
-                Ending::rejected(turn.reason, turn.message, false),
-                None,
-                Vec::new(),
-            ),
             Delivery::Rejected(turn) => (
-                Ending::rejected(turn.reason, turn.message, true),
+                Ending::rejected(turn.reason, turn.message),
                 None,
                 Vec::new(),
             ),
@@ -1006,11 +928,7 @@ impl Actor {
             Delivery::Failed(error) => {
                 let message = error_sentence(&error);
 
-                (
-                    Ending::failed(message.clone(), committed),
-                    Some(message),
-                    Vec::new(),
-                )
+                (Ending::failed(message.clone()), Some(message), Vec::new())
             }
         }
     }
@@ -1039,8 +957,9 @@ impl Actor {
     }
 
     /// Her stop: what is still asked of her is answered as stopping, her
-    /// thread is closed, and her host shut down; what failed of that is
-    /// said as she stops. The lines in her inbox wait for her next start.
+    /// turn log is closed, and her host shut down; what failed of that is
+    /// said as she stops. The messages she has not read wait for her next
+    /// start.
     async fn stop_now(&mut self) {
         self.her.publish(Change::Stopping);
         self.commands.close();
@@ -1064,24 +983,16 @@ impl Actor {
             Command::Start(reply) => {
                 let _ = reply.send(());
             }
-            Command::Open(reply) => {
-                let _ = reply.send(OpenOutcome::Refused {
-                    reason: OpenRefusal::CharacterUnavailable,
-                    message: self.her.not_ready(),
-                });
-            }
-            Command::Queued | Command::PhoneChanged | Command::WorldChanged(_) => {}
+            Command::ChatsChanged | Command::PhoneChanged | Command::WorldChanged(_) => {}
             Command::Maintenance(message) => self.her.note_maintenance(message),
         }
     }
 }
 
-/// How a turn ended, as its completion announces it: its status, whether
-/// the line that began it is in the log, as a turn of her own, which has
-/// none, always says, and why when it did not complete.
+/// How a turn ended, as its completion announces it: its status, and why
+/// when it did not complete.
 struct Ending {
     status: TurnStatus,
-    committed: bool,
     reason: Option<String>,
     message: Option<String>,
 }
@@ -1090,34 +1001,22 @@ impl Ending {
     fn completed() -> Self {
         Self {
             status: TurnStatus::Completed,
-            committed: true,
             reason: None,
             message: None,
         }
     }
 
-    fn rejected(reason: &str, message: String, committed: bool) -> Self {
+    fn rejected(reason: &str, message: String) -> Self {
         Self {
             status: TurnStatus::Rejected,
-            committed,
             reason: Some(reason.to_owned()),
             message: Some(message),
         }
     }
 
-    fn refused(reason: TurnRefusal, message: String, committed: bool) -> Self {
-        Self {
-            status: TurnStatus::Refused,
-            committed,
-            reason: Some(reason.as_str().to_owned()),
-            message: Some(message),
-        }
-    }
-
-    fn failed(message: String, committed: bool) -> Self {
+    fn failed(message: String) -> Self {
         Self {
             status: TurnStatus::Failed,
-            committed,
             reason: None,
             message: Some(message),
         }
@@ -1131,7 +1030,9 @@ impl Ending {
             source: turn.source,
             client_message_id: turn.client_message_id,
             status: self.status,
-            committed: self.committed,
+            // A message's turn never takes its message back: it is in its
+            // chat.
+            committed: true,
             reason: self.reason,
             message: self.message,
         }
@@ -1143,12 +1044,35 @@ impl Her {
         self.health.borrow().state
     }
 
-    /// The person's newest message to her as they wrote it, as
-    /// [`history::person_wrote`] reads it.
-    async fn person_wrote(&self) -> Option<VisibleText> {
-        let (home, id) = (self.world.home.clone(), self.id.clone());
+    /// The daemon, while it lasts; otherwise what to say of it.
+    fn daemon(&self) -> Result<Daemon, String> {
+        self.daemon
+            .upgrade()
+            .ok_or_else(|| "the app is closing".to_owned())
+    }
 
-        blocking(move || history::person_wrote(&home, &id)).await
+    /// The messages in her chats she has not read, as the daemon says
+    /// while it lasts.
+    fn unread(&self) -> Vec<Taken> {
+        self.daemon
+            .upgrade()
+            .map(|daemon| daemon.unread_for(&self.id))
+            .unwrap_or_default()
+    }
+
+    fn skipped_in_chats(&self) -> Option<String> {
+        self.daemon
+            .upgrade()
+            .and_then(|daemon| daemon.skipped_in_chats(&self.id))
+    }
+
+    /// Her chat with the person, made when there is none; or why it could
+    /// not be, in a sentence.
+    async fn direct_chat(&self) -> Result<ConversationId, String> {
+        self.daemon()?
+            .direct_chat(&self.id)
+            .await
+            .map_err(|error| error_sentence(&error))
     }
 
     /// The sentence she answers with while she takes nothing.
@@ -1229,17 +1153,11 @@ impl Her {
         }
     }
 
-    /// Whether her thread with the person was ever made: found, never
-    /// made. A home whose threads cannot be read says no, and the open that
-    /// a line or a client asks for says why.
-    async fn met(&self, character: &Character) -> bool {
-        let home = self.world.home.clone();
-        let id = character.profile.id.clone();
-
-        matches!(
-            blocking(move || Conversation::find(&home, &id)).await,
-            Ok(Some(_))
-        )
+    /// Whether she is in a chat.
+    fn met(&self) -> bool {
+        self.daemon
+            .upgrade()
+            .is_some_and(|daemon| daemon.in_a_chat(&self.id))
     }
 
     /// When a plugin of `hers`, the world she lives in, next wakes her,
@@ -1308,91 +1226,13 @@ impl Her {
 
 /// Her parts as a turn runs on them, brought up to date with her settings
 /// before each of its requests after the first, the model it runs on, and
-/// her translator, while she speaks a language of her own and the person
-/// reads another.
+/// the chat her messages go in: the one of the message the turn took, or in
+/// a moment of hers her chat with the person.
 struct Current<'a> {
     her: &'a Her,
     built: &'a mut Built,
     adapter: Arc<dyn RoleModelAdapter>,
-    translator: Option<HerTranslator<'a>>,
-}
-
-impl<'a> Current<'a> {
-    fn new(her: &'a Her, built: &'a mut Built, adapter: Arc<dyn RoleModelAdapter>) -> Self {
-        let translator = HerTranslator::of(her, built);
-
-        Self {
-            her,
-            built,
-            adapter,
-            translator,
-        }
-    }
-}
-
-/// Her translator as her turn has her: who it is between, the model it
-/// asks, or what that model needs, which fails every translation saying
-/// so, and her, on whom a message of hers it could not put into the
-/// person's language is noted as it happens.
-struct HerTranslator<'a> {
-    her: &'a Her,
-    model: Result<Arc<dyn RoleModelAdapter>, String>,
-    between: Between,
-}
-
-impl<'a> HerTranslator<'a> {
-    /// Hers as `built` has her, while she speaks a language of her own
-    /// and the person reads another.
-    fn of(her: &'a Her, built: &Built) -> Option<Self> {
-        Some(Self {
-            her,
-            model: built.translator.clone(),
-            between: Between::of(
-                built.settings.host(),
-                built.character.profile.display_name.clone(),
-            )?,
-        })
-    }
-}
-
-#[async_trait]
-impl Translator for HerTranslator<'_> {
-    async fn for_her(&self, line: &VisibleText, before: &[Said<'_>]) -> Translation {
-        match &self.model {
-            Ok(model) => self.between.for_her(model.as_ref(), line, before).await,
-            Err(needed) => Translation::Failed(needed.clone()),
-        }
-    }
-
-    async fn for_person(
-        &self,
-        message: &VisibleText,
-        before: &[Said<'_>],
-        newest: Option<&VisibleText>,
-    ) -> Translation {
-        // A turn knows the person's messages its session replays, and a
-        // session that continued may carry none: their newest is then the
-        // scrollback's, which keeps them all.
-        let scrolled = match newest {
-            Some(_) => None,
-            None => self.her.person_wrote().await,
-        };
-        let newest = newest.or(scrolled.as_ref());
-        let translation = match &self.model {
-            Ok(model) => {
-                self.between
-                    .for_person(model.as_ref(), message, before, newest)
-                    .await
-            }
-            Err(needed) => Translation::Failed(needed.clone()),
-        };
-
-        if let Translation::Failed(reason) = &translation {
-            self.her.note_maintenance(self.between.untranslated(reason));
-        }
-
-        translation
-    }
+    chat: ConversationId,
 }
 
 #[async_trait]
@@ -1421,14 +1261,25 @@ impl Mind for Current<'_> {
         self.built.context_window
     }
 
-    fn translator(&self) -> Option<&dyn Translator> {
-        self.translator
-            .as_ref()
-            .map(|translator| translator as &dyn Translator)
-    }
-
     fn calendar(&self) -> Calendar {
         self.built.calendar
+    }
+
+    async fn read(&self, message: &MessageId) -> Result<Timestamp, String> {
+        self.her.daemon()?.read_by_her(&self.her.id, message).await
+    }
+
+    async fn post(&self, text: &VisibleText, app: &str) -> Result<Posted, String> {
+        let message = self
+            .her
+            .daemon()?
+            .post_hers(&self.her.id, &self.chat, text, app)
+            .await?;
+
+        Ok(Posted {
+            message: message.visible(&self.chat),
+            translation: message.translation,
+        })
     }
 
     /// Settings that no longer give her a model end the turn, as settings
@@ -1437,7 +1288,6 @@ impl Mind for Current<'_> {
         let rebuilt = self.her.refresh(self.built).await?;
 
         self.adapter = self.built.model.clone()?;
-        self.translator = HerTranslator::of(self.her, self.built);
         Ok(rebuilt)
     }
 }
@@ -1459,13 +1309,13 @@ impl Built {
 }
 
 impl Parts {
-    /// Closes her thread, then ends her plugins: what failed, a sentence
+    /// Closes her turn log, then ends her plugins: what failed, a sentence
     /// each.
     async fn release(self) -> Vec<String> {
         let mut failures = Vec::new();
 
-        if let Some(thread) = self.thread {
-            failures.extend(thread.close().await);
+        if let Some(log) = self.log {
+            failures.extend(log.close().await);
         }
 
         failures.extend(self.built.shut_down().await);
@@ -1473,44 +1323,41 @@ impl Parts {
     }
 }
 
-/// A turn as her actor took it.
-struct Taken {
+/// A turn as her actor ran it.
+struct Ran {
     /// What the runtime made of it.
     delivery: Delivery,
-    /// Whether its line was heard committed, as a moment, with none to
-    /// commit, always is.
-    committed: bool,
     /// Whether she did something in her world herself: a call of hers to
     /// its tools came back accepted.
     acted: bool,
 }
 
-/// Takes `turn` through `thread`, as `built` answers it through `adapter`:
-/// the turn of a line, when `cause` is one, or else a moment of her own,
-/// which tells her what rang. The stream is told the turn as it goes: a
-/// moment as it begins, then each message and tool call, and the turn as
-/// it runs whenever that changes.
+/// Takes `turn` through her turn log `log`, as `built` answers it through
+/// `adapter`: the turn of a message she has not read, when `cause` is one,
+/// or else a moment of her own, which tells her what rang. The stream is
+/// told the turn as it goes: a moment as it begins, then each message and
+/// tool call, and the turn as it runs whenever that changes.
 async fn take_turn(
     her: &Her,
-    thread: &mut Conversation,
+    log: &mut TurnLog,
     built: &mut Built,
     adapter: Arc<dyn RoleModelAdapter>,
     turn: RunningTurn,
     cause: &Cause,
-) -> Taken {
-    let line = cause.line();
-    let committed = AtomicBool::new(line.is_none());
+) -> Ran {
+    let message = cause.message();
     let acted = AtomicBool::new(false);
+    let chat = turn.conversation_id.clone();
     let running = Mutex::new(turn);
     let listener = |progress: Progress| {
-        match &progress {
-            Progress::UserMessage { .. } => committed.store(true, Ordering::Relaxed),
-            Progress::ToolCallCompleted {
-                plugin_id,
-                accepted: true,
-                ..
-            } if plugin_id.as_str() == WORLD_PLUGIN => acted.store(true, Ordering::Relaxed),
-            _ => {}
+        if let Progress::ToolCallCompleted {
+            plugin_id,
+            accepted: true,
+            ..
+        } = &progress
+            && plugin_id.as_str() == WORLD_PLUGIN
+        {
+            acted.store(true, Ordering::Relaxed);
         }
 
         let events = told(
@@ -1522,58 +1369,48 @@ async fn take_turn(
             her.world.events.emit(event);
         }
     };
-    let mut mind = Current::new(her, built, adapter);
+    let mut mind = Current {
+        her,
+        built,
+        adapter,
+        chat: chat.clone(),
+    };
 
-    her.broker.running(line.map(|line| TurnStamp {
-        conversation_id: line.conversation_id.clone(),
-        source: line.source.clone(),
-        client_message_id: line.client_message_id.clone(),
+    her.broker.running(message.map(|message| TurnStamp {
+        conversation_id: chat,
+        source: message.source.clone(),
+        client_message_id: message.client_message_id.clone(),
     }));
 
-    let delivery = if let Some(line) = line {
-        thread
-            .deliver(
-                Submission {
-                    line: &line.text,
-                    source: line.source.clone(),
-                    client_message_id: line.client_message_id.clone(),
-                    sent_at: line.sent_at.clone(),
-                },
-                &mut mind,
-                &listener,
-            )
-            .await
+    let delivery = if let Some(message) = message {
+        log.take(message.clone(), &mut mind, &listener).await
     } else {
-        // No line's commit says it runs, so it is said as it begins: every
-        // surface knows whose turn what follows belongs to.
+        // No message's commit says it runs, so it is said as it begins:
+        // every surface knows whose turn what follows belongs to.
         her.world.events.emit(Event::TurnRunning(
             running
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
         ));
-        thread.moment(cause.rang(), &mut mind, &listener).await
+        log.moment(cause.rang(), &mut mind, &listener).await
     };
 
     her.broker.running(None);
 
-    Taken {
+    Ran {
         delivery,
-        committed: committed.into_inner(),
         acted: acted.into_inner(),
     }
 }
 
 /// What `busy` comes to, run to its end while `her` still hears what she
-/// is asked on `commands`: an open of her thread is answered at once as
-/// `conversation`, her thread with the person, a start too, since she
-/// runs, and maintenance is noted; what she reads again once free, a line
-/// queued for her, her phone or a world changed, is handed back in the
-/// order it came.
+/// is asked on `commands`: a start is answered at once, since she runs,
+/// and maintenance is noted; what she reads again once free, her chats,
+/// her phone or a world changed, is handed back in the order it came.
 async fn meanwhile<T>(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     her: &Her,
-    conversation: &ConversationId,
     mut busy: Pin<&mut impl Future<Output = T>>,
 ) -> (T, Vec<Command>) {
     let mut later = Vec::new();
@@ -1583,17 +1420,11 @@ async fn meanwhile<T>(
             biased;
             done = &mut busy => break (done, later),
             Some(command) = commands.recv() => match command {
-                Command::Open(answer) => {
-                    let _ = answer.send(OpenOutcome::Opened {
-                        conversation_id: conversation.clone(),
-                        character_id: her.id.clone(),
-                    });
-                }
                 Command::Start(answer) => {
                     let _ = answer.send(());
                 }
                 Command::Maintenance(message) => her.note_maintenance(message),
-                again @ (Command::Queued | Command::PhoneChanged | Command::WorldChanged(_)) => {
+                again @ (Command::ChatsChanged | Command::PhoneChanged | Command::WorldChanged(_)) => {
                     later.push(again);
                 }
             },
@@ -1608,9 +1439,9 @@ async fn meanwhile<T>(
 /// and her host built with `broker` to ask the person, her settings for
 /// its own plugin to read and change, through `daemon`, the App Store's
 /// catalog for her phone to read, the internet her apps reach, the
-/// person's connections they ask a model through, until `stop`, her
-/// conversation with the person as her phone's own apps show it, and the
-/// world she lives in, with what her package says of her needs, the world's
+/// person's connections they ask a model through, until `stop`, her chat
+/// with the person as her phone's own apps show it, and the world she
+/// lives in, with what her package says of her needs, the world's
 /// files in the home and who lives there now, and its calendar, which her
 /// phone and her turns tell their dates in.
 fn assemble(
@@ -1649,7 +1480,6 @@ fn assemble(
     .map_err(|error| unmaterialized(id, error))?;
     let calendar = calendar_of(world, Some(&settings))?;
     let signed_in = plan_sign_in(world, settings.host());
-    let translator = translator(world, &daemon, settings.host(), signed_in.as_ref());
     let keeper = settings.host().keeper().map(|own| {
         Keeper::new(
             model(world, &daemon, &own, signed_in.as_ref()),
@@ -1660,7 +1490,7 @@ fn assemble(
     let model = model(world, &daemon, settings.host(), signed_in.as_ref());
     let cautions: Vec<&str> = resolution.cautions().map(Diagnostic::message).collect();
     let connections = PersonConnections::new(Arc::clone(world), daemon.clone(), stop);
-    let chats = HerChats::new(world.home.clone(), daemon.clone(), id.clone());
+    let chats = HerChats::new(daemon.clone(), id.clone());
     let builder = PluginHost::builder(
         Arc::new(data.clone()),
         broker,
@@ -1714,7 +1544,6 @@ fn assemble(
             person: settings.host().user_display_name.clone(),
             context_window: settings.host().context_window_tokens,
             model,
-            translator,
             keeper,
             host,
             settings,

@@ -120,7 +120,7 @@ it('lifecycle.daemon-record: while serving, daemon.json at mode 0600 holds the p
   const home = createHome();
   const daemon = await startDaemon(home);
   const address = {
-    protocolVersion: 19,
+    protocolVersion: 20,
     token: daemon.token,
     port: Number(new URL(daemon.origin).port),
   };
@@ -138,7 +138,7 @@ it('lifecycle.daemon-record: while serving, daemon.json at mode 0600 holds the p
 it("lifecycle.port-default-and-fallback: when another program holds the home's port, serve says so before its address line, binds a free port and records it for the next run", async () => {
   const port = await occupiedPort();
   const home = createHome({
-    'daemon.json': JSON.stringify({protocolVersion: 19, token: 'kept', port}),
+    'daemon.json': JSON.stringify({protocolVersion: 20, token: 'kept', port}),
   });
   const moved = await startDaemon(home);
 
@@ -337,7 +337,7 @@ it('lifecycle.roster-boot: at boot every enabled character starts, and a disable
   ]);
 });
 
-it('lifecycle.no-model: with no AI service chosen she needs a model, saying what to choose as her view does, and a line sent to her waits until choosing a service starts her and she answers it; a service taken away while she runs leaves her needing one at once, and a line sent to her then waits in her inbox with nothing trying her again by itself, until a service is chosen again and she answers it', async () => {
+it('lifecycle.no-model: with no AI service chosen she needs a model, saying what to choose as her view does, and a line sent to her waits until choosing a service starts her and she answers it; a service taken away while she runs leaves her needing one at once, and a line sent to her then waits unread in her chat with nothing trying her again by itself, until a service is chosen again and she answers it', async () => {
   const model = await startModelServer();
   const {roleModelProvider, ...endpoint} = model.settings;
   const daemon = await startDaemon(
@@ -377,7 +377,7 @@ it('lifecycle.no-model: with no AI service chosen she needs a model, saying what
   const line = (text: string, clientMessageId: string) =>
     wire.turn({conversationId, text, source: 'web', clientMessageId});
 
-  expect(await line('Hello?', 'waiting')).toEqual({status: 'queued'});
+  expect(await line('Hello?', 'waiting')).toMatchObject({status: 'posted'});
   model.answer(reply('Here now.'));
   await choose();
   await answered('waiting');
@@ -389,7 +389,9 @@ it('lifecycle.no-model: with no AI service chosen she needs a model, saying what
       message: needed,
     }),
   );
-  expect(await line('Still there?', 'stranded')).toEqual({status: 'queued'});
+  expect(await line('Still there?', 'stranded')).toMatchObject({
+    status: 'posted',
+  });
 
   // Tried again by nothing: two pings on, nothing more has happened to her.
   const needingSoFar = statesOfMira().length;

@@ -55,7 +55,7 @@ const readAt = '2026-09-11T00:00:02.000Z';
 
 function health(...characters: readonly CharacterSummary[]): GatewayHealth {
   return {
-    protocolVersion: 19,
+    protocolVersion: 20,
     homeRoot: '/home/person/.project02',
     config: {diagnostics: []},
     packages: {diagnostics: []},
@@ -71,7 +71,7 @@ function ready(
   turns: readonly RunningTurn[] = [],
 ): GatewayReady {
   return {
-    protocolVersion: 19,
+    protocolVersion: 20,
     health: health(mira),
     confirmations,
     pairings: [],
@@ -460,20 +460,27 @@ describe('web store', () => {
     }
   });
 
-  it("says a line is delivered once the daemon answers that her inbox has it, now or already, and not delivered when it refuses it or cannot queue it, saying why; a duplicate is the line in the log, and no answer after a line's end moves it", () => {
+  it("says a line is delivered once the daemon answers that her chat has it, now or already, and not delivered when it refuses or cannot post it, saying why; no answer after a line's end moves it", () => {
     const state = sent(sent(opened(), 'first', 'line-1'), 'second', 'line-2');
-    const queued = lineAnswered(state, 'mira', 'line-1', {status: 'queued'});
+    const posted = lineAnswered(state, 'mira', 'line-1', {
+      status: 'posted',
+      messageId: 'm-1',
+    });
 
-    expect(queued.pending.get('line-1')?.state).toBe('delivered');
+    expect(posted.pending.get('line-1')?.state).toBe('delivered');
     expect(
       lineAnswered(state, 'mira', 'line-1', {
-        status: 'already_queued',
+        status: 'already_posted',
+        messageId: 'm-1',
       }).pending.get('line-1')?.state,
     ).toBe('delivered');
     // Sent again by itself, as on a new stream, it stays delivered.
     expect(
-      lineAnswered(queued, 'mira', 'line-1', {status: 'already_queued'}),
-    ).toBe(queued);
+      lineAnswered(posted, 'mira', 'line-1', {
+        status: 'already_posted',
+        messageId: 'm-1',
+      }),
+    ).toBe(posted);
 
     const refused = lineAnswered(state, 'mira', 'line-1', {
       status: 'refused',
@@ -495,29 +502,21 @@ describe('web store', () => {
       'Mira: The disk is full.',
     ]);
     // An answer that comes after the line's end leaves it as it ended.
-    expect(lineAnswered(failed, 'mira', 'line-1', {status: 'queued'})).toBe(
-      failed,
-    );
-
-    const duplicate = lineAnswered(queued, 'mira', 'line-1', {
-      status: 'refused',
-      reason: 'duplicate_submission',
-      message: 'clientMessageId "line-1" is already on this conversation.',
-    });
-
-    expect([...duplicate.pending.keys()]).toEqual(['line-2']);
-    expect(duplicate.notices).toEqual([
-      'Mira: clientMessageId "line-1" is already on this conversation.',
-    ]);
+    expect(
+      lineAnswered(failed, 'mira', 'line-1', {
+        status: 'posted',
+        messageId: 'm-1',
+      }),
+    ).toBe(failed);
     // Delivered, it becomes the message by its frame or a page that carries it.
     expect(
-      applyEvent(queued, userMessage('m-1', 'first', 'line-1')).pending.has(
+      applyEvent(posted, userMessage('m-1', 'first', 'line-1')).pending.has(
         'line-1',
       ),
     ).toBe(false);
     expect(
       linesTaken(
-        queued,
+        posted,
         page([committed('m-1', 'first', 'line-1')]),
       ).pending.has('line-1'),
     ).toBe(false);
@@ -533,7 +532,7 @@ describe('web store', () => {
         ),
         'mira',
         'line-2',
-        {status: 'queued'},
+        {status: 'posted', messageId: 'm-1'},
       ),
       'mira',
       'line-3',

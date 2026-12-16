@@ -9,7 +9,7 @@ mod terminal;
 mod tool;
 
 use p02_contracts::{Occasion, Rang};
-use p02_core::{EventIdentity, VisibleText};
+use p02_core::{EventIdentity, MessageId};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
@@ -64,47 +64,35 @@ pub enum RecordKind {
     SessionContinued,
 }
 
-/// What came in for a turn: the person's text, or, for a moment of the
-/// character's own, what rang on her phone, none when her heartbeat began
-/// it.
+/// What came in for a turn: the message that rang, which names its chat,
+/// or, for a moment of the character's own, what rang on her phone, none
+/// when her heartbeat began it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "WireReceived", into = "WireReceived")]
 pub enum EventReceived {
-    Text(PayloadSummary),
+    Message(MessageId),
     Moment(Vec<Rang>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PayloadSummary {
-    /// The text as it came.
-    pub raw_input: String,
-    /// The line it was taken as, unless it was refused as one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub normalized_current_user_message: Option<VisibleText>,
-}
-
-/// An event as recorded: the person's text says what came in, as every
-/// earlier build wrote it, and a moment says it is one, and what rang when
-/// anything did.
+/// An event as recorded: the message it began from, or that it is a moment,
+/// and what rang when anything did.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireReceived {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     occasion: Option<Occasion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    payload_summary: Option<PayloadSummary>,
+    message_id: Option<MessageId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rang: Vec<Rang>,
 }
 
 impl EventReceived {
-    /// What the turn began from: the person's line, whether or not it was
-    /// taken as one, or a moment of hers.
+    /// What the turn began from: a message, or a moment of hers.
     #[must_use]
     pub fn occasion(&self) -> Occasion {
         match self {
-            Self::Text(_) => Occasion::Line,
+            Self::Message(_) => Occasion::Line,
             Self::Moment(_) => Occasion::Moment,
         }
     }
@@ -113,7 +101,7 @@ impl EventReceived {
     #[must_use]
     pub fn rang(&self) -> &[Rang] {
         match self {
-            Self::Text(_) => &[],
+            Self::Message(_) => &[],
             Self::Moment(rang) => rang,
         }
     }
@@ -123,10 +111,10 @@ impl TryFrom<WireReceived> for EventReceived {
     type Error = &'static str;
 
     fn try_from(wire: WireReceived) -> Result<Self, Self::Error> {
-        match (wire.occasion, wire.payload_summary) {
+        match (wire.occasion, wire.message_id) {
             (Some(Occasion::Moment), _) => Ok(Self::Moment(wire.rang)),
-            (_, Some(summary)) => Ok(Self::Text(summary)),
-            (_, None) => Err("an event the person began says what came in"),
+            (_, Some(message)) => Ok(Self::Message(message)),
+            (_, None) => Err("an event a message began names the message"),
         }
     }
 }
@@ -134,14 +122,14 @@ impl TryFrom<WireReceived> for EventReceived {
 impl From<EventReceived> for WireReceived {
     fn from(received: EventReceived) -> Self {
         match received {
-            EventReceived::Text(summary) => Self {
+            EventReceived::Message(message) => Self {
                 occasion: None,
-                payload_summary: Some(summary),
+                message_id: Some(message),
                 rang: Vec::new(),
             },
             EventReceived::Moment(rang) => Self {
                 occasion: Some(Occasion::Moment),
-                payload_summary: None,
+                message_id: None,
                 rang,
             },
         }

@@ -1,6 +1,6 @@
 //! What the tests build a store from: a canonical temporary home with
-//! Mira's conversation and her turn log, and the records of every kind a
-//! turn writes, made as the runtime makes them.
+//! Mira's turn log, and the records of every kind a turn writes, made as
+//! the runtime makes them.
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
@@ -11,15 +11,15 @@ use p02_contracts::{
     WrittenCall,
 };
 use p02_core::{
-    AppNames, CharacterProfile, ClientStamp, Conversation, EventId, EventIdentity, MESSAGES,
-    MessageId, Participant, SessionId, SpeakerName, Timestamp, TraceId, VisibleMessage,
-    VisibleMessageRole, VisibleText,
+    AppNames, CharacterProfile, ClientStamp, ConversationId, EventId, EventIdentity, MESSAGES,
+    MessageId, SessionId, SpeakerName, Timestamp, TraceId, VisibleMessage, VisibleMessageRole,
+    VisibleText,
 };
 use p02_shared::{DanglingLinks, Identifier, canonical_path};
 use p02_store::{
-    CharacterData, EventReceived, Home, Judgement, LogRecord, MessageCommitted, PayloadSummary,
-    RecordBody, RoundRecord, RuntimeRejection, SessionLog, ToolCallFinished, ToolCallStarted,
-    TurnCompleted, TurnRejected, TurnRejection, TurnStatus,
+    CharacterData, EventReceived, Home, Judgement, LogRecord, MessageCommitted, RecordBody,
+    RoundRecord, SessionLog, ToolCallFinished, ToolCallStarted, TurnCompleted, TurnRejected,
+    TurnRejection, TurnStatus,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -41,27 +41,19 @@ pub(crate) struct World {
     _directory: TempDir,
     pub(crate) home: Home,
     pub(crate) data: CharacterData,
-    pub(crate) conversation: Conversation,
 }
 
 impl World {
-    /// A home where Mira has data and her conversation with Sam.
+    /// A home where Mira has data.
     pub(crate) fn new() -> Self {
         let directory = TempDir::new().unwrap();
         let home = Home::new(canonical_path(directory.path(), DanglingLinks::Keep).unwrap());
         let data = CharacterData::ensure(&home, &mira().id).unwrap();
-        let conversation = home
-            .ensure_conversation(vec![
-                Participant::character(mira().id),
-                Participant::local_user(),
-            ])
-            .unwrap();
 
         Self {
             _directory: directory,
             home,
             data,
-            conversation,
         }
     }
 
@@ -113,9 +105,10 @@ pub(crate) fn lines_of(path: &Path) -> Vec<String> {
 }
 
 /// The records of one session, made turn by turn as the runtime makes
-/// them, each from the parts it would have.
+/// them, each from the parts it would have, its messages those of Mira's
+/// chat with Sam.
 pub(crate) struct Script {
-    session: SessionId,
+    chat: ConversationId,
     next_message: u64,
     next_event: u64,
     pub(crate) records: Vec<LogRecord>,
@@ -125,7 +118,7 @@ pub(crate) struct Script {
 pub(crate) struct TurnScript<'a> {
     script: &'a mut Script,
     identity: EventIdentity,
-    /// The person's line, none in a moment of hers.
+    /// The person's message, none in a moment of hers.
     line: Option<VisibleText>,
     rounds: Vec<DecisionResult>,
     messages: Vec<MessageId>,
@@ -134,9 +127,9 @@ pub(crate) struct TurnScript<'a> {
 }
 
 impl Script {
-    pub(crate) fn new(session: SessionId) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
-            session,
+            chat: ConversationId::new("conv_1").unwrap(),
             next_message: 1,
             next_event: 1,
             records: Vec::new(),
@@ -163,7 +156,7 @@ impl Script {
         .unwrap()
     }
 
-    /// The session's next message, said by `role` as `text` and sent at
+    /// The chat's next message, said by `role` as `text` and sent at
     /// `sent_at`.
     fn message(
         &mut self,
@@ -181,7 +174,7 @@ impl Script {
         };
 
         VisibleMessage {
-            id: MessageId::new(self.session.clone(), number),
+            id: MessageId::new(self.chat.clone(), number),
             role,
             speaker_id,
             speaker_name,
@@ -190,7 +183,7 @@ impl Script {
         }
     }
 
-    /// A message number spent by a write that failed: the next one skips it.
+    /// A message of the chat her log never took: the next one skips it.
     pub(crate) fn skip_message(&mut self) {
         self.next_message += 1;
     }
@@ -199,19 +192,19 @@ impl Script {
         self.records.push(LogRecord::new(identity.clone(), body));
     }
 
-    /// A turn whose event came in as `raw`, taken as the line it trims to.
-    pub(crate) fn turn(&mut self, raw: &str) -> TurnScript<'_> {
+    /// A turn on the person's next message, `text`.
+    pub(crate) fn turn(&mut self, text: &str) -> TurnScript<'_> {
         let identity = self.identity();
-        let line = VisibleText::normalize(raw).unwrap();
+        let message = MessageId::new(
+            self.chat.clone(),
+            NonZeroU64::new(self.next_message).unwrap(),
+        );
 
         self.push(
             &identity,
-            RecordBody::EventReceived(EventReceived::Text(PayloadSummary {
-                raw_input: raw.to_owned(),
-                normalized_current_user_message: Some(line.clone()),
-            })),
+            RecordBody::EventReceived(EventReceived::Message(message)),
         );
-        self.opened(identity, Some(line))
+        self.opened(identity, Some(VisibleText::normalize(text).unwrap()))
     }
 
     /// A moment of Mira's own, which nobody began, telling what `rang` on
@@ -236,26 +229,6 @@ impl Script {
             started: Vec::new(),
             finished: Vec::new(),
         }
-    }
-
-    /// A blank text refused as no line: received, then rejected.
-    pub(crate) fn refused_input(&mut self, raw: &str) {
-        let identity = self.identity();
-
-        self.push(
-            &identity,
-            RecordBody::EventReceived(EventReceived::Text(PayloadSummary {
-                raw_input: raw.to_owned(),
-                normalized_current_user_message: None,
-            })),
-        );
-        self.push(
-            &identity,
-            RecordBody::TurnRejected(TurnRejected::new(
-                TurnRejection::Runtime(RuntimeRejection::InputValidationRejected),
-                "Provide a non-empty message.".to_owned(),
-            )),
-        );
     }
 }
 
@@ -301,9 +274,12 @@ pub(crate) fn evidence(identity: &EventIdentity, plugin: &str, kind: EvidenceKin
 }
 
 impl TurnScript<'_> {
-    /// The person's line, stamped by the web page.
+    /// The person's message, stamped by the web page.
     pub(crate) fn user(&mut self, client_message_id: &str) -> &mut Self {
-        let line = self.line.clone().expect("only a line's turn commits one");
+        let line = self
+            .line
+            .clone()
+            .expect("only a message's turn commits one");
         let message =
             self.script
                 .message(VisibleMessageRole::User, &line, self.identity.created_at());

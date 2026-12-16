@@ -33,8 +33,8 @@ use std::slice;
 use std::sync::Arc;
 
 use p02_characters::{CharacterDefinition, Discovery, discover};
-use p02_config::{CharacterSettings, HostSettings, WorldHere};
-use p02_contracts::{FileStoreBackend, LeasedFiles, RoleModelAdapter, StoreError};
+use p02_config::{CharacterSettings, WorldHere};
+use p02_contracts::{FileStoreBackend, LeasedFiles, StoreError};
 use p02_core::{Calendar, CharacterProfile, LanguageTag, Timestamp, where_they_are};
 use p02_plugins::LivingThere;
 use p02_shared::{Identifier, error_chain, error_sentence, joined, sentence};
@@ -53,13 +53,11 @@ use p02_world::{
     Thing, View, WorldDefinition, WorldPluginError, it_may,
 };
 
-use crate::character::{plan_sign_in, translator};
 use crate::daemon::{Daemon, WeakDaemon, World, blocking};
-use crate::history;
 use crate::outcome::Changed;
 use crate::phone::lease;
 use crate::reconcile::settings_now;
-use crate::translator::Between;
+use crate::translator::HerTranslator;
 
 /// What is said of a file the person picked that is not text.
 const NOT_TEXT: &str = "This file is not text, so it holds no plugin.";
@@ -87,15 +85,8 @@ struct HerWorld {
     needs: Option<NeedsDefinition>,
     files: Arc<dyn FileStoreBackend>,
     theirs: Option<LanguageTag>,
-    translator: Option<WorldTranslator>,
+    translator: Option<HerTranslator>,
     daemon: Daemon,
-}
-
-/// Her translator as her world has it: who it is between, and her
-/// settings, which say the model it asks.
-struct WorldTranslator {
-    between: Between,
-    host: HostSettings,
 }
 
 /// Who lives in the world of id `id`, in the home of `world`, as the
@@ -482,7 +473,7 @@ impl Daemon {
     /// request; or why it could not be, in a sentence.
     async fn in_her_language(
         &self,
-        translator: &WorldTranslator,
+        translator: &HerTranslator,
         leaving: Leaving,
     ) -> Result<Leaving, String> {
         let model = translator.model(self)?;
@@ -533,14 +524,12 @@ impl Daemon {
     async fn words_for_person(
         &self,
         her: &HerWorld,
-        translator: &WorldTranslator,
+        translator: &HerTranslator,
         words: &[String],
     ) -> Result<Vec<String>, String> {
         let model = translator.model(self)?;
         let newest = if her.theirs.is_none() {
-            let (home, id) = (self.world().home.clone(), her.id.clone());
-
-            blocking(move || history::person_wrote(&home, &id)).await
+            self.person_wrote(&her.id)
         } else {
             None
         };
@@ -709,21 +698,6 @@ impl LivingThere for Residents {
     }
 }
 
-impl WorldTranslator {
-    /// The model it asks, as her settings have it now, through `daemon`; or
-    /// what it needs for one.
-    fn model(&self, daemon: &Daemon) -> Result<Arc<dyn RoleModelAdapter>, String> {
-        let world = daemon.world();
-
-        translator(
-            world,
-            &daemon.downgrade(),
-            &self.host,
-            plan_sign_in(world, &self.host).as_ref(),
-        )
-    }
-}
-
 impl Unreached {
     /// The sentence that says why.
     fn said(self) -> String {
@@ -769,12 +743,8 @@ impl HerWorld {
             needs: definition.needs.clone(),
             files: world.home.world_files(&hers.id),
             theirs: host.and_then(|host| host.user_language.clone()),
-            translator: host.and_then(|host| {
-                Some(WorldTranslator {
-                    between: Between::of(host, definition.profile.display_name.clone())?,
-                    host: host.clone(),
-                })
-            }),
+            translator: host
+                .and_then(|host| HerTranslator::of(host, definition.profile.display_name.clone())),
             daemon: daemon.clone(),
         })
     }

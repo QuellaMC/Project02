@@ -23,7 +23,7 @@ fn a_session_has_one_writer_at_a_time() {
 #[test]
 fn a_record_the_log_does_not_take_is_refused_and_nothing_lands() {
     let world = World::new();
-    let mut script = Script::new(world.segment(1));
+    let mut script = Script::new();
     let mut writer = world.data.create_session().unwrap();
 
     script
@@ -74,7 +74,7 @@ fn a_record_the_log_does_not_take_is_refused_and_nothing_lands() {
 #[test]
 fn a_writer_reads_its_log_again_when_it_changed_beneath_it_and_cuts_a_torn_line() {
     let world = World::new();
-    let mut script = Script::new(world.segment(1));
+    let mut script = Script::new();
     let mut writer = world.data.create_session().unwrap();
 
     script
@@ -116,7 +116,7 @@ fn a_writer_reads_its_log_again_when_it_changed_beneath_it_and_cuts_a_torn_line(
 #[test]
 fn a_log_never_holds_a_credential_and_is_made_owner_only() {
     let world = World::new();
-    let mut script = Script::new(world.segment(1));
+    let mut script = Script::new();
     let mut writer = world.data.create_session().unwrap();
 
     let credential = "model-written-credential";

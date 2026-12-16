@@ -28,8 +28,8 @@ It writes nothing.
   --character <id>     the character, the one switched on by default
   --sessions           her sessions
   --session <id>       one session's records, one JSON object a line
-  --conversations      the home's conversations
-  --conversation <id>  one conversation, and her segments of it";
+  --conversations      the home's chats
+  --conversation <id>  one chat, and its log";
 const TELEGRAM_HELP: &str = "\
 Runs the Telegram connector beside the daemon of a home.
 

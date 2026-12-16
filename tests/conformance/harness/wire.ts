@@ -357,8 +357,9 @@ export async function converse(
 /**
  * Lines sent as a client sends them, each answered as the stream says its
  * turn ended: its completion, with the messages it committed, the
- * person's line first; a line the daemon refuses at once is answered with
- * its refusal. The stream is opened first, so no turn's end is missed.
+ * person's line first; a line sent again is answered with the one turn it
+ * had, and a line the daemon refuses at once with its refusal. The stream
+ * is opened first, so no turn's end is missed.
  */
 export async function sender(
   wire: Wire,
@@ -366,24 +367,21 @@ export async function sender(
   const events = await openEvents(wire.address);
 
   return async line => {
-    const ends = (frames: readonly Frame[]) =>
-      frames.filter(
-        frameOf('turn_completed', {
-          conversationId: line.conversationId,
-          clientMessageId: line.clientMessageId,
-        }),
-      );
-    // A line sent again after its turn left it out of the log ends anew.
-    const before = ends(events.frames).length;
     const answer = (await wire.turn(line)) as {readonly status: string};
 
-    if (answer.status !== 'queued' && answer.status !== 'already_queued') {
+    if (answer.status !== 'posted' && answer.status !== 'already_posted') {
       return answer;
     }
 
     const ended = await events.holding(
       `the turn of line "${line.clientMessageId}" to end`,
-      frames => ends(frames)[before],
+      frames =>
+        frames.find(
+          frameOf('turn_completed', {
+            conversationId: line.conversationId,
+            clientMessageId: line.clientMessageId,
+          }),
+        ),
     );
 
     return turnOf(events, ended, line);

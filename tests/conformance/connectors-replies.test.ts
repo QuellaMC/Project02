@@ -362,13 +362,14 @@ it('connectors.telegram-app-named: a message she sends naming Telegram goes to e
     ]);
   }
 
+  // Both lines from Telegram are in her chat before her answer to the first.
   await expect(wire.history(conversationId)).resolves.toMatchObject({
     messages: [
       {role: 'user', text: 'Tell them both.', app: 'messages'},
       {role: 'character', text: 'Hello, both of you.', app: 'telegram'},
       {role: 'user', text: 'Just here?', app: 'telegram'},
-      {role: 'character', text: 'Only in the app.', app: 'messages'},
       {role: 'user', text: 'Still there?', app: 'telegram'},
+      {role: 'character', text: 'Only in the app.', app: 'messages'},
       {role: 'character', text: 'Yes.', app: 'telegram'},
     ],
   });

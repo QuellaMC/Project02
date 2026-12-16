@@ -53,8 +53,8 @@ pub enum StorageError {
         .path.display()
     )]
     UncataloguedSession { path: PathBuf },
-    #[error("conversation record {} is malformed", .path.display())]
-    MalformedConversation {
+    #[error("chat record {} is malformed", .path.display())]
+    MalformedChat {
         path: PathBuf,
         #[source]
         source: serde_json::Error,
@@ -75,8 +75,8 @@ pub enum StorageError {
     SessionNotEmpty(SessionId),
     #[error("conversation \"{0}\" does not exist")]
     ConversationNotFound(ConversationId),
-    #[error("a conversation cannot be made between these participants")]
-    InvalidParticipants(#[source] ParseConversationError),
+    #[error("a chat cannot be made between these members")]
+    InvalidMembers(#[source] ParseConversationError),
     #[error(
         "\"{path}\" is no {} of a plugin's store: segments of letters, digits, '.', '_' and '-', \
          each beginning with a letter or a digit, a document's last ending in .json, a log's in \
@@ -147,9 +147,9 @@ impl StorageError {
             | Self::MissingLog { .. }
             | Self::MissingCatalog { .. }
             | Self::UncataloguedSession { .. } => "missing_file",
-            Self::MalformedConversation { .. }
+            Self::MalformedChat { .. }
             | Self::Refused(_)
-            | Self::InvalidParticipants(_)
+            | Self::InvalidMembers(_)
             | Self::MalformedDocument { .. }
             | Self::MalformedText { .. }
             | Self::MalformedSignIn { .. } => "malformed_record",

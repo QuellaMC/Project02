@@ -26,9 +26,9 @@ function character(id: string, displayName: string): CharacterSummary {
 }
 
 const ready: GatewayReady = {
-  protocolVersion: 19,
+  protocolVersion: 20,
   health: {
-    protocolVersion: 19,
+    protocolVersion: 20,
     homeRoot: '/home/person/.project02',
     config: {diagnostics: []},
     packages: {diagnostics: []},

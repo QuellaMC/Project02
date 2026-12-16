@@ -355,7 +355,7 @@ fn read() -> Vec<(&'static str, Value)> {
                 "clientMessageId": "line-1",
             }),
         ),
-        reads::<ReadBody>("ReadBody", json!({"messageId": "conv_1.1:message-2"})),
+        reads::<ReadBody>("ReadBody", json!({"messageId": "conv_1:message-2"})),
         reads::<AnswerBody>("AnswerBody", json!({"decision": "approved"})),
         reads::<PairingRequestBody>(
             "PairingRequestBody",
@@ -421,7 +421,7 @@ fn written() -> Vec<(&'static str, Value)> {
     let conversation = ConversationId::new("conv_1").unwrap();
     let at = Timestamp::new("2026-10-21T00:00:00.000Z").unwrap();
     let mira = SpeakerName::new("Mira").unwrap();
-    let message_id = MessageId::parse("conv_1.1:message-2").unwrap();
+    let message_id = MessageId::parse("conv_1:message-2").unwrap();
     let text = VisibleText::parse("Hello.").unwrap();
     let (diagnosed, overlaid, connector) = settings();
     let maintenance = MaintenanceFailure {
@@ -776,12 +776,25 @@ fn written() -> Vec<(&'static str, Value)> {
                 message: "Mira is not ready.".to_owned(),
             },
         ),
-        read_back("SubmitOutcome", &SubmitOutcome::AlreadyQueued),
+        read_back(
+            "SubmitOutcome",
+            &SubmitOutcome::Posted {
+                message_id: message_id.clone(),
+            },
+        ),
+        read_back(
+            "SubmitOutcome",
+            &SubmitOutcome::AlreadyPosted {
+                message_id: message_id.clone(),
+            },
+        ),
         read_back(
             "SubmitOutcome",
             &SubmitOutcome::Refused {
-                reason: TurnRefusal::DuplicateSubmission,
-                message: "The line is taken already.".to_owned(),
+                reason: TurnRefusal::LineNotTranslated,
+                message: "Your message did not reach Mira, because it could not be put into her \
+                          language: the translator did not answer."
+                    .to_owned(),
             },
         ),
         read_back(
@@ -832,7 +845,7 @@ fn written() -> Vec<(&'static str, Value)> {
             "ReadOutcome",
             &ReadOutcome::Refused {
                 reason: ReadRefusal::UnknownMessage,
-                message: "There is no message \"conv_1.1:message-1\" of hers in conversation \
+                message: "There is no message \"conv_1:message-1\" of hers in conversation \
                           \"conv_1\"."
                     .to_owned(),
             },

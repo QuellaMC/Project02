@@ -138,24 +138,24 @@ impl fmt::Display for SessionId {
     }
 }
 
-/// A message's place in its session: `<session id>:message-<n>`, numbered
-/// from 1. Numbers climb but may skip, so a message's number is its order,
-/// not a count. Messages order by session, then by number: a
-/// conversation's, as they were committed.
+/// A message's place in its chat: `<conversation id>:message-<n>`,
+/// numbered from 1, one more than the message before it. Messages order by
+/// chat, then by number: a chat's, as they were posted.
 #[derive(
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema, TS,
 )]
 #[serde(try_from = "String", into = "String")]
 #[ts(as = "String")]
 pub struct MessageId {
-    session_id: SessionId,
+    conversation_id: ConversationId,
     number: NonZeroU64,
 }
 
 /// Why a text is not a [`MessageId`].
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "not a message id: a session id, then ':message-' and a number from 1 without leading zeros"
+    "not a message id: a conversation id, then ':message-' and a number from 1 without leading \
+     zeros"
 )]
 pub struct ParseMessageIdError;
 
@@ -163,25 +163,31 @@ impl MessageId {
     const INFIX: &str = ":message-";
 
     #[must_use]
-    pub fn new(session_id: SessionId, number: NonZeroU64) -> Self {
-        Self { session_id, number }
+    pub fn new(conversation_id: ConversationId, number: NonZeroU64) -> Self {
+        Self {
+            conversation_id,
+            number,
+        }
     }
 
     /// # Errors
     ///
-    /// [`ParseMessageIdError`] when `value` is not a session id and a
+    /// [`ParseMessageIdError`] when `value` is not a conversation id and a
     /// message number joined by `:message-`.
     pub fn parse(value: &str) -> Result<Self, ParseMessageIdError> {
-        let (session, digits) = value.rsplit_once(Self::INFIX).ok_or(ParseMessageIdError)?;
+        let (conversation, digits) = value.rsplit_once(Self::INFIX).ok_or(ParseMessageIdError)?;
         let number = counting_number(digits).ok_or(ParseMessageIdError)?;
-        let session_id = SessionId::parse(session).map_err(|_| ParseMessageIdError)?;
+        let conversation_id = ConversationId::new(conversation).map_err(|_| ParseMessageIdError)?;
 
-        Ok(Self { session_id, number })
+        Ok(Self {
+            conversation_id,
+            number,
+        })
     }
 
     #[must_use]
-    pub fn session_id(&self) -> &SessionId {
-        &self.session_id
+    pub fn conversation_id(&self) -> &ConversationId {
+        &self.conversation_id
     }
 
     #[must_use]
@@ -209,7 +215,7 @@ impl fmt::Display for MessageId {
         write!(
             formatter,
             "{}{}{}",
-            self.session_id,
+            self.conversation_id,
             Self::INFIX,
             self.number
         )
@@ -309,30 +315,29 @@ mod tests {
     }
 
     #[test]
-    fn a_message_id_names_its_session_and_its_number() {
-        let id = MessageId::parse("chat-1.2:message-14").unwrap();
+    fn a_message_id_names_its_chat_and_its_number() {
+        let id = MessageId::parse("conv_1:message-14").unwrap();
 
-        assert_eq!(id.session_id(), &session("chat-1.2"));
+        assert_eq!(id.conversation_id().as_str(), "conv_1");
         assert_eq!(id.number().get(), 14);
         assert_eq!(
             serde_json::to_value(&id).unwrap(),
-            json!("chat-1.2:message-14")
+            json!("conv_1:message-14")
         );
         assert_eq!(
-            MessageId::new(session("s.1"), NonZeroU64::MIN).to_string(),
-            "s.1:message-1"
+            MessageId::new(ConversationId::new("c").unwrap(), NonZeroU64::MIN).to_string(),
+            "c:message-1"
         );
 
         for text in [
-            "chat.1:message-0",
-            "chat.1:message-07",
-            "chat.1:message-",
-            "chat.1:message-1x",
-            "chat.1-message-1",
-            "chat:message-1",
+            "conv_1:message-0",
+            "conv_1:message-07",
+            "conv_1:message-",
+            "conv_1:message-1x",
+            "conv_1-message-1",
             ":message-1",
-            "a b.1:message-1",
-            "chat.1:message-99999999999999999999",
+            "conv.1:message-1",
+            "conv_1:message-99999999999999999999",
         ] {
             assert_eq!(MessageId::parse(text), Err(ParseMessageIdError), "{text}");
         }

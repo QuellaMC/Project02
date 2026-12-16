@@ -477,13 +477,15 @@ it('heartbeat.person-first: a line that comes while a moment of hers runs is ans
   const moment = model.hold();
 
   await moment.arrived();
-  expect(await line('Are you there?', 'there')).toEqual({status: 'queued'});
+  expect(await line('Are you there?', 'there')).toMatchObject({
+    status: 'posted',
+  });
 
   const answering = model.hold();
 
   moment.release(nothing);
   await answering.arrived();
-  expect(await line('And now?', 'now')).toEqual({status: 'queued'});
+  expect(await line('And now?', 'now')).toMatchObject({status: 'posted'});
   await silent(events, 4);
   model.answer(reply('Now, too.'));
   answering.release(reply('I am.'));
@@ -625,7 +627,7 @@ it('heartbeat.fell-asleep: once she has fallen asleep by herself, worn out, the 
   });
 });
 
-it('heartbeat.not-before-met: a character whose thread was never opened has no moment, and after a restart with no client opening anything, one whose thread was has hers a heartbeat after her start', async () => {
+it('heartbeat.not-before-met: a character whose chat was never opened has no moment, the open alone starts her moments, and after a restart with no client opening anything, one whose chat was opened has hers a heartbeat after her start', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -659,7 +661,7 @@ it('heartbeat.not-before-met: a character whose thread was never opened has no m
   await again.next(own('turn_completed'));
   await again.next(own('turn_completed'));
   expect(again.frames.filter(own('turn_running', 'nova'))).toEqual([]);
-  expect(readdirSync(join(home, 'conversations'))).toHaveLength(1);
+  expect(readdirSync(join(home, 'chats'))).toHaveLength(1);
 });
 
 it('heartbeat.telegram: a message of her own that names no app goes in the app the person last wrote in, Telegram, to every paired chat; a moment in which she says nothing sends Telegram nothing, not even typing', async () => {

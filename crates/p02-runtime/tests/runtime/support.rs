@@ -1,7 +1,7 @@
-//! What the tests build a thread from: a canonical temporary home, Mira as
-//! her bundled package defines her, a model whose answers are scripted, a
-//! translator and a plugin whose answers and hooks are, and an ear for
-//! what a turn says.
+//! What the tests build a turn log from: a canonical temporary home, Mira
+//! as her bundled package defines her, a model and a plugin whose answers
+//! and hooks are scripted, her chat with Sam as a count of its messages,
+//! and an ear for what a turn says.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -17,8 +17,8 @@ use p02_contracts::{
     TextCompletionRequest, ToolCall, ToolCallOutcome, ToolInputContract, WrittenCall,
 };
 use p02_core::{
-    AppNames, Calendar, ClientStamp, SessionId, SpeakerName, Timestamp, VisibleMessageRole,
-    VisibleText,
+    AppNames, Calendar, ClientStamp, ConversationId, Member, MessageId, SessionId, SpeakerName,
+    Timestamp, VisibleMessage, VisibleText,
 };
 use p02_phone::{Account, Chats};
 use p02_plugins::{
@@ -26,9 +26,7 @@ use p02_plugins::{
     Connections, FieldChange, FieldChangeOutcome, PluginHost, PluginSettings, ReadConfigError,
     Unanswered,
 };
-use p02_runtime::{
-    Character, Conversation, Delivery, Mind, Progress, Said, Submission, Translation, Translator,
-};
+use p02_runtime::{Character, Delivery, Mind, Posted, Progress, Taken, TurnLog};
 use p02_shared::{BaseUrl, DanglingLinks, Identifier, canonical_path};
 use p02_store::{CharacterData, Home, LogRecord, RecordKind};
 use p02_wire::{ActivationStatus, AppConnection, HistoryMessage};
@@ -97,10 +95,9 @@ impl World {
         }
     }
 
-    /// The thread between Sam and Mira, opened as the character's actor
-    /// opens it.
-    pub(crate) fn open(&self) -> Conversation {
-        Conversation::open(&self.home, mira()).unwrap()
+    /// Mira's turn log, opened as the character's actor opens it.
+    pub(crate) fn open(&self) -> TurnLog {
+        TurnLog::open(&self.home, mira()).unwrap()
     }
 
     pub(crate) fn data(&self) -> CharacterData {
@@ -173,20 +170,46 @@ pub(crate) fn session(segment: u64) -> SessionId {
     SessionId::new(id("mira"), NonZeroU64::new(segment).unwrap())
 }
 
-/// The name the person goes by in the thread's tests.
+/// The name the person goes by in the turn log's tests.
 static SAM: LazyLock<SpeakerName> = LazyLock::new(|| SpeakerName::new("Sam").unwrap());
 
 /// The apps Sam writes in, by the names the daemon gives them.
 static APPS: LazyLock<AppNames> = LazyLock::new(|| AppNames::new([("telegram", "Telegram")]));
 
-/// What the thread's tests answer a line with: settings never change it,
+/// Her chat with Sam as the turn log's tests keep it: how many messages it
+/// took, which numbers the next.
+#[derive(Debug, Default)]
+pub(crate) struct Board(Mutex<u64>);
+
+impl Board {
+    /// The chat's next message, `text`, from `from` under `name`, posted
+    /// now.
+    pub(crate) fn post(&self, from: Member, name: &str, text: &VisibleText) -> VisibleMessage {
+        let mut count = self.0.lock().unwrap();
+
+        *count += 1;
+        VisibleMessage {
+            id: MessageId::new(
+                ConversationId::new("conv_1").unwrap(),
+                NonZeroU64::new(*count).unwrap(),
+            ),
+            role: from.kind,
+            speaker_id: from.id,
+            speaker_name: SpeakerName::new(name).unwrap(),
+            text: text.clone(),
+            sent_at: Timestamp::now(),
+        }
+    }
+}
+
+/// What the turn log's tests answer a turn with: settings never change it,
 /// her messages go in Messages alone, its turns never outgrow its window,
-/// she lives in no world of her own, and a translator reads the person and
-/// her to each other when there is one.
+/// she lives in no world of her own, and her chat with Sam takes what she
+/// reads and posts, untranslated.
 pub(crate) struct Fixed<'c> {
     pub(crate) model: &'c Model,
     pub(crate) host: &'c PluginHost,
-    pub(crate) translator: Option<&'c Interpreter>,
+    pub(crate) board: &'c Board,
 }
 
 #[async_trait]
@@ -215,13 +238,19 @@ impl Mind for Fixed<'_> {
         ROOMY
     }
 
-    fn translator(&self) -> Option<&dyn Translator> {
-        self.translator
-            .map(|translator| translator as &dyn Translator)
-    }
-
     fn calendar(&self) -> Calendar {
         Calendar::THEIRS
+    }
+
+    async fn read(&self, _message: &MessageId) -> Result<Timestamp, String> {
+        Ok(Timestamp::now())
+    }
+
+    async fn post(&self, text: &VisibleText, _app: &str) -> Result<Posted, String> {
+        Ok(Posted {
+            message: self.board.post(Member::character(id("mira")), "Mira", text),
+            translation: None,
+        })
     }
 
     async fn refresh(&mut self) -> Result<bool, String> {
@@ -229,58 +258,41 @@ impl Mind for Fixed<'_> {
     }
 }
 
-/// An open thread with what answers it and what hears it.
+/// An open turn log with what answers it and what hears it.
 pub(crate) struct Chat {
     pub(crate) world: World,
-    /// None only while the thread is closed to be opened again.
-    pub(crate) conversation: Option<Conversation>,
+    /// None only while the turn log is closed to be opened again.
+    pub(crate) log: Option<TurnLog>,
     pub(crate) model: Model,
     pub(crate) host: PluginHost,
-    /// None while nobody translates for her.
-    pub(crate) translator: Option<Interpreter>,
+    pub(crate) board: Board,
     pub(crate) heard: Heard,
 }
 
 impl Chat {
-    /// A fresh thread, its plugins `plugins`.
+    /// A fresh turn log, its plugins `plugins`.
     pub(crate) fn new(plugins: &[Arc<Toy>]) -> Self {
         let world = World::new();
-        let conversation = world.open();
+        let log = world.open();
         let host = world.host(plugins);
 
         Self {
             world,
-            conversation: Some(conversation),
+            log: Some(log),
             model: Model::default(),
             host,
-            translator: None,
+            board: Board::default(),
             heard: Heard::default(),
         }
     }
 
-    /// A fresh thread, as [`Chat::new`] has it, read through a translator
-    /// whose answers are `answers`, in order.
-    pub(crate) fn translated(answers: impl IntoIterator<Item = Translation>) -> Self {
-        Self {
-            translator: Some(Interpreter {
-                answers: Mutex::new(answers.into_iter().collect()),
-                asked: Mutex::default(),
-            }),
-            ..Self::new(&[])
-        }
-    }
-
-    /// What her translator was asked so far, in order.
-    pub(crate) fn translator_asked(&self) -> Vec<Asked> {
-        std::mem::take(&mut *self.translator.as_ref().unwrap().asked.lock().unwrap())
-    }
-
-    /// Sam says `line`, submitted from the web page as `client_message_id`.
+    /// Sam posts `line` from the web page as `client_message_id`, and she
+    /// reads it in her turn.
     pub(crate) async fn say(&mut self, line: &str, client_message_id: &str) -> Delivery {
         self.say_hearing(line, client_message_id, |_| {}).await
     }
 
-    /// Sam says `line` as [`Chat::say`] has it, `hearing` each piece of
+    /// Sam posts `line` as [`Chat::say`] has it, `hearing` each piece of
     /// what the turn says the moment it is said.
     pub(crate) async fn say_hearing(
         &mut self,
@@ -289,21 +301,26 @@ impl Chat {
         hearing: impl Fn(&Progress) + Send + Sync,
     ) -> Delivery {
         let heard = &self.heard;
+        let message = self.board.post(
+            Member::local_user(),
+            "Sam",
+            &VisibleText::normalize(line).unwrap(),
+        );
 
-        self.conversation
+        self.log
             .as_mut()
             .unwrap()
-            .deliver(
-                Submission {
-                    line,
+            .take(
+                Taken {
+                    message,
+                    written: None,
                     source: stamp("web"),
                     client_message_id: stamp(client_message_id),
-                    sent_at: Timestamp::now(),
                 },
                 &mut Fixed {
                     model: &self.model,
                     host: &self.host,
-                    translator: self.translator.as_ref(),
+                    board: &self.board,
                 },
                 &|progress| {
                     hearing(&progress);
@@ -313,31 +330,12 @@ impl Chat {
             .await
     }
 
-    /// A moment of hers that nothing on her phone rang for.
-    pub(crate) async fn moment(&mut self) -> Delivery {
-        let heard = &self.heard;
-
-        self.conversation
-            .as_mut()
-            .unwrap()
-            .moment(
-                Vec::new(),
-                &mut Fixed {
-                    model: &self.model,
-                    host: &self.host,
-                    translator: self.translator.as_ref(),
-                },
-                &|progress| heard.push(progress),
-            )
-            .await
-    }
-
-    /// Closes the thread, saying what failed of its end, and opens it
+    /// Closes the turn log, saying what failed of its end, and opens it
     /// again, as a restarted character does.
     pub(crate) async fn reopen(&mut self) -> Option<String> {
-        let closed = self.conversation.take().unwrap().close().await;
+        let closed = self.log.take().unwrap().close().await;
 
-        self.conversation = Some(self.world.open());
+        self.log = Some(self.world.open());
         closed
     }
 
@@ -427,81 +425,6 @@ impl RoleModelAdapter for Model {
 
         answer
     }
-}
-
-/// What a translator was asked: the person's line, to put into her
-/// language, or a message of hers, into the person's; the conversation
-/// before it, each message under the name of whose it is, and for hers,
-/// the person's newest message.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Asked {
-    ForHer {
-        line: String,
-        before: Vec<String>,
-    },
-    ForPerson {
-        message: String,
-        before: Vec<String>,
-        newest: Option<String>,
-    },
-}
-
-/// A translator that answers each request as scripted, in order, and keeps
-/// what each was handed. A request it has no answer for fails.
-#[derive(Debug)]
-pub(crate) struct Interpreter {
-    answers: Mutex<VecDeque<Translation>>,
-    asked: Mutex<Vec<Asked>>,
-}
-
-impl Interpreter {
-    fn answer(&self, asked: Asked) -> Translation {
-        self.asked.lock().unwrap().push(asked);
-        self.answers
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or_else(|| Translation::Failed("no translation was scripted.".to_owned()))
-    }
-}
-
-#[async_trait]
-impl Translator for Interpreter {
-    async fn for_her(&self, line: &VisibleText, before: &[Said<'_>]) -> Translation {
-        self.answer(Asked::ForHer {
-            line: line.to_string(),
-            before: lines(before),
-        })
-    }
-
-    async fn for_person(
-        &self,
-        message: &VisibleText,
-        before: &[Said<'_>],
-        newest: Option<&VisibleText>,
-    ) -> Translation {
-        self.answer(Asked::ForPerson {
-            message: message.to_string(),
-            before: lines(before),
-            newest: newest.map(ToString::to_string),
-        })
-    }
-}
-
-/// Each message of `before` as `Sam: text`, the person's, or `Mira: text`,
-/// hers.
-fn lines(before: &[Said<'_>]) -> Vec<String> {
-    before
-        .iter()
-        .map(|said| {
-            let name = match said.role {
-                VisibleMessageRole::User => "Sam",
-                VisibleMessageRole::Character => "Mira",
-            };
-
-            format!("{name}: {}", said.text)
-        })
-        .collect()
 }
 
 /// What a turn said, in the order it said it.
@@ -701,7 +624,7 @@ impl Confirmer for Nobody {
     }
 }
 
-/// The person's connections, none connected: the thread's tests run no
+/// The person's connections, none connected: the turn log's tests run no
 /// phone.
 #[derive(Debug)]
 struct Unconnected;
@@ -719,11 +642,11 @@ impl Connections for Unconnected {
         _model: Option<&str>,
         _request: &TextCompletionRequest,
     ) -> Result<String, Unanswered> {
-        unreachable!("the thread's tests run no phone")
+        unreachable!("the turn log's tests run no phone")
     }
 }
 
-/// Her conversation as the thread's tests have it: they run no phone.
+/// Her chats as the turn log's tests have them: they run no phone.
 #[derive(Debug)]
 struct Quiet;
 
@@ -732,16 +655,20 @@ impl Chats for Quiet {
         AppNames::new([])
     }
 
-    fn newest(&self, _app: &str, _count: usize) -> Result<Vec<HistoryMessage>, String> {
-        unreachable!("the thread's tests run no phone")
+    fn newest(&self, _app: &str, _count: usize) -> Vec<HistoryMessage> {
+        unreachable!("the turn log's tests run no phone")
+    }
+
+    fn read(&self) -> Option<(MessageId, Timestamp)> {
+        unreachable!("the turn log's tests run no phone")
     }
 }
 
-/// Settings that never load, as no test of the thread asks for them.
+/// Settings that never load, as no test of the turn log asks for them.
 #[derive(Debug)]
 struct NoSettings;
 
-const NO_SETTINGS: &str = "the thread's tests keep no settings";
+const NO_SETTINGS: &str = "the turn log's tests keep no settings";
 
 impl ConfigControl for NoSettings {
     fn inspect(&self, _plugin: &Identifier) -> Result<PluginSettings, ReadConfigError> {

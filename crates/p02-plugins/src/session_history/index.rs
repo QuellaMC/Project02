@@ -4,7 +4,6 @@
 //! where the stored cursor left off, so two ingesters never take a message
 //! twice and a stopped catch-up continues where it stopped.
 
-use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::sync::LazyLock;
 
@@ -317,26 +316,19 @@ impl SessionIndex {
     /// How many of the messages the model already sees hold the folded
     /// query, within the scope's session when it names one. A phrase on the
     /// trigram index is the query as a substring of the folded text, so one
-    /// reading serves a query of any length, and only the sessions those
-    /// messages are in are read.
+    /// reading serves a query of any length. A message is committed in one
+    /// session alone, so its id finds it.
     fn matches_in_view(&self, folded: &str, scope: &Scope<'_>) -> Result<u64, IndexError> {
-        let sessions: BTreeSet<String> = scope
-            .in_view
-            .iter()
-            .map(|message| message.session_id().to_string())
-            .collect();
         let count: i64 = self
             .connection
             .prepare_cached(
                 "SELECT COUNT(*) FROM messages
-                 WHERE session_id IN (SELECT value FROM json_each(?1))
-                   AND message_id IN (SELECT value FROM json_each(?2))
-                   AND (?3 IS NULL OR session_id = ?3)
-                   AND instr(folded, ?4) > 0",
+                 WHERE message_id IN (SELECT value FROM json_each(?1))
+                   AND (?2 IS NULL OR session_id = ?2)
+                   AND instr(folded, ?3) > 0",
             )?
             .query_row(
                 params![
-                    Value::from_iter(sessions).to_string(),
                     in_view(scope),
                     scope.session.map(SessionId::to_string),
                     folded

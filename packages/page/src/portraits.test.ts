@@ -17,7 +17,7 @@ function health(
   ...characters: readonly (readonly [string, string?])[]
 ): GatewayHealth {
   return {
-    protocolVersion: 19,
+    protocolVersion: 20,
     homeRoot: '/home/person/.project02',
     config: {diagnostics: []},
     packages: {diagnostics: []},

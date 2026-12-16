@@ -12,8 +12,8 @@ use p02_contracts::{
     ToolCallResult, TurnIdentity, TurnText,
 };
 use p02_core::{
-    CharacterProfile, EventId, EventIdentity, MessageId, SessionId, SpeakerName, Timestamp,
-    TraceId, VisibleMessage, VisibleMessageRole, VisibleText,
+    CharacterProfile, ConversationId, EventId, EventIdentity, MessageId, SessionId, SpeakerName,
+    Timestamp, TraceId, VisibleMessage, VisibleMessageRole, VisibleText,
 };
 use p02_plugins::{BeforeCallOutcome, PluginHost, PreparedContext, ToolCallReport, Turn, mem0};
 use serde_json::{Value, json};
@@ -84,7 +84,10 @@ fn spoken(
 ) -> (Turn, CommittedTurn) {
     let session_id = SessionId::parse(session).unwrap();
     let message = |number: u64, role, speaker_id: &str, name: &str, text: &str| VisibleMessage {
-        id: MessageId::new(session_id.clone(), NonZeroU64::new(number).unwrap()),
+        id: MessageId::new(
+            ConversationId::new("conv_1").unwrap(),
+            NonZeroU64::new(number).unwrap(),
+        ),
         role,
         speaker_id: id(speaker_id),
         speaker_name: SpeakerName::new(name).unwrap(),

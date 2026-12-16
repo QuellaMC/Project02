@@ -16,7 +16,7 @@ use p02_contracts::{
     HookContext, HookReport, HookStatus, Invocation, Manifest, ModelOutput, PluginError,
     ProviderAnswer, RoleModelAdapter, RuntimePlugin, WrittenCall,
 };
-use p02_core::ClientStamp;
+use p02_core::{ClientStamp, VisibleText};
 use p02_plugins::list;
 use p02_shared::{BaseUrl, DanglingLinks, canonical_path};
 use p02_store::Home;
@@ -168,7 +168,7 @@ fn create_directories(path: &Path) {
     std::fs::create_dir_all(path).unwrap();
 }
 
-/// Mira's thread, opened.
+/// Mira's chat with the person, opened.
 pub(crate) async fn open(daemon: &Daemon) -> String {
     match daemon.open_conversation("mira").await {
         OpenOutcome::Opened {
@@ -182,23 +182,20 @@ pub(crate) async fn open(daemon: &Daemon) -> String {
 pub(crate) fn line(conversation: &str, text: &str, id: &str) -> Message {
     Message {
         conversation_id: conversation.to_owned(),
-        text: text.to_owned(),
+        text: VisibleText::normalize(text).unwrap(),
         source: ClientStamp::new("web").unwrap(),
         client_message_id: ClientStamp::new(id).unwrap(),
     }
 }
 
-/// Sends `line`, which her inbox takes at once, and hears its turn to its
+/// Posts `line`, which its chat takes at once, and hears its turn to its
 /// end: what it committed, the person's line first.
 pub(crate) async fn told(daemon: &Daemon, line: Message) -> Vec<String> {
     let mut ear = Ear::on(daemon);
     let id = line.client_message_id.clone();
     let conversation = line.conversation_id.clone();
 
-    assert_eq!(
-        wire(&daemon.deliver(line).await),
-        json!({"status": "queued"})
-    );
+    assert_eq!(wire(&daemon.deliver(line).await)["status"], json!("posted"));
     ear.ended(id.as_str()).await;
     ear.said(&conversation, id.as_str())
 }

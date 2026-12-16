@@ -170,7 +170,7 @@ mod tests {
 
     fn message(number: u64, role: &str, text: &str) -> Value {
         json!({
-            "id": format!("chat.1:message-{number}"),
+            "id": format!("conv_1:message-{number}"),
             "role": role,
             "speakerId": if role == "user" { "local-user" } else { "mira" },
             "speakerName": if role == "user" { "You" } else { "Mira" },

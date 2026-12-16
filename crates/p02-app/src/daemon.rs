@@ -1,9 +1,9 @@
 //! The daemon: the one object every surface reaches the characters
-//! through. It holds the actors, the routes from conversations to them, the
-//! reconciler and the events, and answers every condition a client can
-//! reach with an outcome, never an error.
+//! through. It holds the actors, the home's chats, the reconciler and the
+//! events, and answers every condition a client can reach with an outcome,
+//! never an error.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -19,25 +19,23 @@ use p02_config::{
 use p02_contracts::{
     FactoryInput, Manifest, PluginError, RoleModelAdapter, RuntimePlugin, SetupCheck,
 };
-use p02_core::{
-    AppNames, ClientStamp, Conversation, ConversationId, Timestamp, VisibleMessageRole,
-};
+use p02_core::{AppNames, Timestamp};
 use p02_plugins::{AppCatalog, AppInternet};
 use p02_shared::{BaseUrl, Identifier, error_sentence};
-use p02_store::{CharacterData, Home, QueuedLine, Queueing, StorageError};
+use p02_store::{Home, StorageError};
 use p02_wire::{
     Answer, BotState, ChangeOutcome, CharacterSummary, ConfigChange, ConfigHealth, ConfigTarget,
     ConfigView, ConfirmationAnswer, ConnectorBot, ConnectorBotsOutcome, ConnectorBotsRefusal,
-    ConnectorConfigView, ConnectorPresence, Event, Health, HistoryOutcome, MaintenanceFailure,
-    OpenOutcome, OpenRefusal, PackagesHealth, PendingConfirmation, PortraitOutcome,
-    PortraitRefusal, ProtocolVersion, StartOutcome, StartRefusal, SubmitOutcome, TurnRefusal,
+    ConnectorConfigView, ConnectorPresence, Event, Health, MaintenanceFailure, PackagesHealth,
+    PendingConfirmation, PortraitOutcome, PortraitRefusal, ProtocolVersion, StartOutcome,
+    StartRefusal,
 };
 use tokio::sync::mpsc;
 
 use crate::character::{CharacterHandle, model};
 use crate::chatgpt::Chatgpt;
-use crate::history::{self, HistoryPage};
-use crate::outcome::{duplicate, package_report, storage_failure, wire_portrait};
+use crate::chats::Chats;
+use crate::outcome::{package_report, wire_portrait};
 use crate::pairing::Pairings;
 use crate::phone::accounts;
 use crate::reconcile::{Reconciler, Roster, settings_now};
@@ -170,17 +168,6 @@ pub struct DaemonSettings {
     pub anthropic_api: Option<BaseUrl>,
 }
 
-/// A line a client delivers into a conversation.
-#[derive(Clone, Debug)]
-pub struct Message {
-    pub conversation_id: String,
-    pub text: String,
-    /// The surface the line came from.
-    pub source: ClientStamp,
-    /// The id the client submitted the line under, which a repeat reuses.
-    pub client_message_id: ClientStamp,
-}
-
 /// Why a daemon could not be opened on a home.
 #[derive(Debug, thiserror::Error)]
 #[error("the home is refused")]
@@ -271,10 +258,7 @@ pub struct Daemon {
 struct Inner {
     world: Arc<World>,
     characters: Mutex<Characters>,
-    /// Which character each conversation this run routed belongs to. A
-    /// delivery holds it from its routing until its line is in her inbox,
-    /// and deliveries take it in the order they came.
-    routes: tokio::sync::Mutex<HashMap<ConversationId, Identifier>>,
+    chats: Chats,
     reconciler: Arc<Reconciler>,
     presence: Mutex<BTreeMap<Identifier, Connected>>,
     pairings: Pairings,
@@ -371,12 +355,14 @@ impl Inner {
 }
 
 impl Daemon {
-    /// The daemon of `home`, which is checked, never made, and on which
-    /// nothing starts until a reconcile or a start asks.
+    /// The daemon of `home`, which is checked, never made, each of its
+    /// chats that can be used held under its writer, and on which nothing
+    /// starts until a reconcile or a start asks.
     ///
     /// # Errors
     ///
-    /// [`OpenDaemonError`] when the store refuses the home.
+    /// [`OpenDaemonError`] when the store refuses the home, or its chats
+    /// cannot be listed.
     pub async fn open(home: Home, settings: DaemonSettings) -> Result<Self, OpenDaemonError> {
         let DaemonSettings {
             test_provider,
@@ -390,9 +376,12 @@ impl Daemon {
             anthropic_api,
         } = settings;
         let checked = home.clone();
-        let chatgpt = blocking(move || {
+        let (chatgpt, chats) = blocking(move || {
             checked.check()?;
-            Ok(Chatgpt::open(checked, openai_auth))
+
+            let chats = Chats::load(&checked)?;
+
+            Ok((Chatgpt::open(checked, openai_auth), chats))
         })
         .await
         .map_err(|source| OpenDaemonError { source })?;
@@ -423,7 +412,7 @@ impl Daemon {
                     events: Arc::default(),
                 }),
                 characters: Mutex::default(),
-                routes: tokio::sync::Mutex::default(),
+                chats,
                 reconciler: Arc::default(),
                 presence: Mutex::default(),
                 pairings: Pairings::default(),
@@ -492,106 +481,6 @@ impl Daemon {
             },
             accounts: accounts(&self.inner.world),
             chatgpt: self.inner.world.chatgpt.view(),
-        }
-    }
-
-    /// A page of `conversation`'s scrollback, read from the store, so that a
-    /// stopped character's thread reads too.
-    pub async fn history(&self, conversation: &str, page: HistoryPage) -> HistoryOutcome {
-        let home = self.inner.world.home.clone();
-        let conversation = conversation.to_owned();
-
-        blocking(move || history::read(&home, &conversation, &page)).await
-    }
-
-    /// The thread between `character` and the person, opened on her the
-    /// first time; every later open answers the same.
-    pub async fn open_conversation(&self, character: &str) -> OpenOutcome {
-        let Some(handle) = Identifier::new(character)
-            .ok()
-            .and_then(|id| self.live(&id))
-        else {
-            return OpenOutcome::Refused {
-                reason: OpenRefusal::CharacterUnavailable,
-                message: self.unavailable(character),
-            };
-        };
-        let opened = handle.open().await;
-
-        if let OpenOutcome::Opened {
-            conversation_id,
-            character_id,
-            ..
-        } = &opened
-        {
-            self.inner
-                .routes
-                .lock()
-                .await
-                .insert(conversation_id.clone(), character_id.clone());
-        }
-
-        opened
-    }
-
-    /// Queues `message` in the inbox of the character its conversation
-    /// belongs to, sent now, and answers once it is there: she takes it in
-    /// its turn, and the stream tells how that ended. A line sent again is
-    /// answered as her inbox has it, queued already or taken as the message
-    /// it became, whether or not she takes lines now. Its routing and its
-    /// place in her inbox are one step, which lines take in the order they
-    /// came, so they reach her in that order; a new line for a character
-    /// that is starting, or who waits for a model, waits for her, and one
-    /// for a character who failed or does not run is refused, saying why.
-    pub async fn deliver(&self, message: Message) -> SubmitOutcome {
-        let mut routes = self.inner.routes.lock().await;
-        let (conversation, character) =
-            match self.route(&mut routes, &message.conversation_id).await {
-                Ok(found) => found,
-                Err(refused) => return refused,
-            };
-        let taker = self.live(&character).filter(|handle| handle.takes_lines());
-        let line = QueuedLine {
-            conversation_id: conversation,
-            source: message.source,
-            client_message_id: message.client_message_id,
-            text: message.text,
-            sent_at: Timestamp::now(),
-        };
-        let home = self.inner.world.home.clone();
-        let id = line.client_message_id.clone();
-        let her = character.clone();
-        // The line and the word to her that it waits are one piece of work,
-        // which a client that hangs up meanwhile does not cut in two.
-        let queued = blocking(move || {
-            let data = CharacterData::ensure(&home, &her)?;
-            let Some(taker) = taker else {
-                return data.sent_before(&line);
-            };
-            let queued = data.queue(&line)?;
-
-            if queued == Queueing::Queued {
-                taker.queued();
-            }
-
-            Ok(Some(queued))
-        })
-        .await;
-
-        drop(routes);
-
-        match queued {
-            Ok(Some(Queueing::Queued)) => SubmitOutcome::Queued,
-            Ok(Some(Queueing::AlreadyQueued)) => SubmitOutcome::AlreadyQueued,
-            Ok(Some(Queueing::Taken(message_id))) => SubmitOutcome::Refused {
-                reason: TurnRefusal::DuplicateSubmission,
-                message: duplicate(&id, &message_id),
-            },
-            Ok(None) => SubmitOutcome::Refused {
-                reason: TurnRefusal::CharacterUnavailable,
-                message: self.unavailable(character.as_str()),
-            },
-            Err(error) => SubmitOutcome::Failed(storage_failure(&error)),
         }
     }
 
@@ -886,10 +775,10 @@ impl Daemon {
 
     /// Stops every character, for good: no start follows. A boot or a
     /// recovery in flight is overtaken, a turn in flight finishes and is
-    /// announced, the lines queued behind it wait in her inbox, and the
-    /// reconcile pass in flight is waited for; once it answers, everything
-    /// the stop ended has been announced. A wait for a sign-in's approval
-    /// asks no more.
+    /// announced, the messages behind it wait unread in her chats, whose
+    /// writers are let go last, and the reconcile pass in flight is waited
+    /// for; once it answers, everything the stop ended has been announced. A
+    /// wait for a sign-in's approval asks no more.
     pub async fn stop(&self) {
         self.inner.pairings.stop();
         self.inner.world.chatgpt.stop();
@@ -907,6 +796,7 @@ impl Daemon {
 
         self.inner.reconciler.settled().await;
         join_all(handles.iter().map(|handle| handle.stopped())).await;
+        self.inner.chats.release();
     }
 
     pub(crate) fn downgrade(&self) -> WeakDaemon {
@@ -919,6 +809,10 @@ impl Daemon {
 
     pub(crate) fn pairings(&self) -> &Pairings {
         &self.inner.pairings
+    }
+
+    pub(crate) fn chats(&self) -> &Chats {
+        &self.inner.chats
     }
 
     pub(crate) fn handle(&self, id: &Identifier) -> Option<Arc<CharacterHandle>> {
@@ -1040,7 +934,7 @@ impl Daemon {
     }
 
     /// The sentence `character` answers with while she takes nothing.
-    fn unavailable(&self, character: &str) -> String {
+    pub(crate) fn unavailable(&self, character: &str) -> String {
         Identifier::new(character)
             .ok()
             .and_then(|id| self.handle(&id))
@@ -1049,46 +943,6 @@ impl Daemon {
                 |handle| handle.unavailable(),
             )
     }
-
-    /// The character `conversation` belongs to: the route this run holds from
-    /// an open or an earlier delivery, else the store's record of it,
-    /// remembered once found.
-    async fn route(
-        &self,
-        routes: &mut HashMap<ConversationId, Identifier>,
-        conversation: &str,
-    ) -> Result<(ConversationId, Identifier), SubmitOutcome> {
-        let unknown = || SubmitOutcome::Refused {
-            reason: TurnRefusal::UnknownConversation,
-            message: format!("Conversation \"{conversation}\" does not exist."),
-        };
-        let Ok(id) = ConversationId::new(conversation) else {
-            return Err(unknown());
-        };
-
-        if let Some(character) = routes.get(&id).cloned() {
-            return Ok((id, character));
-        }
-
-        let home = self.inner.world.home.clone();
-        let wanted = id.clone();
-        let character = match blocking(move || home.conversation(&wanted)).await {
-            Ok(record) => character_of(&record).ok_or_else(unknown)?,
-            Err(StorageError::ConversationNotFound(_)) => return Err(unknown()),
-            Err(error) => {
-                return Err(SubmitOutcome::Refused {
-                    reason: TurnRefusal::UnknownConversation,
-                    message: format!(
-                        "Conversation \"{id}\" cannot be read: {}",
-                        error_sentence(&error)
-                    ),
-                });
-            }
-        };
-
-        routes.insert(id.clone(), character.clone());
-        Ok((id, character))
-    }
 }
 
 /// A character's actor as the daemon found it: one that ran already, or one
@@ -1096,15 +950,6 @@ impl Daemon {
 pub(crate) enum Actor {
     Running(Arc<CharacterHandle>),
     Built(Arc<CharacterHandle>),
-}
-
-/// The character among a conversation's participants.
-pub(crate) fn character_of(conversation: &Conversation) -> Option<Identifier> {
-    conversation
-        .participants()
-        .iter()
-        .find(|participant| participant.kind == VisibleMessageRole::Character)
-        .map(|participant| participant.id.clone())
 }
 
 /// Runs `work` on the blocking pool, where the store may wait on a lock; a

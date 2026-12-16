@@ -456,12 +456,11 @@ pub(crate) fn holds_evidence(directory: &Path) -> Result<bool, StorageError> {
     reason = "a test reads the files the store wrote, and puts a directory where one must fail"
 )]
 mod tests {
-    use p02_core::{Conversation, ConversationId, Participant};
+    use p02_core::{Conversation, ConversationId, Member};
     use p02_shared::{DanglingLinks, Identifier, canonical_path, temporary_target};
 
     use super::*;
     use crate::home::Home;
-    use crate::taken_lines::TakenLines;
 
     fn names_in(directory: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(directory)
@@ -482,23 +481,23 @@ mod tests {
 
     /// No temporary is left beside a replaced file, also when its write
     /// fails, and a failed catalog rewrite takes back the directory it made,
-    /// as a conversation's failed make does.
+    /// as a chat's failed make does.
     #[test]
     fn replaced_files_appear_whole_owner_only_and_a_failed_make_takes_its_directory_back() {
         let directory = tempfile::tempdir().unwrap();
         let home = Home::new(canonical_path(directory.path(), DanglingLinks::Keep).unwrap());
         let mira = Identifier::new("mira").unwrap();
         let data = CharacterData::ensure(&home, &mira).unwrap();
-        let participants = vec![Participant::character(mira), Participant::local_user()];
-        let conversation = home.ensure_conversation(participants.clone()).unwrap();
+        let members = vec![Member::character(mira), Member::local_user()];
+        let chat = home.ensure_chat(members.clone()).unwrap();
         let first = data.create_session().unwrap();
         let turn_log = data.sessions_root();
-        let conversation_directory = home.conversations_root().join(conversation.id().as_str());
+        let chat_directory = home.chats_root().join(chat.id().as_str());
         let replaced = [
             home.root().join("schema.json"),
             data.root().join("schema.json"),
             data.catalog_path(),
-            conversation_directory.join("conversation.json"),
+            chat_directory.join("chat.json"),
         ];
 
         assert_eq!(
@@ -517,7 +516,7 @@ mod tests {
             #[cfg(unix)]
             assert_eq!(mode_of(path), 0o600, "{}", path.display());
         }
-        for directory in [home.root(), data.root(), &turn_log, &conversation_directory] {
+        for directory in [home.root(), data.root(), &turn_log, &chat_directory] {
             assert!(
                 names_in(directory)
                     .iter()
@@ -550,11 +549,11 @@ mod tests {
 
         let unmade = Conversation::new(
             ConversationId::new("conv_unmade").unwrap(),
-            participants,
+            members,
             Timestamp::now(),
         )
         .unwrap();
-        let refused = home.write_conversation(&unmade, &|_, _| {
+        let refused = home.write_chat(&unmade, &|_, _| {
             Err(io::Error::new(
                 io::ErrorKind::StorageFull,
                 "the disk is full",
@@ -562,27 +561,7 @@ mod tests {
         });
 
         assert_eq!(refused.unwrap_err().code(), "write_failed");
-        assert_eq!(
-            names_in(&home.conversations_root()),
-            [conversation.id().to_string()]
-        );
-
-        let record = data
-            .taken_lines_root()
-            .join(format!("{}.json", conversation.id()));
-
-        std::fs::create_dir_all(&record).unwrap();
-        assert_eq!(
-            TakenLines::default()
-                .write(&data, conversation.id())
-                .unwrap_err()
-                .code(),
-            "write_failed"
-        );
-        assert_eq!(
-            names_in(&data.taken_lines_root()),
-            [format!("{}.json", conversation.id())]
-        );
+        assert_eq!(names_in(&home.chats_root()), [chat.id().to_string()]);
         first.release();
     }
 }

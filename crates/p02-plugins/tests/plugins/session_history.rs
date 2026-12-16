@@ -70,7 +70,7 @@ fn matched(view: &Value) -> &Value {
         .unwrap()
 }
 
-/// The numbers of the messages listed, `chat.1:message-13` being 13.
+/// The numbers of the messages listed, `conv_1:message-13` being 13.
 fn numbers(messages: &Value) -> Vec<u64> {
     messages
         .as_array()
@@ -124,7 +124,8 @@ async fn a_search_finds_what_the_model_cannot_see_and_counts_what_it_can() {
     );
 
     // What the model sees now: the person's line and its own interim reply.
-    let now = turn_in("chat.6", "evt_6", &["chat.6:message-2", "chat.6:message-3"]);
+    let seen = ["conv_1:message-20", "conv_1:message-21"];
+    let now = turn_in("chat.6", "evt_6", &seen);
     let host = history_host(&storage, 5_000);
     let cases: [(&str, &[&str]); 13] = [
         ("kraken", &["chat.1", "chat.2"]),
@@ -178,7 +179,7 @@ async fn a_search_finds_what_the_model_cannot_see_and_counts_what_it_can() {
 
     assert_eq!(
         matched(echoed)["messageId"],
-        json!("chat.2:message-2"),
+        json!("conv_1:message-4"),
         "the newest of equal hits"
     );
     assert_eq!(
@@ -227,7 +228,7 @@ async fn a_read_scrolls_a_session_by_anchor_and_says_what_it_could_not_find() {
     let around = ask(
         &host,
         "sessions.read",
-        json!({"sessionId": "chat.1", "anchorMessageId": "chat.1:message-13", "window": 2.0}),
+        json!({"sessionId": "chat.1", "anchorMessageId": "conv_1:message-13", "window": 2.0}),
         &now,
     )
     .await;
@@ -236,7 +237,7 @@ async fn a_read_scrolls_a_session_by_anchor_and_says_what_it_could_not_find() {
     let unanchored = ask(
         &host,
         "sessions.read",
-        json!({"sessionId": "chat.1", "anchorMessageId": "chat.1:message-99"}),
+        json!({"sessionId": "chat.1", "anchorMessageId": "conv_1:message-99"}),
         &now,
     )
     .await;
@@ -282,7 +283,7 @@ async fn a_read_scrolls_a_session_by_anchor_and_says_what_it_could_not_find() {
         refused(&unanchored),
         (
             "message_not_found",
-            "There is no message \"chat.1:message-99\" in conversation \"chat.1\"."
+            "There is no message \"conv_1:message-99\" in conversation \"chat.1\"."
         )
     );
 

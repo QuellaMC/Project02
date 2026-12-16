@@ -225,7 +225,7 @@ it('translator.already: an answer that is the message as it was written leaves e
   expect(events.frames.filter(frameOf('maintenance_failed'))).toEqual([]);
 });
 
-it('translator.refused: a line whose translation the service refuses never reaches her: its turn ends rejected with nothing committed, saying why, her model never asked and the scrollback empty, and the next line is taken as any; a message of hers whose translation it refuses is committed in her words alone, and her maintenance note says so', async () => {
+it('translator.refused: a line whose translation the service refuses never reaches her: its post is refused with nothing posted, saying why, her model never asked and the scrollback empty, and the next line is taken as any; a message of hers whose translation it refuses is posted in her words alone, and her maintenance note says so', async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(kanaHome(model));
   const wire = wireOf(daemon);
@@ -234,13 +234,11 @@ it('translator.refused: a line whose translation the service refuses never reach
   const {conversationId} = await conversationOf(wire, 'kana');
 
   model.answer(refused);
-  expect(await say(written, 'tea')).toMatchObject({
-    status: 'rejected',
-    committed: false,
+  expect(await say(written, 'tea')).toEqual({
+    status: 'refused',
     reason: 'line_not_translated',
     message:
       'Your message did not reach Kana, because it could not be put into her language: NVIDIA provider error: No translations today.',
-    messages: [],
   });
   expect(model.requests).toHaveLength(1);
   await expect(wire.history(conversationId)).resolves.toMatchObject({
@@ -269,7 +267,7 @@ it('translator.refused: a line whose translation the service refuses never reach
   expect(messages[1]).not.toHaveProperty('translation');
 });
 
-it("translator.moment: a message of her own is put into the language of the person's newest message, which its request quotes as they wrote it, from a turn before, while her own model replays that line as she read it; and into English while the person has never written", async () => {
+it("translator.moment: a message of her own is put into the language of the person's newest message, which its request quotes as they wrote it, from a turn before, while her own model replays that line as she read it; into English while the person has never written; and the person's line after it goes into her language with the conversation before it", async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(kanaHome(model), shortened);
   const events = await openEvents(daemon);
@@ -290,6 +288,12 @@ it("translator.moment: a message of her own is put into the language of the pers
       'The message to translate, from Kana:\n\n起きてる？',
     ),
   );
+  expect(messagesOf(model.requests[2])).toEqual(
+    translating(
+      intoHers,
+      'The conversation so far, for context only:\n\nKana: 起きてる？\n\nThe message to translate, from Sam:\n\nTea?',
+    ),
+  );
   expect(model.requests[5]?.text).toContain('お茶？');
   expect(model.requests[5]?.text).not.toContain('Tea?');
   expect(messagesOf(model.requests[6])).toEqual(
@@ -300,35 +304,31 @@ it("translator.moment: a message of her own is put into the language of the pers
   );
 });
 
-it("translator.moment-continued: a message of her own in a session that continued, carrying no line of the person's, is still put into the language of their newest message, which its request quotes as they wrote it", async () => {
+it("translator.reads-meanwhile: while the person's line waits on the translator, their chat's history and her phone's Messages answer at once, as the chat stood before it", async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    kanaHome(model, {contextWindowTokens: 1}),
-    shortened,
-  );
-  const events = await openEvents(daemon);
-  const say = await converse(wireOf(daemon), 'kana');
+  const daemon = await startDaemon(kanaHome(model));
+  const wire = wireOf(daemon);
+  const say = await converse(wire, 'kana');
+  const {conversationId} = await conversationOf(wire, 'kana');
+  const held = model.hold();
 
-  // A window this small continues the session after every turn, carrying
-  // none of it: each turn ends with the summarizer's request.
-  model.answer(
-    completion('お茶？'),
-    reply('飲む！'),
-    completion('Yes!'),
-    completion('They spoke of tea.'),
-    writes('お茶、おいしかった。'),
-    completion('The tea was nice.'),
-    completion('She liked the tea.'),
-  );
-  await say('Tea?', 'tea');
-  await events.next(own('turn_completed', 'kana'));
+  model.answer(reply('いただきます。'), completion('I would love some.'));
 
-  expect(messagesOf(model.requests[5])).toEqual(
-    translating(
-      intoTheirs,
-      "Sam's newest message:\n\nTea?\n\nThe message to translate, from Kana:\n\nお茶、おいしかった。",
-    ),
-  );
+  const line = say(written, 'tea');
+
+  await held.arrived();
+  await expect(wire.history(conversationId)).resolves.toMatchObject({
+    status: 'ok',
+    messages: [],
+  });
+  await expect(
+    wire.phoneScreen('kana', 'messages', 'conversation'),
+  ).resolves.toEqual({
+    status: 'ok',
+    screen: {items: [{kind: 'text', text: 'No Messages'}]},
+  });
+  held.release(completion('お茶はいかが？'));
+  await expect(line).resolves.toMatchObject({status: 'completed'});
 });
 
 it("translator.your-language: with the language the person reads chosen, her message is put into it by its tag, and no newest message of theirs is read; with hers chosen, its tag in other capitals, nobody translates: a line's turn asks her model alone, the line as written", async () => {
@@ -526,13 +526,11 @@ it("translator.own-model: with a service and a model chosen for the translator, 
     {scope: 'global'},
     {kind: 'set', path: 'project02.translatorProvider', value: 'anthropic'},
   );
-  expect(await say(written, 'again')).toMatchObject({
-    status: 'rejected',
-    committed: false,
+  expect(await say(written, 'again')).toEqual({
+    status: 'refused',
     reason: 'line_not_translated',
     message:
       'Your message did not reach Kana, because it could not be put into her language: Add your Claude API key.',
-    messages: [],
   });
   expect(model.requests).toHaveLength(3);
 });

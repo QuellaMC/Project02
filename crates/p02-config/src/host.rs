@@ -8,7 +8,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::LazyLock;
 
 use p02_contracts::{ConfigField, ConfigScope, ConfigSection};
-use p02_core::{LanguageTag, Participant, SpeakerName};
+use p02_core::{LanguageTag, Member, SpeakerName};
 use p02_shared::{BASE_URL_RULE, BaseUrl, Identifier};
 use p02_wire::{
     AppConnection, AppModel, FieldView, ModelService, PlanAccount, RoleModelProvider, ValueSource,
@@ -44,7 +44,7 @@ const USER_DISPLAY_NAME: HostSetting<SpeakerName> = HostSetting {
             "placeholder": "Your name",
             "secret": false,
             "valueType": "string",
-            "defaultValue": Participant::DEFAULT_LOCAL_USER_NAME,
+            "defaultValue": Member::DEFAULT_LOCAL_USER_NAME,
             "redactionLabels": [],
         })
     },

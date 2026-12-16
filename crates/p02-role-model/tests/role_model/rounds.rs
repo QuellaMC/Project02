@@ -13,8 +13,8 @@ use p02_contracts::{
     ProviderAnswer, RoleModelAdapter, ToolCallResult, WrittenCall,
 };
 use p02_core::{
-    Calendar, ClientStamp, MessageId, SessionId, SpeakerName, VisibleMessage, VisibleMessageRole,
-    VisibleText, WallClock,
+    Calendar, ClientStamp, ConversationId, MessageId, SpeakerName, VisibleMessage,
+    VisibleMessageRole, VisibleText, WallClock,
 };
 use p02_role_model::{
     ModelRound, Opening, Reply, Rounds, RoutedToolCall, TurnInput, TurnOutcome, TurnSink,
@@ -130,7 +130,7 @@ impl TurnSink for Recording {
 
         Ok(VisibleMessage {
             id: MessageId::new(
-                SessionId::parse("conv_mira.1").unwrap(),
+                ConversationId::new("conv_mira").unwrap(),
                 NonZeroU64::new(number).unwrap(),
             ),
             role: VisibleMessageRole::Character,
@@ -178,7 +178,7 @@ async fn run(
 ) -> Result<TurnOutcome, &'static str> {
     let event = event();
     let line = VisibleMessage {
-        id: MessageId::new(SessionId::parse("conv_mira.1").unwrap(), NonZeroU64::MIN),
+        id: MessageId::new(ConversationId::new("conv_mira").unwrap(), NonZeroU64::MIN),
         role: VisibleMessageRole::User,
         speaker_id: id("local-user"),
         speaker_name: SpeakerName::new("You").unwrap(),

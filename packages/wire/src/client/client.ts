@@ -281,8 +281,8 @@ export type GatewayClient = {
     options?: GatewayCallOptions,
   ): Promise<OpenOutcome>;
   /**
-   * Answers once the line is in the character's inbox, or refused; how
-   * its turn ends, the stream tells.
+   * Answers once the line is posted in its chat, as the message it
+   * became, or refused; how her turn on it ends, the stream tells.
    */
   deliver(
     message: GatewayMessage,
@@ -295,8 +295,8 @@ export type GatewayClient = {
   ): Promise<HistoryOutcome>;
   /**
    * Says the person read a message of hers in a conversation, the newest
-   * the chat showed them, which her phone's Messages keeps; a read of an
-   * older one than it keeps changes nothing.
+   * the chat showed them, which the chat keeps and her phone's Messages
+   * shows; a read of an older one than it keeps changes nothing.
    */
   readHers(
     conversationId: string,
