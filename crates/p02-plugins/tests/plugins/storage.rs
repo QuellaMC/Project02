@@ -1,60 +1,54 @@
-//! A character's storage as the store crate will serve it: the session
-//! history, each plugin's files, and each plugin's databases.
-
 use std::collections::BTreeMap;
 use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use p02_contracts::{
     CharacterStorage, DatabaseError, DatabaseKind, DatabaseOpener, FileStoreBackend, HistoryCursor,
-    HistoryMessage, LeasedFiles, MessageBatch, OpenedDatabase, ReadMessages, SessionHistoryError,
-    SessionHistoryFeed, SessionListing, SessionSummary, StoreError,
+    HistoryMessage, MemoryStore, MessageBatch, OpenedDatabase, ReadMessages, SessionHistoryError,
+    SessionHistoryFeed, SessionListing, SessionSummary,
 };
 use p02_core::{
     ConversationId, MessageId, SessionId, SpeakerName, Timestamp, VisibleMessage,
     VisibleMessageRole, VisibleText,
 };
-use p02_shared::{DanglingLinks, Identifier, canonical_path, write_file_atomically};
+use p02_shared::{DanglingLinks, Identifier, canonical_path};
+use p02_store::{CharacterData, Home};
 use rusqlite::Connection;
-use serde_json::Value;
 use tempfile::TempDir;
 
 use crate::support::{Gate, id};
 
-/// A character's storage, in memory but for the databases, which live in
-/// a canonical temporary directory as the store crate keeps them on disk.
 #[derive(Debug)]
 pub(crate) struct Storage {
-    _directory: TempDir,
-    root: PathBuf,
+    home: Arc<TempDir>,
+    data: CharacterData,
     pub(crate) history: Arc<Feed>,
-    files: Mutex<BTreeMap<Identifier, Arc<Files>>>,
+    files: Mutex<BTreeMap<Identifier, Arc<MemoryStore>>>,
     openers: Mutex<BTreeMap<Identifier, Arc<Opener>>>,
 }
 
 impl Storage {
     pub(crate) fn new() -> Arc<Self> {
         let directory = TempDir::new().unwrap();
-        let root = canonical_path(directory.path(), DanglingLinks::Keep).unwrap();
+        let home = Home::new(canonical_path(directory.path(), DanglingLinks::Keep).unwrap());
+        let data = CharacterData::ensure(&home, &id("mira")).unwrap();
 
         Arc::new(Self {
-            _directory: directory,
-            root,
+            home: Arc::new(directory),
+            data,
             history: Arc::new(Feed::new()),
             files: Mutex::new(BTreeMap::new()),
             openers: Mutex::new(BTreeMap::new()),
         })
     }
 
-    /// The plugin's store, as the host hands it out.
-    pub(crate) fn files(&self, plugin_id: &str) -> Arc<Files> {
+    pub(crate) fn files(&self, plugin_id: &str) -> Arc<MemoryStore> {
         Arc::clone(self.files.lock().unwrap().entry(id(plugin_id)).or_default())
     }
 
-    /// The plugin's databases, as the host hands them out.
     pub(crate) fn opener(&self, plugin_id: &str) -> Arc<Opener> {
         let plugin_id = id(plugin_id);
 
@@ -65,8 +59,13 @@ impl Storage {
                 .entry(plugin_id.clone())
                 .or_insert_with(|| {
                     Arc::new(Opener {
-                        directory: self.root.clone(),
-                        plugin_id,
+                        _home: Arc::clone(&self.home),
+                        databases: self.data.databases(&plugin_id),
+                        directory: self
+                            .data
+                            .root()
+                            .join("plugin-data")
+                            .join(plugin_id.as_str()),
                         opened: AtomicUsize::new(0),
                     })
                 }),
@@ -88,100 +87,35 @@ impl CharacterStorage for Storage {
     }
 }
 
-/// A plugin's documents, and the deadline its last lease was waited for
-/// by.
-#[derive(Debug, Default)]
-pub(crate) struct Files {
-    documents: Mutex<BTreeMap<String, Value>>,
-    waited_until: Mutex<Option<std::time::Instant>>,
-}
-
-#[derive(Debug)]
-struct Leased<'a>(MutexGuard<'a, BTreeMap<String, Value>>);
-
-impl Files {
-    /// The deadline the last lease was waited for by, on the real clock.
-    pub(crate) fn waited_until(&self) -> Option<std::time::Instant> {
-        *self.waited_until.lock().unwrap()
-    }
-}
-
-impl FileStoreBackend for Files {
-    fn lease(&self, deadline: std::time::Instant) -> Result<Box<dyn LeasedFiles + '_>, StoreError> {
-        *self.waited_until.lock().unwrap() = Some(deadline);
-        Ok(Box::new(Leased(self.documents.lock().unwrap())))
-    }
-}
-
-impl LeasedFiles for Leased<'_> {
-    fn read_json(&self, path: &str) -> Result<Option<Value>, StoreError> {
-        Ok(self.0.get(path).cloned())
-    }
-
-    fn read_jsonl(&self, _path: &str) -> Result<Vec<Value>, StoreError> {
-        Ok(Vec::new())
-    }
-
-    fn count_jsonl(&self, _path: &str) -> Result<u64, StoreError> {
-        Ok(0)
-    }
-
-    fn read_text(&self, _path: &str) -> Result<Option<String>, StoreError> {
-        Ok(None)
-    }
-
-    fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
-        self.0.insert(path.to_owned(), value.clone());
-        Ok(())
-    }
-
-    fn append_jsonl(&mut self, _path: &str, _value: &Value) -> Result<(), StoreError> {
-        Ok(())
-    }
-
-    fn write_text(&mut self, _path: &str, _text: &str) -> Result<(), StoreError> {
-        Ok(())
-    }
-
-    fn remove(&mut self, path: &str) -> Result<(), StoreError> {
-        self.0.remove(path);
-        Ok(())
-    }
-}
-
-/// A plugin's databases, one SQLite file each, opened at the plugin's
-/// version, and rebuilt empty when the file holds another version or is no
-/// database at all.
 #[derive(Debug)]
 pub(crate) struct Opener {
+    _home: Arc<TempDir>,
+    databases: Arc<dyn DatabaseOpener>,
     directory: PathBuf,
-    plugin_id: Identifier,
     opened: AtomicUsize,
 }
 
 impl Opener {
-    pub(crate) fn path(&self, name: &str) -> PathBuf {
-        self.directory
-            .join(format!("{}.{name}.sqlite", self.plugin_id))
-    }
-
     pub(crate) fn opened(&self) -> usize {
         self.opened.load(Ordering::SeqCst)
     }
 
     /// Marks the database as written by another version.
     pub(crate) fn stamp_version(&self, name: &str, version: u32) {
-        connect(&self.path(name))
-            .unwrap()
+        self.connect(name)
             .pragma_update(None, "user_version", version)
             .unwrap();
     }
 
     pub(crate) fn version(&self, name: &str) -> u32 {
-        connect(&self.path(name))
-            .unwrap()
+        self.connect(name)
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap()
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "a test opens the file directly")]
+    fn connect(&self, name: &str) -> Connection {
+        Connection::open(self.directory.join(format!("{name}.sqlite"))).unwrap()
     }
 }
 
@@ -189,71 +123,13 @@ impl DatabaseOpener for Opener {
     fn open(
         &self,
         name: &Identifier,
-        _kind: DatabaseKind,
+        kind: DatabaseKind,
         schema_version: NonZeroU32,
         initialize: &dyn Fn(&Connection) -> rusqlite::Result<()>,
     ) -> Result<OpenedDatabase, DatabaseError> {
-        let path = self.path(name.as_str());
-        let failed = |error: rusqlite::Error| DatabaseError::Open(Box::new(error));
-        let opened = |connection| OpenedDatabase {
-            connection,
-            set_aside: None,
-        };
-
         self.opened.fetch_add(1, Ordering::SeqCst);
-
-        if let Ok(Some(connection)) = at_version(&path, schema_version, initialize) {
-            return Ok(opened(connection));
-        }
-
-        write_file_atomically(&path, b"").map_err(|error| DatabaseError::Open(Box::new(error)))?;
-        at_version(&path, schema_version, initialize)
-            .map_err(failed)?
-            .map(opened)
-            .ok_or_else(|| DatabaseError::Open("a rebuilt database kept another version".into()))
+        self.databases.open(name, kind, schema_version, initialize)
     }
-}
-
-/// The database at `version`, initialized when new; none when it holds
-/// another version.
-fn at_version(
-    path: &Path,
-    version: NonZeroU32,
-    initialize: &dyn Fn(&Connection) -> rusqlite::Result<()>,
-) -> rusqlite::Result<Option<Connection>> {
-    let connection = connect(path)?;
-    let found: u32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-
-    if found == version.get() {
-        return Ok(Some(connection));
-    }
-
-    if found != 0 {
-        return Ok(None);
-    }
-
-    let transaction = connection.unchecked_transaction()?;
-
-    initialize(&transaction)?;
-    transaction.pragma_update(None, "user_version", version.get())?;
-    transaction.commit()?;
-    Ok(Some(connection))
-}
-
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the store crate opens every database of the daemon; until it exists, the tests' \
-              opener stands in for it"
-)]
-fn connect(path: &Path) -> rusqlite::Result<Connection> {
-    let connection = Connection::open(path)?;
-
-    // Opened as the store crate will open every plugin database: a
-    // write-ahead log synced at checkpoints, not at each commit, which a
-    // crash of the process survives and a slow disk does not stall.
-    connection.pragma_update(None, "journal_mode", "WAL")?;
-    connection.pragma_update(None, "synchronous", "NORMAL")?;
-    Ok(connection)
 }
 
 /// One character's session history as the store crate serves it: a

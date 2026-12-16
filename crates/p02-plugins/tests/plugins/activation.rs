@@ -5,15 +5,19 @@ use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
 
-use p02_contracts::{CommittedTurn, FactoryInput, PluginError, RedactionLabel, StoreAccess};
+use p02_contracts::{
+    CommittedTurn, FactoryInput, MemoryStore, PluginError, RedactionLabel, StoreAccess,
+};
 use p02_core::Timestamp;
-use p02_plugins::{BeforeCallOutcome, list};
+use p02_plugins::list;
 use p02_shared::Identifier;
 use p02_world::WorldDefinition;
 use serde_json::{Map, Value, json};
 
-use crate::storage::{Files, Storage};
-use crate::support::{Alone, Enable, Probe, Scripted, Seen, Spec, Verbose, builder, turn};
+use crate::storage::Storage;
+use crate::support::{
+    Alone, Enable, Probe, Scripted, Seen, Spec, Verbose, builder, prepared, rejected, turn,
+};
 
 #[test]
 fn a_plugin_enabled_twice_or_built_in_vain_is_refused_at_activation() {
@@ -59,9 +63,7 @@ async fn a_plugins_labels_are_held_at_activation_to_what_a_record_has_room_for()
         .enable(&chatty(&fullest), Arc::new(Verbose::default()))
         .activate()
         .unwrap();
-    let BeforeCallOutcome::Rejected(rejection) = host.before_role_model_call(&turn()).await else {
-        panic!("a verbose required hook rejects the turn");
-    };
+    let rejection = rejected(host.before_role_model_call(&turn()).await);
     let refused = builder(Storage::new())
         .enable(&chatty(&one_more), Arc::new(Verbose::default()))
         .activate()
@@ -100,7 +102,7 @@ async fn the_listed_plugins_activate_together() {
             builder(Storage::new()).world(
                 Some(world),
                 None,
-                Arc::new(Files::default()),
+                Arc::new(MemoryStore::default()),
                 Arc::new(Alone),
             ),
             |builder, (manifest, _, factory)| {
@@ -153,9 +155,7 @@ async fn the_listed_plugins_activate_together() {
         ]
     );
 
-    let BeforeCallOutcome::Prepared(prepared) = host.before_role_model_call(&turn()).await else {
-        panic!("no listed plugin rejects the turn");
-    };
+    let prepared = prepared(host.before_role_model_call(&turn()).await);
 
     assert_eq!(
         prepared

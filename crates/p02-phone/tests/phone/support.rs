@@ -1,13 +1,13 @@
 //! A phone's world of the test's own: apps written in the tests, the
 //! plugin store's files held in memory, and a clock that reads one moment.
 
-use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
 use jiff::tz::TimeZone;
-use p02_contracts::{LeasedFiles, StoreError};
+use p02_contracts::LeasedFiles;
+pub(crate) use p02_contracts::MemoryFiles as Files;
 use p02_core::{AppNames, Calendar, Timestamp, WallClock};
 use p02_phone::{Acted, Acting, App, Chats, Now, Phone, PhoneError};
 use p02_wire::ChatMessage;
@@ -15,62 +15,6 @@ use serde_json::{Map, Value, json};
 
 /// Far past every limit a call runs under.
 const WAIT: Duration = Duration::from_secs(60);
-
-/// The files of a plugin store, in memory: each document a value, each
-/// text file its text, how many times one was written or removed, and the
-/// one path whose writes fail, when a test names one.
-#[derive(Debug, Default)]
-pub(crate) struct Files {
-    pub(crate) documents: BTreeMap<String, Value>,
-    pub(crate) texts: BTreeMap<String, String>,
-    pub(crate) writes: usize,
-    pub(crate) unwritable: Option<&'static str>,
-}
-
-impl LeasedFiles for Files {
-    fn read_json(&self, path: &str) -> Result<Option<Value>, StoreError> {
-        Ok(self.documents.get(path).cloned())
-    }
-
-    fn read_jsonl(&self, _: &str) -> Result<Vec<Value>, StoreError> {
-        unreachable!("the phone keeps no log")
-    }
-
-    fn count_jsonl(&self, _: &str) -> Result<u64, StoreError> {
-        unreachable!("the phone keeps no log")
-    }
-
-    fn read_text(&self, path: &str) -> Result<Option<String>, StoreError> {
-        Ok(self.texts.get(path).cloned())
-    }
-
-    fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
-        if self.unwritable == Some(path) {
-            return Err(StoreError::Store("the disk is full".into()));
-        }
-
-        self.documents.insert(path.to_owned(), value.clone());
-        self.writes += 1;
-        Ok(())
-    }
-
-    fn append_jsonl(&mut self, _: &str, _: &Value) -> Result<(), StoreError> {
-        unreachable!("the phone keeps no log")
-    }
-
-    fn write_text(&mut self, path: &str, text: &str) -> Result<(), StoreError> {
-        self.texts.insert(path.to_owned(), text.to_owned());
-        self.writes += 1;
-        Ok(())
-    }
-
-    fn remove(&mut self, path: &str) -> Result<(), StoreError> {
-        self.documents.remove(path);
-        self.texts.remove(path);
-        self.writes += 1;
-        Ok(())
-    }
-}
 
 /// The conversation between her and the person as a test has it: the apps
 /// that carry her messages, and every message of it, oldest first.

@@ -39,53 +39,14 @@ pub fn next_wake(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use serde_json::{Value, json};
+    use p02_contracts::MemoryFiles as Files;
+    use serde_json::json;
 
     use super::*;
     use crate::kept::Ring;
     use crate::plugin::Plugin;
-
-    /// A world's files in memory, its documents alone.
-    #[derive(Debug, Default)]
-    struct Files(BTreeMap<String, Value>);
-
-    impl LeasedFiles for Files {
-        fn read_json(&self, path: &str) -> Result<Option<Value>, StoreError> {
-            Ok(self.0.get(path).cloned())
-        }
-
-        fn read_jsonl(&self, _: &str) -> Result<Vec<Value>, StoreError> {
-            unreachable!("what wakes her is kept in documents")
-        }
-
-        fn count_jsonl(&self, _: &str) -> Result<u64, StoreError> {
-            unreachable!("what wakes her is kept in documents")
-        }
-
-        fn read_text(&self, _: &str) -> Result<Option<String>, StoreError> {
-            unreachable!("what wakes her is kept in documents")
-        }
-
-        fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
-            self.0.insert(path.to_owned(), value.clone());
-            Ok(())
-        }
-
-        fn append_jsonl(&mut self, _: &str, _: &Value) -> Result<(), StoreError> {
-            unreachable!("what wakes her is kept in documents")
-        }
-
-        fn write_text(&mut self, _: &str, _: &str) -> Result<(), StoreError> {
-            unreachable!("what wakes her is kept in documents")
-        }
-
-        fn remove(&mut self, _: &str) -> Result<(), StoreError> {
-            unreachable!("what wakes her is never removed")
-        }
-    }
 
     fn id(text: &str) -> Identifier {
         Identifier::new(text).unwrap()

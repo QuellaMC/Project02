@@ -21,6 +21,8 @@ pub use capability::{
     PluginDatabase, ReadMessages, SessionHistory, SessionHistoryError, SessionHistoryFeed,
     SessionListing, SessionSummary, StoreAccess, StoreError, TEXT_FILE_KIB, WriteHold,
 };
+#[cfg(any(test, feature = "fake"))]
+pub use capability::{MemoryFiles, MemoryStore};
 pub use config::{ConfigField, ConfigSection, ResolvedConfig, text};
 pub use context::{HookContext, TurnIdentity, TurnText};
 pub use evidence::{Evidence, EvidenceError, EvidenceNote};

@@ -8,7 +8,7 @@ use p02_contracts::{
     StoreError, ToolCall, ToolCallOutcome, ToolInputContract, ToolPreparation,
 };
 use p02_core::{Timestamp, ago};
-use p02_shared::Identifier;
+use p02_shared::{Identifier, sentence};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -67,6 +67,26 @@ fn refusal(summary: &str) -> EvidenceNote {
         EvidenceStatus::Rejected,
         summary,
     )
+}
+
+/// The record of a hook that stood, and what of its files it passed over,
+/// which makes it degraded.
+pub(crate) fn evidence(
+    kind: EvidenceKind,
+    summary: String,
+    passed_over: &[String],
+) -> EvidenceNote {
+    if passed_over.is_empty() {
+        EvidenceNote::new(kind, EvidenceStatus::Accepted, summary)
+    } else {
+        EvidenceNote::new(
+            kind,
+            EvidenceStatus::Degraded,
+            passed_over
+                .iter()
+                .fold(summary, |said, why| format!("{said} {}", sentence(why))),
+        )
+    }
 }
 
 /// Why a package's own files did not read or write as it keeps them.

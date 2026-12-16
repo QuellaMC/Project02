@@ -10,14 +10,13 @@ use async_trait::async_trait;
 
 use p02_characters::discover;
 use p02_config::{Resolution, Sections, apply_change, check_change, materialize};
-use p02_contracts::{Manifest, PluginFactory, SetupCheck};
+use p02_contracts::{Manifest, SetupCheck};
 use p02_plugins::{
     ConfigControl, ConfirmationDecision, ConfirmationRequest, Confirmer, FieldChange,
     FieldChangeOutcome, PluginHost, PluginSettings, ReadConfigError, list,
 };
 use p02_shared::{
-    DanglingLinks, Identifier, canonical_path, create_directories, read_file, remove_file,
-    write_file_atomically,
+    DanglingLinks, Identifier, canonical_path, create_directories, read_file, write_file_atomically,
 };
 use p02_store::{CharacterData, Home, SettingsDocument};
 use p02_wire::{
@@ -28,7 +27,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 
-use crate::support::{Alone, Quiet, Unconnected, builder, id, nowhere, offline};
+use crate::support::{Alone, Quiet, Unconnected, builder, bundled, id, nowhere, offline};
 
 /// How long a test waits for a settings document's lock.
 const SETTINGS_WAIT: Duration = Duration::from_secs(5);
@@ -278,19 +277,6 @@ pub(crate) fn text_of(file: &Path) -> Option<String> {
 pub(crate) fn rewrite(file: &Path, text: &str) {
     create_directories(file.parent().unwrap()).unwrap();
     write_file_atomically(file, text.as_bytes()).unwrap();
-}
-
-pub(crate) fn delete(file: &Path) {
-    remove_file(file).unwrap();
-}
-
-/// The plugin of the daemon's list under `id`.
-pub(crate) fn bundled(id: &str) -> &'static (Manifest, SetupCheck, PluginFactory) {
-    list::plugins()
-        .unwrap()
-        .iter()
-        .find(|(manifest, ..)| manifest.id().as_str() == id)
-        .unwrap()
 }
 
 /// `change` as a change of Mira's own settings.

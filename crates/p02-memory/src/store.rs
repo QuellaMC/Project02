@@ -450,11 +450,7 @@ mod tests {
 
     use super::*;
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the store crate opens every database of the daemon; until it exists, a test \
-                  opens the file as it will"
-    )]
+    #[expect(clippy::disallowed_methods, reason = "a test opens the file directly")]
     fn connect(path: &Path) -> Connection {
         let connection = Connection::open(path).unwrap();
 

@@ -4,6 +4,9 @@ edition.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[features]
+fake = []
+
 [dependencies]
 async-trait.workspace = true
 jsonschema.workspace = true

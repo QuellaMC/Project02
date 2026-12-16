@@ -27,6 +27,7 @@ import {
   calling,
   content,
   finish,
+  messagesOf,
   reply,
   startModelServer,
   toolCall,
@@ -399,7 +400,7 @@ it('storage.round-records: each model round is its own role_model_round record o
   ]);
 });
 
-it("storage.old-shape-left: in a home an earlier build left, its conversation, her sessions beside their catalog, her taken lines, a line waiting in her inbox and the read Messages kept on her phone, her chats start empty: every old file stays byte for byte, the waiting line is never answered, and the person's first line makes a new chat, which she answers", async () => {
+it("storage.old-shape-left: in a home an earlier build left, its conversation, her sessions beside their catalog, her taken lines, a line waiting in her inbox, the read Messages kept on her phone and the checkpoint of her state beside her log, her chats start empty and her state is what her log holds: every old file stays byte for byte, the waiting line is never answered, and the person's first line makes a new chat, which she answers", async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -490,6 +491,36 @@ it("storage.old-shape-left: in a home an earlier build left, its conversation, h
         rings: [],
       }),
     ],
+    [
+      join(data, 'plugin-data', 'character-state', 'events.jsonl'),
+      [
+        line({
+          eventId: 'evt_1',
+          callId: 'call_1',
+          at,
+          input: {mood: 'curious'},
+          before: {},
+          after: {mood: 'curious'},
+        }),
+        line({
+          eventId: 'evt_2',
+          callId: 'call_2',
+          at,
+          input: {attention: 'focused'},
+          before: {mood: 'curious'},
+          after: {mood: 'curious', attention: 'focused'},
+        }),
+      ].join(''),
+    ],
+    [
+      // A line behind her log, as a crash between its two writes left it.
+      join(data, 'plugin-data', 'character-state', 'checkpoint.json'),
+      JSON.stringify({
+        version: 2,
+        logLines: 1,
+        state: {mood: {value: 'curious', at}},
+      }),
+    ],
   ]);
 
   for (const [path, bytes] of left) {
@@ -515,6 +546,15 @@ it("storage.old-shape-left: in a home an earlier build left, its conversation, h
       {messageId: `${conversationId}:message-2`, text: 'Hello again.'},
     ],
   });
+  expect(
+    messagesOf(model.requests[0]).some(
+      message =>
+        message.role === 'system' &&
+        /You last noted how you felt, [a-z0-9 ]+: "curious"\. You last noted where your attention was, [a-z0-9 ]+: "focused"\./.test(
+          message.content ?? '',
+        ),
+    ),
+  ).toBe(true);
   daemon.signal('SIGINT');
   await daemon.exit();
   expect(model.requests).toHaveLength(1);
@@ -676,29 +716,27 @@ it("storage.temp-residue-cleanup: the temp file a writer that is gone left besid
   });
   const first = await startDaemon(home);
   const sayFirst = await converse(wireOf(first), 'mira');
+  const note = (text: string): readonly [name: string, input: object] => [
+    'memory_update',
+    {operations: [{action: 'add', target: 'notes', text}]},
+  ];
 
-  model.answer(
-    calling(['character_state_patch', {mood: 'curious'}]),
-    reply('Curious.'),
-  );
-  await sayFirst('How are you?', 'one');
+  model.answer(calling(note('Likes tea.')), reply('Noted.'));
+  await sayFirst('Remember tea.', 'one');
   first.signal('SIGINT');
   await first.exit();
 
-  const state = join(
+  const memory = join(
     home,
     'character-data',
     'mira',
     'plugin-data',
-    'character-state',
+    'character-memory',
   );
   const temp = (directory: string, name: string) =>
     join(directory, `${name}.${randomUUID()}.tmp`);
-  const abandoned = [
-    temp(home, '.config.json'),
-    temp(state, '.checkpoint.json'),
-  ];
-  const kept = [temp(home, '.unrelated'), temp(state, 'notes')];
+  const abandoned = [temp(home, '.config.json'), temp(memory, '.memory.json')];
+  const kept = [temp(home, '.unrelated'), temp(memory, 'notes')];
 
   for (const path of [...abandoned, ...kept]) {
     writeFileSync(path, 'residue');
@@ -707,11 +745,8 @@ it("storage.temp-residue-cleanup: the temp file a writer that is gone left besid
   const wire = wireOf(await startDaemon(home));
   const say = await converse(wire, 'mira');
 
-  model.answer(
-    calling(['character_state_patch', {mood: 'playful'}]),
-    reply('Playful.'),
-  );
-  await say('And now?', 'two');
+  model.answer(calling(note('Likes coffee.')), reply('Noted.'));
+  await say('Remember coffee.', 'two');
   await saveConfig(
     wire,
     {scope: 'global'},

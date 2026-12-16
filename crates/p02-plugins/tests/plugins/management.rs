@@ -2,33 +2,13 @@
 //! of plugins, and her settings read and changed through it.
 
 use p02_contracts::ToolCallResult;
-use p02_plugins::{PluginHost, ToolCallReport, list};
+use p02_plugins::{ToolCallReport, list};
 use p02_shared::read_file;
 use p02_store::SettingsDocument;
 use serde_json::{Value, json};
 
 use crate::home::{MiraHome, Person, rewrite};
-use crate::support::{bundled_manifest, call, run_round, turn};
-
-async fn ask(host: &PluginHost, tool: &str, input: Value) -> ToolCallReport {
-    run_round(host, vec![call("c1", tool, input)], &turn())
-        .await
-        .remove(0)
-}
-
-fn output(report: &ToolCallReport) -> &Value {
-    match &report.result {
-        ToolCallResult::Accepted { output } => output,
-        ToolCallResult::Rejected { reason, message } => panic!("{reason}: {message}"),
-    }
-}
-
-fn reason(report: &ToolCallReport) -> Option<&str> {
-    match &report.result {
-        ToolCallResult::Accepted { .. } => None,
-        ToolCallResult::Rejected { reason, .. } => Some(reason),
-    }
-}
+use crate::support::{ask, bundled_manifest, output, reason, turn};
 
 /// Each plugin a listing names, with whether it runs and its status.
 fn listed(report: &ToolCallReport) -> Vec<(String, bool, String)> {
@@ -80,12 +60,19 @@ async fn the_list_names_the_plugins_she_runs_and_on_asking_every_other_as_her_se
         json!({"mem0": {"enabled": true, "config": {"backend": "cloud"}}}),
     );
     let host = home.mira(Person::approving());
-    let running = ask(&host, "runtime.plugin.list", json!({})).await;
-    let everything = ask(&host, "runtime.plugin.list", json!({"scope": "all"})).await;
+    let running = ask(&host, "runtime.plugin.list", json!({}), &turn()).await;
+    let everything = ask(
+        &host,
+        "runtime.plugin.list",
+        json!({"scope": "all"}),
+        &turn(),
+    )
+    .await;
     let disabled_too = ask(
         &host,
         "runtime.plugin.list",
         json!({"includeDisabled": true}),
+        &turn(),
     )
     .await;
     let runs = |id: &str| (id.to_owned(), true, "active".to_owned());
@@ -167,12 +154,19 @@ async fn what_needs_her_settings_fails_saying_why_while_they_do_not_load() {
 
     rewrite(&home.path(SettingsDocument::Home), "{");
 
-    let running = ask(&host, "runtime.plugin.list", json!({})).await;
-    let everything = ask(&host, "runtime.plugin.list", json!({"scope": "all"})).await;
+    let running = ask(&host, "runtime.plugin.list", json!({}), &turn()).await;
+    let everything = ask(
+        &host,
+        "runtime.plugin.list",
+        json!({"scope": "all"}),
+        &turn(),
+    )
+    .await;
     let read = ask(
         &host,
         "runtime.plugin.config",
         json!({"pluginId": "reply-style"}),
+        &turn(),
     )
     .await;
 
@@ -201,10 +195,16 @@ async fn an_approved_update_is_written_to_her_overlay_and_bound_to_the_fingerpri
     let person = Person::approving();
     let host = home.mira(person.clone());
     let inspect = json!({"pluginId": "reply-style"});
-    let shown = ask(&host, "runtime.plugin.config", inspect).await;
+    let shown = ask(&host, "runtime.plugin.config", inspect, &turn()).await;
     let read = output(&shown)["fingerprint"].as_str().unwrap().to_owned();
     let set = json!({"operation": "set", "value": "formal"});
-    let applied = ask(&host, "runtime.plugin.config.update", update(&read, &set)).await;
+    let applied = ask(
+        &host,
+        "runtime.plugin.config.update",
+        update(&read, &set),
+        &turn(),
+    )
+    .await;
 
     assert_eq!(
         person.asked()[0].preview,
@@ -237,7 +237,13 @@ async fn an_approved_update_is_written_to_her_overlay_and_bound_to_the_fingerpri
         "never the home's settings"
     );
 
-    let stale = ask(&host, "runtime.plugin.config.update", update(&read, &set)).await;
+    let stale = ask(
+        &host,
+        "runtime.plugin.config.update",
+        update(&read, &set),
+        &turn(),
+    )
+    .await;
 
     assert_eq!(reason(&stale), Some("plugin_config_fingerprint_conflict"));
     assert_eq!(person.asked().len(), 1, "refused unasked");
@@ -245,11 +251,13 @@ async fn an_approved_update_is_written_to_her_overlay_and_bound_to_the_fingerpri
     let waiting = Person::holding();
     let host = home.mira(waiting.clone());
     let pirate = json!({"operation": "set", "value": "pirate"});
+    let now = turn();
     let (moved, ()) = tokio::join!(
         ask(
             &host,
             "runtime.plugin.config.update",
-            update(&home.fingerprint(), &pirate)
+            update(&home.fingerprint(), &pirate),
+            &now
         ),
         async {
             waiting.being_asked().await;
@@ -278,6 +286,7 @@ async fn an_unset_is_shown_as_an_unset_and_leaves_the_field_to_the_settings_bene
         &host,
         "runtime.plugin.config.update",
         update(&home.fingerprint(), &json!({"operation": "unset"})),
+        &turn(),
     )
     .await;
     let preview = &person.asked()[0].preview;
@@ -331,6 +340,7 @@ async fn a_secret_of_her_own_settings_is_shown_to_the_model_only_as_redacted() {
         &host,
         "runtime.plugin.config",
         json!({"pluginId": "reply-style"}),
+        &turn(),
     )
     .await;
     let key = output(&read)["fields"]

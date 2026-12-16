@@ -160,11 +160,6 @@ impl LeasedPluginFiles {
             .collect())
     }
 
-    /// How many lines [`LeasedPluginFiles::read_log`] reads of the log.
-    fn count_log(&self, path: &str) -> Result<u64, StorageError> {
-        Ok(committed_lines(&self.log_bytes(path)?).count() as u64)
-    }
-
     /// The text file's text, once it is UTF-8 within the bound.
     fn read_text_file(&self, path: &str) -> Result<Option<String>, StorageError> {
         let target = self.located(store_path(path, &[FileKind::Text])?)?;
@@ -264,10 +259,6 @@ impl LeasedFiles for LeasedPluginFiles {
 
     fn read_jsonl(&self, path: &str) -> Result<Vec<Value>, StoreError> {
         self.read_log(path).map_err(store_error)
-    }
-
-    fn count_jsonl(&self, path: &str) -> Result<u64, StoreError> {
-        self.count_log(path).map_err(store_error)
     }
 
     fn read_text(&self, path: &str) -> Result<Option<String>, StoreError> {

@@ -9,18 +9,18 @@ use std::time::Duration;
 
 use p02_contracts::{
     CommittedTurn, ContextItemKind, EvidenceStatus, ResolvedConfig, SourceKind, SourceReference,
-    ToolCallResult, TurnIdentity, TurnText,
+    TurnIdentity, TurnText,
 };
 use p02_core::{
     CharacterProfile, ConversationId, EventId, EventIdentity, MessageId, SessionId, SpeakerName,
     Timestamp, TraceId, VisibleMessage, VisibleMessageRole, VisibleText,
 };
-use p02_plugins::{BeforeCallOutcome, PluginHost, PreparedContext, ToolCallReport, Turn, mem0};
+use p02_plugins::{PluginHost, PreparedContext, Turn, mem0};
 use serde_json::{Value, json};
 
 use crate::storage::Storage;
 use crate::stub::{Answer, Stub, embedding};
-use crate::support::{builder, bundled_manifest, call, id, run_round};
+use crate::support::{ask, builder, bundled_manifest, id, output, prepared, refused};
 
 const SERVER_KEY: &str = "m0sk_server-secret";
 const PLATFORM_KEY: &str = "platform-secret";
@@ -136,10 +136,7 @@ fn line(text: &str) -> Turn {
 }
 
 async fn recall(host: &PluginHost, turn: &Turn) -> PreparedContext {
-    match host.before_role_model_call(turn).await {
-        BeforeCallOutcome::Prepared(prepared) => prepared,
-        BeforeCallOutcome::Rejected(rejection) => panic!("rejected: {rejection:?}"),
-    }
+    prepared(host.before_role_model_call(turn).await)
 }
 
 /// The record the capture of a committed turn left.
@@ -152,26 +149,6 @@ async fn capture(
     let record = &report.evidence[0];
 
     (record.status(), record.summary().to_owned())
-}
-
-async fn ask(host: &PluginHost, tool: &str, input: Value, turn: &Turn) -> ToolCallReport {
-    run_round(host, vec![call("c1", tool, input)], turn)
-        .await
-        .remove(0)
-}
-
-fn output(report: &ToolCallReport) -> &Value {
-    match &report.result {
-        ToolCallResult::Accepted { output } => output,
-        ToolCallResult::Rejected { reason, message } => panic!("{reason}: {message}"),
-    }
-}
-
-fn refusal(report: &ToolCallReport) -> (&str, &str) {
-    match &report.result {
-        ToolCallResult::Rejected { reason, message } => (reason, message),
-        ToolCallResult::Accepted { output } => panic!("answered {output}"),
-    }
 }
 
 /// Ends `host` once the captures it queued settled, and says what its
@@ -467,7 +444,7 @@ async fn a_redirect_an_unreadable_answer_or_another_backends_answer_fails_the_ca
     };
 
     assert_eq!(
-        reports.iter().map(refusal).collect::<Vec<_>>(),
+        reports.iter().map(refused).collect::<Vec<_>>(),
         [
             ("handler_failed", "mem0 search failed: HTTP 302."),
             ("handler_failed", "mem0 search failed: HTTP 401."),
@@ -709,7 +686,7 @@ async fn an_add_the_backend_keeps_already_says_so_and_one_it_failed_fails() {
 
     assert_eq!(output(&kept), &json!({"alreadyKept": true}));
     assert_eq!(
-        refusal(&failed),
+        refused(&failed),
         ("handler_failed", "mem0 add failed: HTTP 500.")
     );
 }
@@ -761,7 +738,7 @@ async fn an_add_abandoned_at_the_deadline_warns_that_it_may_have_landed() {
     .await;
 
     assert_eq!(
-        refusal(&report),
+        refused(&report),
         (
             "handler_failed",
             "mem0 add was abandoned before the backend answered; whether it completed is unknown."

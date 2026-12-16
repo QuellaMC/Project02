@@ -47,7 +47,7 @@ pub use self::install::{Installable, NotInstallable, installable};
 pub use self::internet::AppInternet;
 use self::internet::{Key, REQUESTS};
 use crate::host::Factory;
-use crate::package::{FilesError, admitted, leased, rejected, tool};
+use crate::package::{FilesError, admitted, evidence, leased, rejected, tool};
 
 /// The phone's plugin id, which names its store in her data.
 pub const PHONE_PLUGIN: &str = "phone";
@@ -300,23 +300,6 @@ impl RuntimePlugin for PhonePlugin {
         let note = Identifier::new("apps")
             .map_err(|error| PluginError::with_source("the note of her apps needs an id", error))?;
         let apps: Vec<String> = on_phone.apps.iter().map(noted).collect();
-        let evidence = match on_phone.passed_over.as_slice() {
-            [] => EvidenceNote::new(
-                EvidenceKind::BeforeRoleModelCall,
-                EvidenceStatus::Accepted,
-                "Named the apps on her phone.",
-            ),
-            passed_over => EvidenceNote::new(
-                EvidenceKind::BeforeRoleModelCall,
-                EvidenceStatus::Degraded,
-                passed_over
-                    .iter()
-                    .fold("Named the apps on her phone.".to_owned(), |said, why| {
-                        format!("{said} {}", sentence(why))
-                    }),
-            ),
-        };
-
         let yours = if self.gift {
             format!("Your phone is a gift from {}.", whom(person.as_ref()))
         } else {
@@ -339,7 +322,11 @@ impl RuntimePlugin for PhonePlugin {
                 ),
             )],
             curated_sections: Vec::new(),
-            evidence: vec![evidence],
+            evidence: vec![evidence(
+                EvidenceKind::BeforeRoleModelCall,
+                "Named the apps on her phone.".to_owned(),
+                &on_phone.passed_over,
+            )],
         })
     }
 

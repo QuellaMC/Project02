@@ -2,11 +2,8 @@
 //! mood and her attention, told to her before each turn as what she noted
 //! and when, and noted by her alone through one tool. Of an aspect she
 //! never noted, nothing is told. Each accepted patch is a line of her log,
-//! `events.jsonl`, the one truth of the state; `checkpoint.json` holds what
-//! the log folds to and how many lines it held then, so a read folds
-//! nothing. The checkpoint is a cache: one the log has outgrown, none, one
-//! an older build wrote, or one that does not read is folded anew from the
-//! log, and a line of the log that is no patch is passed over and said.
+//! `events.jsonl`, the one truth of the state, and a line of the log that
+//! is no patch is passed over and said.
 //! What a line says of anything else is let go: of her energy, what she was
 //! doing and how much she wanted company, which the state once kept. A line
 //! kept before a patch had its time stands, and is told without one.
@@ -16,25 +13,19 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use p02_contracts::{
     BeforeRoleModelCallOutput, ContextItem, ContextItemKind, EvidenceKind, EvidenceNote,
-    EvidenceStatus, FactoryInput, FileStore, HookContext, LeasedStore, PluginError, ProvidedTool,
-    RuntimePlugin, ToolCall, ToolCallOutcome,
+    EvidenceStatus, FactoryInput, FileStore, HookContext, PluginError, ProvidedTool, RuntimePlugin,
+    ToolCall, ToolCallOutcome,
 };
 use p02_core::Timestamp;
 use p02_shared::Identifier;
 use serde_json::{Map, Value, json};
 
-use crate::package::{FilesError, leased, rejected, since, tool};
+use crate::package::{evidence, leased, rejected, since, tool};
 use crate::text::entry_text;
 
 const TOOL: &str = "character_state.patch";
 const EVENTS: &str = "events.jsonl";
-const CHECKPOINT: &str = "checkpoint.json";
 const VALUE_CHARS: usize = 40;
-
-/// The version of `checkpoint.json` this build writes. One of a newer
-/// version fails closed and is left as it is, since its build may write a
-/// log this one cannot fold; one of an older version is folded anew.
-const CHECKPOINT_VERSION: u64 = 2;
 
 const DESCRIPTION: &str = "Note how you feel now: your mood, or where your attention is. From then \
      on you are told what you last noted, and when.";
@@ -135,32 +126,20 @@ impl RuntimePlugin for CharacterStatePlugin {
         context: &HookContext,
     ) -> Result<BeforeRoleModelCallOutput, PluginError> {
         let folded = leased(store(context)?, |files| {
-            let (folded, checkpointed) = current(files)?;
-
-            if !checkpointed {
-                write_checkpoint(files, &folded.state)?;
-            }
-
-            Ok(folded)
+            Ok(fold(&files.read_jsonl(EVENTS)?))
         })
         .await?;
         let noted = folded.state.note(&Timestamp::now());
         let told = if noted.is_some() {
-            "Told her what she last noted of how she is"
+            "Told her what she last noted of how she is."
         } else {
-            "She has noted nothing of how she is"
+            "She has noted nothing of how she is."
         };
-        let evidence = match folded.passed_over {
-            0 => EvidenceNote::new(
-                EvidenceKind::BeforeRoleModelCall,
-                EvidenceStatus::Accepted,
-                format!("{told}."),
-            ),
-            lines => EvidenceNote::new(
-                EvidenceKind::BeforeRoleModelCall,
-                EvidenceStatus::Degraded,
-                format!("{told}, passing over {lines} line(s) of {EVENTS} that are no patch."),
-            ),
+        let passed_over = match folded.passed_over {
+            0 => Vec::new(),
+            lines => vec![format!(
+                "{lines} line(s) of {EVENTS} that are no patch were passed over"
+            )],
         };
         let context_items = match noted {
             None => Vec::new(),
@@ -176,7 +155,11 @@ impl RuntimePlugin for CharacterStatePlugin {
         Ok(BeforeRoleModelCallOutput {
             context_items,
             curated_sections: Vec::new(),
-            evidence: vec![evidence],
+            evidence: vec![evidence(
+                EvidenceKind::BeforeRoleModelCall,
+                told.to_owned(),
+                &passed_over,
+            )],
         })
     }
 
@@ -195,7 +178,7 @@ impl RuntimePlugin for CharacterStatePlugin {
             Timestamp::now(),
         );
         let (before, after) = leased(store(context)?, move |files| {
-            let (Folded { state: before, .. }, _) = current(files)?;
+            let before = fold(&files.read_jsonl(EVENTS)?).state;
             let mut after = before.clone();
 
             after.take(&patch, Some(&at));
@@ -210,7 +193,6 @@ impl RuntimePlugin for CharacterStatePlugin {
                     "after": after.values(),
                 }),
             )?;
-            write_checkpoint(files, &after)?;
             Ok((before, after))
         })
         .await?;
@@ -242,50 +224,6 @@ fn store(context: &HookContext) -> Result<FileStore, PluginError> {
     })
 }
 
-/// What the log folds to now: the checkpoint's, while it reads and nothing
-/// was written after it, or else the log folded anew; and whether the
-/// checkpoint said it.
-fn current(files: &LeasedStore<'_>) -> Result<(Folded, bool), FilesError> {
-    if let Some(state) = checkpointed(files)? {
-        return Ok((
-            Folded {
-                state,
-                passed_over: 0,
-            },
-            true,
-        ));
-    }
-
-    Ok((fold(&files.read_jsonl(EVENTS)?), false))
-}
-
-/// The state the checkpoint holds, while this build's version wrote it, it
-/// reads, and her log holds the lines it folded and no more; it is refused
-/// only when a newer build wrote it.
-fn checkpointed(files: &LeasedStore<'_>) -> Result<Option<State>, FilesError> {
-    let Ok(Some(checkpoint)) = files.read_json(CHECKPOINT) else {
-        return Ok(None);
-    };
-    let version = checkpoint.get("version").and_then(Value::as_u64);
-
-    if version.is_some_and(|version| version > CHECKPOINT_VERSION) {
-        return Err(FilesError::Damaged(format!(
-            "Character State {CHECKPOINT} is of a version this build does not read, so it is \
-             left as it is."
-        )));
-    }
-
-    let folded = checkpoint.get("logLines").and_then(Value::as_u64);
-
-    Ok(
-        if version == Some(CHECKPOINT_VERSION) && folded == Some(files.count_jsonl(EVENTS)?) {
-            checkpoint.get("state").and_then(State::from_kept)
-        } else {
-            None
-        },
-    )
-}
-
 /// The log folded line by line, each patch onto the state before it in the
 /// order the lines were written, noted when its line says; a line that is
 /// no patch is passed over, and counted.
@@ -314,22 +252,6 @@ fn patch_of(line: &Value) -> Option<Patch> {
 /// before a patch had its time.
 fn noted_at(line: &Value) -> Option<Timestamp> {
     Timestamp::new(line.get("at")?.as_str()?).ok()
-}
-
-/// Writes the checkpoint of `state`, what her log folds to now, with the
-/// number of lines it holds.
-fn write_checkpoint(files: &mut LeasedStore<'_>, state: &State) -> Result<(), FilesError> {
-    let lines = files.count_jsonl(EVENTS)?;
-
-    files.write_json(
-        CHECKPOINT,
-        &json!({
-            "version": CHECKPOINT_VERSION,
-            "logLines": lines,
-            "state": state.to_kept(),
-        }),
-    )?;
-    Ok(())
 }
 
 fn words(value: &Value) -> Option<String> {
@@ -408,48 +330,6 @@ impl State {
                 })
                 .collect(),
         )
-    }
-
-    /// The state as the checkpoint keeps it: each aspect she has noted at
-    /// its value, with when she noted it while that is known.
-    fn to_kept(&self) -> Value {
-        Value::Object(
-            ASPECTS
-                .iter()
-                .zip(&self.0)
-                .filter_map(|(aspect, noted)| {
-                    let Noted { value, at } = noted.as_ref()?;
-                    let mut kept = json!({"value": value});
-
-                    if let Some(at) = at {
-                        kept["at"] = json!(at);
-                    }
-
-                    Some((aspect.field.to_owned(), kept))
-                })
-                .collect(),
-        )
-    }
-
-    /// A state as the checkpoint keeps it: none when what it says of an
-    /// aspect does not read, and anything else it holds let go.
-    fn from_kept(value: &Value) -> Option<Self> {
-        let fields = value.as_object()?;
-        let mut state = Self::default();
-
-        for (noted, aspect) in state.0.iter_mut().zip(&ASPECTS) {
-            if let Some(kept) = fields.get(aspect.field) {
-                *noted = Some(Noted {
-                    value: words(kept.get("value")?)?,
-                    at: match kept.get("at") {
-                        None => None,
-                        Some(at) => Some(Timestamp::new(at.as_str()?).ok()?),
-                    },
-                });
-            }
-        }
-
-        Some(state)
     }
 }
 

@@ -42,52 +42,12 @@ pub fn calendar(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use jiff::civil::date;
+    use p02_contracts::MemoryFiles as Files;
     use p02_core::Begins;
     use serde_json::Value;
 
     use super::*;
-
-    /// A world's files in memory, its documents alone.
-    #[derive(Debug, Default)]
-    struct Files(BTreeMap<String, Value>);
-
-    impl LeasedFiles for Files {
-        fn read_json(&self, path: &str) -> Result<Option<Value>, StoreError> {
-            Ok(self.0.get(path).cloned())
-        }
-
-        fn read_jsonl(&self, _: &str) -> Result<Vec<Value>, StoreError> {
-            unreachable!("a calendar is a document")
-        }
-
-        fn count_jsonl(&self, _: &str) -> Result<u64, StoreError> {
-            unreachable!("a calendar is a document")
-        }
-
-        fn read_text(&self, _: &str) -> Result<Option<String>, StoreError> {
-            unreachable!("a calendar is a document")
-        }
-
-        fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
-            self.0.insert(path.to_owned(), value.clone());
-            Ok(())
-        }
-
-        fn append_jsonl(&mut self, _: &str, _: &Value) -> Result<(), StoreError> {
-            unreachable!("a calendar is a document")
-        }
-
-        fn write_text(&mut self, _: &str, _: &str) -> Result<(), StoreError> {
-            unreachable!("a calendar is a document")
-        }
-
-        fn remove(&mut self, _: &str) -> Result<(), StoreError> {
-            unreachable!("a calendar is never removed")
-        }
-    }
 
     /// The Port's package, saying `begins` when it is an object.
     fn port(begins: &Value) -> WorldDefinition {
@@ -123,7 +83,7 @@ mod tests {
             );
         }
 
-        assert!(files.0.is_empty());
+        assert!(files.documents.is_empty());
 
         let made = calendar(&mut files, Some(&port(&begins)), first).unwrap();
 
@@ -141,7 +101,7 @@ mod tests {
             assert_eq!(calendar(&mut files, package.as_ref(), later).unwrap(), made);
         }
 
-        files.0.insert(
+        files.documents.insert(
             CALENDAR.to_owned(),
             json!({"weeks": "many", "countsYears": true}),
         );

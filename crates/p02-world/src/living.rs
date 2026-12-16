@@ -2497,57 +2497,11 @@ fn written(note: &str) -> Result<String, LeaveError> {
 
 #[cfg(test)]
 mod tests {
+    use p02_contracts::MemoryFiles as Files;
+
     use crate::body::{Doing, Sleep};
 
     use super::*;
-
-    /// A world's files, in memory: each document a value, each log its
-    /// lines, and each text file its text.
-    #[derive(Debug, Default)]
-    struct Files {
-        documents: BTreeMap<String, Value>,
-        logs: BTreeMap<String, Vec<Value>>,
-        texts: BTreeMap<String, String>,
-    }
-
-    impl LeasedFiles for Files {
-        fn read_json(&self, path: &str) -> Result<Option<Value>, StoreError> {
-            Ok(self.documents.get(path).cloned())
-        }
-
-        fn read_jsonl(&self, path: &str) -> Result<Vec<Value>, StoreError> {
-            Ok(self.logs.get(path).cloned().unwrap_or_default())
-        }
-
-        fn count_jsonl(&self, path: &str) -> Result<u64, StoreError> {
-            Ok(self.logs.get(path).map_or(0, |lines| lines.len() as u64))
-        }
-
-        fn read_text(&self, path: &str) -> Result<Option<String>, StoreError> {
-            Ok(self.texts.get(path).cloned())
-        }
-
-        fn write_json(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
-            self.documents.insert(path.to_owned(), value.clone());
-            Ok(())
-        }
-
-        fn append_jsonl(&mut self, path: &str, value: &Value) -> Result<(), StoreError> {
-            self.logs
-                .entry(path.to_owned())
-                .or_default()
-                .push(value.clone());
-            Ok(())
-        }
-
-        fn write_text(&mut self, _: &str, _: &str) -> Result<(), StoreError> {
-            unreachable!("only the person adds a plugin's file")
-        }
-
-        fn remove(&mut self, _: &str) -> Result<(), StoreError> {
-            unreachable!("nothing of a world is removed")
-        }
-    }
 
     fn port() -> WorldDefinition {
         WorldDefinition::from_value(&json!({
@@ -3757,15 +3711,14 @@ mod tests {
         read(&mut files, &juno(), "2026-12-07T00:00:00.000Z");
         read(&mut files, &mira(), "2026-12-07T06:00:00.000Z");
 
-        let kept = (files.documents.clone(), files.logs.clone());
+        let written = files.writes;
         let mut quiet = read(&mut files, &mira(), "2026-12-07T18:00:00.000Z");
 
         quiet
             .here(&mut files, &at("2026-12-07T18:52:04.528Z"))
             .unwrap();
         assert_eq!(
-            (files.documents.clone(), files.logs.clone()),
-            kept,
+            files.writes, written,
             "a look in which nothing happened by itself writes nothing"
         );
         assert!(!quiet.changed_while_read());

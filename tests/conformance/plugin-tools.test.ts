@@ -13,12 +13,13 @@ import {
 } from './harness/model-server.ts';
 import {converse, wireOf} from './harness/wire.ts';
 
-it('plugins.character-state-patch: a state patch in her own words shows in her next prompt as she wrote it, while one its input schema refuses never reaches the plugin: the model is told which field, the turn goes on to its reply, and her state stays as it was', async () => {
+it('plugins.character-state-patch: a state patch in her own words shows in her next prompt as she wrote it, after a restart too, while one its input schema refuses never reaches the plugin: the model is told which field, the turn goes on to its reply, and her state stays as it was', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
   });
-  const say = await converse(wireOf(await startDaemon(home)), 'mira');
+  const daemon = await startDaemon(home);
+  const say = await converse(wireOf(daemon), 'mira');
   const state = join(
     home,
     'character-data',
@@ -53,7 +54,12 @@ it('plugins.character-state-patch: a state patch in her own words shows in her n
     message: expect.stringContaining('"mood"') as string,
   });
   expect(snapshot(state)).toEqual(kept);
-  await say('How are you?', 'how');
+  daemon.signal('SIGINT');
+  await daemon.exit();
+
+  const again = await converse(wireOf(await startDaemon(home)), 'mira');
+
+  await again('How are you?', 'how');
   expect(
     messagesOf(model.requests.at(-1)).some(
       message =>
