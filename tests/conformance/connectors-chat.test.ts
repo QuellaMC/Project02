@@ -1,58 +1,31 @@
 import {expect, it} from 'vitest';
 
 import {connector, startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {characterJson, configJson, createHome} from './harness/home.ts';
 import {calling, reply, startModelServer} from './harness/model-server.ts';
 import {
+  alice,
+  bob,
   messageFrom,
+  miraAnswers,
+  miraBot,
+  pairedUsers,
   startTelegramServer,
+  telegramHome,
   textsIn,
-  type Account,
-  type TelegramBot,
 } from './harness/telegram-server.ts';
 import {conversationOf, saveConfig, wireOf, type Wire} from './harness/wire.ts';
 
-const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
 const novaBot = {token: '555555:nova', id: 555555, username: 'nova_bot'};
 const replacedBot = {
   token: '987655:replaced',
   id: 987655,
   username: 'mira_new_bot',
 };
-const alice = {id: 4242, first_name: 'Alice'};
-const bob = {id: 5151, first_name: 'Bob', username: 'bob'};
 const carol = {id: 6161, first_name: 'Carol'};
 const mira = {scope: 'character', characterId: 'mira'} as const;
-const miraAnswers = 'Telegram: @mira_bot answers for Mira.';
 
-/** The home's settings: the model server's provider, and these accounts paired. */
-function homeSettings(
-  model: {readonly settings: object},
-  paired: readonly Account[],
-): string {
-  return configJson({
-    project02: model.settings,
-    connectors: {
-      telegram: {
-        config: {
-          pairedUsers: Object.fromEntries(
-            paired.map(account => [String(account.id), account.first_name]),
-          ),
-        },
-      },
-    },
-  });
-}
-
-/** A character's own settings: her bot's token. */
-function botSettings(bot: TelegramBot): string {
-  return configJson({
-    connectors: {telegram: {config: {botToken: bot.token}}},
-  });
-}
-
-/** The user lines of Mira's conversation, as history reads them back. */
 async function userLines(wire: Wire): Promise<readonly unknown[]> {
   const {conversationId} = await conversationOf(wire, 'mira');
   const {messages} = (await wire.history(conversationId)) as {
@@ -62,16 +35,9 @@ async function userLines(wire: Wire): Promise<readonly unknown[]> {
   return messages.filter(message => message.role === 'user');
 }
 
-function dataOf(frame: Frame): Record<string, unknown> {
-  return JSON.parse(frame.data ?? '') as Record<string, unknown>;
-}
-
 it('connectors.telegram-pairing-gate: an account the home does not know is told a pairing code and nothing it says is carried; once approved it is told it is paired and its lines are carried, and one declined is told the owner declined', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': homeSettings(model, []),
-    'character-data': {mira: {'config.json': botSettings(miraBot)}},
-  });
+  const home = telegramHome([], model);
   const daemon = await startDaemon(home);
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
@@ -123,10 +89,7 @@ it('connectors.telegram-pairing-gate: an account the home does not know is told 
 
 it("connectors.telegram-carry-line: a paired account's lines reach the character in order as the local user's, stamped with the bot's source and an id naming the bot, the chat and the message, and her replies come back", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': homeSettings(model, [alice]),
-    'character-data': {mira: {'config.json': botSettings(miraBot)}},
-  });
+  const home = telegramHome([alice], model);
   const wire = wireOf(await startDaemon(home));
   const telegram = await startTelegramServer([miraBot]);
   const run = connector(['--store', home], telegram.env);
@@ -142,7 +105,6 @@ it("connectors.telegram-carry-line: a paired account's lines reach the character
 
   const {conversationId} = await conversationOf(wire, 'mira');
 
-  // Both lines are in her chat before her first reply is.
   expect(await wire.history(conversationId)).toMatchObject({
     messages: [
       {
@@ -167,10 +129,7 @@ it("connectors.telegram-carry-line: a paired account's lines reach the character
 
 it('connectors.telegram-redelivery-idempotent: a message Telegram hands on again that the daemon took already brings nothing new to the chat or the model and is in the log once, and a line to a bot that replaced hers is carried though Telegram numbers its messages from one again', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': homeSettings(model, [alice]),
-    'character-data': {mira: {'config.json': botSettings(miraBot)}},
-  });
+  const home = telegramHome([alice], model);
   const wire = wireOf(await startDaemon(home));
   const telegram = await startTelegramServer([miraBot, replacedBot]);
   const run = connector(['--store', home], telegram.env);
@@ -214,10 +173,7 @@ it('connectors.telegram-redelivery-idempotent: a message Telegram hands on again
 
 it('connectors.telegram-private-text-only: nothing is carried from a group chat or from a message without text, and a sticker in a private chat is told that only text reaches her', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': homeSettings(model, [alice]),
-    'character-data': {mira: {'config.json': botSettings(miraBot)}},
-  });
+  const home = telegramHome([alice], model);
   const wire = wireOf(await startDaemon(home));
   const telegram = await startTelegramServer([miraBot]);
   const run = connector(['--store', home], telegram.env);
@@ -251,7 +207,7 @@ it("connectors.telegram-turn-ended-told: the chat a line came from is told why i
   const home = createHome({
     'config.json': configJson({
       connectors: {
-        telegram: {config: {pairedUsers: {[String(alice.id)]: 'Alice'}}},
+        telegram: {config: {pairedUsers: pairedUsers([alice])}},
       },
     }),
     characters: {
@@ -320,10 +276,7 @@ it("connectors.telegram-turn-ended-told: the chat a line came from is told why i
 
 it('connectors.telegram-line-left: a line she leaves for later ends completed, with no message of hers and nothing on its end to tell, and the chat it came from is sent nothing', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': homeSettings(model, [alice]),
-    'character-data': {mira: {'config.json': botSettings(miraBot)}},
-  });
+  const home = telegramHome([alice], model);
   const daemon = await startDaemon(home);
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
@@ -363,10 +316,7 @@ it('connectors.telegram-line-left: a line she leaves for later ends completed, w
 
 it('connectors.telegram-held-while-daemon-down: a line written while the daemon is down waits, and is carried once the daemon is back', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': homeSettings(model, [alice]),
-    'character-data': {mira: {'config.json': botSettings(miraBot)}},
-  });
+  const home = telegramHome([alice], model);
   const first = await startDaemon(home);
   const telegram = await startTelegramServer([miraBot]);
   const run = connector(['--store', home], telegram.env);
@@ -375,8 +325,7 @@ it('connectors.telegram-held-while-daemon-down: a line written while the daemon 
   model.answer(reply('Hello, Alice.'));
   telegram.push(miraBot.token, messageFrom(alice, 1, 'Hello.'));
   await telegram.shows(miraBot.token, alice.id, 'Hello, Alice.');
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
   await run.printed(`Telegram connector: waiting for the daemon on ${home}.`);
   telegram.push(miraBot.token, messageFrom(alice, 2, 'Anyone there?'));
 
@@ -392,10 +341,7 @@ it('connectors.telegram-held-while-daemon-down: a line written while the daemon 
 
 it('connectors.telegram-split-4096: a reply longer than one Telegram message arrives whole in as many messages as it takes, in order', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': homeSettings(model, [alice]),
-    'character-data': {mira: {'config.json': botSettings(miraBot)}},
-  });
+  const home = telegramHome([alice], model);
 
   await startDaemon(home);
 

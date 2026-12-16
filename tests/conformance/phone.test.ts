@@ -4,8 +4,9 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {fileOf, quiet} from './harness/apps.ts';
-import {connector, startDaemon, type Daemon} from './harness/daemon.ts';
+import {connector, startDaemon} from './harness/daemon.ts';
 import {
+  dataOf,
   frameOf,
   nextMoment,
   openEvents,
@@ -16,20 +17,30 @@ import {
   characterJson,
   configJson,
   createHome,
+  modelHome,
+  phoneData,
+  quietHome,
   sessionRecords,
 } from './harness/home.ts';
 import {
   calling,
   finish,
   messagesOf,
+  rejected,
   reply,
   startModelServer,
+  systemLines,
   toolResults,
   visibleReply,
   type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
-import {startTelegramServer} from './harness/telegram-server.ts';
+import {
+  botsChanged,
+  miraBot,
+  miraOn,
+  startTelegramServer,
+} from './harness/telegram-server.ts';
 import {
   conversationOf,
   converse,
@@ -43,10 +54,8 @@ import {
 const utc = {TZ: 'UTC'};
 /** UTC, and a ping each half second the stream is silent: a clock to see no turn begin by. */
 const pinging = {...utc, PROJECT02_TEST_DURATIONS: 'ping=500'};
-/** Alarm a1's line in her note when it rings late: its ring was set for a long-gone morning. */
 const lateAlarm =
   'Clock, Alarm: Wake Sam (set for Monday, January 5, 2026, at 07:00).';
-/** Messages as a client reads it on her phone: the app she and the person write to each other in, which every phone comes with. */
 const messagesApp = {
   id: 'messages',
   name: 'Messages',
@@ -61,25 +70,13 @@ const messagesApp = {
   views: [{id: 'conversation', title: 'Messages', icon: 'messages'}],
   opensOn: 'conversation',
 };
-/** Mira's sleep times as her package gives them and her Clock keeps them. */
 const miraSleep = {
   windDown: {hour: 23, minute: 30},
   wakeUp: {hour: 7, minute: 10},
 };
-/** The Alarms view saying she has no alarms, under her sleep times. */
 const noOtherAlarms = {kind: 'text', header: 'Other', text: 'No Alarms'};
 
-async function stop(daemon: Daemon): Promise<void> {
-  daemon.signal('SIGINT');
-  await daemon.exit();
-}
-
-/** Where her phone keeps what its apps save, in Mira's data. */
-function phoneData(home: string): string {
-  return join(home, 'character-data', 'mira', 'plugin-data', 'phone');
-}
-
-/** What the Clock keeps, in its one file, its rings in order of their ids: which of them is soonest turns with the time of day. */
+/** Its rings in order of their ids: which of them is soonest turns with the time of day. */
 function clockOf(home: string): unknown {
   const clock = JSON.parse(
     readFileSync(join(phoneData(home), 'apps', 'clock.json'), 'utf8'),
@@ -91,7 +88,6 @@ function clockOf(home: string): unknown {
   };
 }
 
-/** The Clock's Alarms view's card of her sleep times, when she winds down and when she wakes up as the Clock says each. */
 function sleepCard(windDown: string, wakeUp: string): object {
   return {
     kind: 'times',
@@ -103,31 +99,6 @@ function sleepCard(windDown: string, wakeUp: string): object {
   };
 }
 
-/** A home where Mira answers through `model`, the person goes by Sam and her heartbeat is off; her Clock keeps `clock`, when the test gives it one. */
-function quietHome(model: ModelServer, clock?: object): string {
-  const phone =
-    clock === undefined
-      ? {}
-      : {
-          'plugin-data': {
-            phone: {apps: {'clock.json': JSON.stringify(clock)}},
-          },
-        };
-
-  return createHome({
-    'config.json': configJson({
-      project02: {...model.settings, userDisplayName: 'Sam'},
-    }),
-    'character-data': {
-      mira: {
-        'config.json': configJson({project02: {heartbeat: 'off'}}),
-        ...phone,
-      },
-    },
-  });
-}
-
-/** A home where Mira answers through `model`, the person goes by Sam, her heartbeat is off and her settings switch her phone off, whose Clock holds alarm a1 to ring once, its ring long gone. */
 function phoneOffHome(model: ModelServer): string {
   return createHome({
     'config.json': configJson({
@@ -147,7 +118,6 @@ function phoneOffHome(model: ModelServer): string {
   });
 }
 
-/** Notes no longer says it wakes her, and keeps a ring an earlier version of it set. */
 function notesRingHome(model: ModelServer): string {
   const notes = {
     id: 'notes',
@@ -190,7 +160,6 @@ function notesRingHome(model: ModelServer): string {
   });
 }
 
-/** Her phone switched on in her settings, as her settings page switches it. */
 async function switchPhoneOn(wire: Wire): Promise<void> {
   await saveConfig(
     wire,
@@ -199,7 +168,6 @@ async function switchPhoneOn(wire: Wire): Promise<void> {
   );
 }
 
-/** The Clock's file as the Clock writes it, holding alarm a1, Wake Sam at 07:00 on `days`, none for once, its ring set for 07:00 on Monday, January 5, 2026, long gone. */
 function wakeSam(days: readonly number[]): object {
   return {
     storage: {
@@ -219,12 +187,10 @@ function wakeSam(days: readonly number[]): object {
   };
 }
 
-/** The lines of what the model read where the person's line would be. */
 function openingOf(request: ModelRequest | undefined): readonly string[] {
   return String(messagesOf(request).at(-1)?.content).split('\n');
 }
 
-/** Her phone ringing as the model reads it where a line would be, what rang a line each. */
 function ringing(...rang: readonly string[]): readonly string[] {
   return [
     '<time_of_your_own>',
@@ -236,7 +202,6 @@ function ringing(...rang: readonly string[]): readonly string[] {
   ];
 }
 
-/** A moment as her phone's notes say it where the person is, here UTC: `Tuesday, November 24, 14:10`. */
 function dayAndTime(at: string): string {
   const day = new Date(at).toLocaleDateString('en-US', {
     timeZone: 'UTC',
@@ -248,18 +213,9 @@ function dayAndTime(at: string): string {
   return `${day}, ${at.slice(11, 16)}`;
 }
 
-/** The lines of the system messages the model was shown. */
-function systemLines(request: ModelRequest | undefined): readonly string[] {
-  return messagesOf(request)
-    .filter(message => message.role === 'system')
-    .flatMap(message => String(message.content).split('\n'));
-}
-
 it('phone.clock-alarm: she opens the Clock and is shown its views, its actions and its screen, then sets an alarm and is shown its answer and the screen with the alarm on it; every request names her apps, the Clock keeps the alarm and its ring in its one file, and after a restart the Clock opens with the alarm still there', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const first = await startDaemon(home, utc);
   const say = await converse(wireOf(first), 'mira');
   const someDay = /^(?:today|tomorrow)$/u;
@@ -381,7 +337,7 @@ it('phone.clock-alarm: she opens the Clock and is shown its views, its actions a
       {id: 'windDown'},
     ],
   });
-  await stop(first);
+  await first.stop();
 
   const again = await converse(wireOf(await startDaemon(home, utc)), 'mira');
 
@@ -406,8 +362,7 @@ it('phone.clock-alarm: she opens the Clock and is shown its views, its actions a
 
 it("phone.sleep-times: by the end of her first turn her Clock keeps the sleep times her package gives, as nobody's deed: its Alarms view has them on a card under Sleep, over her alarms under Other, each with a ring set for its time of day, and her phone says nothing done and nothing in front; a character whose package gives none has her Clock as before", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       zeta: {'project02.character.json': characterJson('zeta', 'Zeta')},
     },
@@ -455,8 +410,7 @@ it("phone.sleep-hers: she sets one of her sleep times by the Clock's action for 
   const model = await startModelServer();
   const nova = (version: string, windDown: string, wakeUp: string) =>
     characterJson('nova', 'Nova', {meta: {version}, sleep: {windDown, wakeUp}});
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       nova: {'project02.character.json': nova('1.0.0', '22:00', '06:30')},
     },
@@ -491,7 +445,7 @@ it("phone.sleep-hers: she sets one of her sleep times by the Clock's action for 
   expect(await wire.phone('nova')).toMatchObject({
     did: {appId: 'clock', words: 'Set her sleep times'},
   });
-  await stop(first);
+  await first.stop();
   writeFileSync(
     join(home, 'characters', 'nova', 'project02.character.json'),
     nova('2.0.0', '21:00', '05:00'),
@@ -540,18 +494,8 @@ it("phone.gift: her note opens on how her phone is hers and that she and Sam wri
 
 it("phone.refusals: what her phone refuses she reads as its sentence with what there is instead: an app not on her phone with her apps, a view the app has not with its views, an action it has not with its actions, and input the action's contract refuses as the contract says it; the turn goes on to its reply, and nothing of it is saved: her Clock keeps her sleep times alone", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const say = await converse(wireOf(await startDaemon(home)), 'mira');
-  const refused = (toolName: string, reason: string, message: string) => ({
-    status: 'rejected',
-    pluginId: 'phone',
-    toolName,
-    reason,
-    message,
-  });
-
   model.answer(
     calling(
       ['phone_open', {app: 'weather'}],
@@ -569,22 +513,22 @@ it("phone.refusals: what her phone refuses she reads as its sentence with what t
     messages: [{}, {text: 'My phone would not.'}],
   });
   expect(toolResults(model.requests.at(-1))).toEqual([
-    refused(
+    rejected(
       'phone.open',
       'app_not_found',
       'There is no app "weather" on the phone. Your apps: Messages ("messages"), Clock ("clock"), Calendar ("calendar"), App Store ("store").',
     ),
-    refused(
+    rejected(
       'phone.open',
       'view_not_found',
       'Clock has no view "calendar". Its views: world, alarms, stopwatch, timers.',
     ),
-    refused(
+    rejected(
       'phone.use',
       'action_not_found',
       'Clock has no action "snooze". Its actions: set_alarm, change_alarm, delete_alarm, set_sleep_times, start_timer, cancel_timer, start_stopwatch, stop_stopwatch, lap_stopwatch, reset_stopwatch, add_city, remove_city.',
     ),
-    refused(
+    rejected(
       'phone.use',
       'invalid_input',
       'Clock cannot take that: set_alarm input field "hour" is refused: its value is greater than the maximum of 23.',
@@ -780,9 +724,7 @@ it("phone.not-waking: a ring an app keeps that does not say it wakes her is told
 
 it("phone.on-the-wire: a client reads her phone: before she touches it, her apps, Messages first, the one she and the person write to each other in, then the Clock and the Calendar, each with its icon, tint, views and what it may do, and nothing in front, done or ringing; once she opens the Clock and sets an alarm, the stream has said her phone changed after each call, and her phone has the Alarms view in front with the alarm on its screen and what she did in the action's words; a view she is not on, read on request, shows its screen and leaves her phone as it was; a character, an app and a view that are not there are each refused in a sentence", async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const say = await converse(wire, 'mira');
@@ -1015,14 +957,12 @@ it('phone.read: a read of a message of hers is answered ok and kept in their cha
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
-  /** What she was shown as she last opened Messages. */
   const shownToHer = () =>
     (
       toolResults(model.requests.at(-1)).at(-1) as {
         readonly output: {readonly screen: unknown};
       }
     ).output.screen;
-  /** The id of her message, the last a line's turn committed. */
   const hersIn = (turn: unknown) =>
     (turn as {readonly messages: readonly {readonly messageId: string}[]})
       .messages[1]?.messageId ?? '';
@@ -1077,7 +1017,7 @@ it('phone.read: a read of a message of hers is answered ok and kept in their cha
 
   const ready = await (await openEvents(daemon)).next(frameOf('ready'));
 
-  expect(JSON.parse(ready.data ?? '')).toMatchObject({
+  expect(dataOf(ready)).toMatchObject({
     chats: [{conversationId, unread: 0}],
   });
 
@@ -1128,7 +1068,6 @@ it("phone.read-refused: a read is refused in a sentence for a conversation the h
 });
 
 it('phone.telegram: her phone lists Messages first, and Telegram beside it before the Clock only while her bot is on, both the apps she and the person write to each other in', async () => {
-  const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
   const home = createHome({
     'character-data': {
       mira: {
@@ -1149,10 +1088,6 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
         }[];
       }
     ).apps.map(app => [app.id, app.messaging]);
-  const telegram = (connected: boolean, bots: readonly object[]) =>
-    frameOf('health_changed', {
-      health: {connectors: [{id: 'telegram', connected, bots}]},
-    });
 
   expect(await apps()).toEqual([
     ['messages', true],
@@ -1166,11 +1101,7 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
     (await startTelegramServer([miraBot])).env,
   );
 
-  await events.next(
-    telegram(true, [
-      {target: {scope: 'character', characterId: 'mira'}, state: 'on'},
-    ]),
-  );
+  await events.next(botsChanged(true, [miraOn]));
   expect(await apps()).toEqual([
     ['messages', true],
     ['telegram', true],
@@ -1179,9 +1110,8 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
     ['store', false],
   ]);
 
-  run.signal('SIGINT');
-  await run.exit();
-  await events.next(telegram(false, []));
+  await run.stop();
+  await events.next(botsChanged(false, []));
   expect(await apps()).toEqual([
     ['messages', true],
     ['clock', false],

@@ -1,40 +1,31 @@
-import {readFileSync} from 'node:fs';
-import {join} from 'node:path';
-
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {
   characterJson,
   configJson,
   createHome,
+  journal,
   worldJson,
 } from './harness/home.ts';
 import {
   calling,
-  finish,
   messagesOf,
+  nothing,
   reply,
   startModelServer,
-  systemLines,
+  whereShe,
   type Answer,
-  type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
 import {converse, wireOf} from './harness/wire.ts';
 
-/** A minute of her heartbeat, in milliseconds: a quarter of an hour passes in a second and a half. */
 const shortened = {PROJECT02_TEST_DURATIONS: 'minute=100'};
 
-/** An answer of nothing at all: no text, no call. */
-const nothing: Answer = {chunks: [finish('stop')]};
-
-/** How her note ends while she sleeps, naming what she goes, makes, uses and starts something with. */
 const howAsleep =
   'To go, world.go; to make something where you are, world.make; to use something that is here, world.use; to say what you start doing, world.do. Any of them wakes you.';
 
-/** The world Juno lives in: a kitchen with a kettle in it, and a garden with a bench. */
 const yard = {
   id: 'the-yard',
   name: 'The Yard',
@@ -44,7 +35,6 @@ const yard = {
   ],
 };
 
-/** A home where Juno lives in the yard and answers through `model`, the person goes by Sam, her world keeper asks `model` too, and her heartbeat is as `heartbeat` says. */
 function keptHome(model: ModelServer, heartbeat = 'off'): string {
   return createHome({
     'config.json': configJson({
@@ -68,7 +58,6 @@ function keptHome(model: ModelServer, heartbeat = 'off'): string {
   });
 }
 
-/** What her world keeper is told it does and how it answers, for Juno and Sam. */
 const instructions = [
   'You keep a world in step with what someone living in it says she does. Juno lives in a world of her own, and writes messages to Sam. You read the messages she just wrote and say what, by her own words, she is doing now or has just done in her world, so that her world shows it. Neither of them sees you.',
   'Only what her own messages say she does or did. Not what she plans, offers, wishes, remembers, imagines or asks about; not what Sam does; and not what her world already shows she did, which is listed for you. When you are not sure, leave it out. Most messages change nothing.',
@@ -83,29 +72,8 @@ const instructions = [
   'Write names and what she is doing in the language she writes in. Answer with a JSON array of these alone, in the order she did them: an empty array when her world stays as it is.',
 ].join('\n\n');
 
-/** Her world keeper's answer: these deeds, as the JSON array it is asked for. */
 function deeds(...done: readonly object[]): Answer {
   return reply(JSON.stringify(done));
-}
-
-/** What the journal of the yard says happened, in order. */
-function journal(home: string): unknown[] {
-  return readFileSync(
-    join(home, 'world-data', 'the-yard', 'journal.jsonl'),
-    'utf8',
-  )
-    .trimEnd()
-    .split('\n')
-    .map(line => JSON.parse(line) as unknown);
-}
-
-/** Where a request's note says she is, what is there and where else she can go. */
-function whereShe(request: ModelRequest | undefined): string | undefined {
-  return systemLines(request).find(line => line.startsWith('- You are in '));
-}
-
-function dataOf(frame: Frame): Record<string, unknown> {
-  return JSON.parse(frame.data ?? '{}') as Record<string, unknown>;
 }
 
 it("keeper.keeps: a turn in which she did something in her world herself asks her world keeper nothing; once a turn in which she only wrote has ended, as the stream says first, it is asked once what her words say she did, reading her world as she left it, what she did there lately with her own going among it, the person's line for context and her message in her words; what it answers is done in her world as hers, its lines of the journal saying they were kept from her words and her own line not, the stream says her world changed, and her next turn's note finds her world so", async () => {
@@ -163,7 +131,7 @@ it("keeper.keeps: a turn in which she did something in her world herself asks he
       ].join('\n'),
     },
   ]);
-  expect(journal(home)).toEqual([
+  expect(journal(home, 'the-yard')).toEqual([
     {
       when: expect.any(String) as string,
       who: {character: 'juno'},

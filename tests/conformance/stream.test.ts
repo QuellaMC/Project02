@@ -2,9 +2,9 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {startDaemon} from './harness/daemon.ts';
-import {type Frame, frameOf, openEvents} from './harness/events.ts';
-import {chmod, configJson, createHome} from './harness/home.ts';
+import {fixedReplies, startDaemon} from './harness/daemon.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
+import {chmod, configJson, createHome, modelHome} from './harness/home.ts';
 import {
   calling,
   finish,
@@ -19,20 +19,14 @@ import {
 import {bearer, exchange} from './harness/http.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 const mira = {scope: 'character', characterId: 'mira'} as const;
 const herChat = (id: string) => [
   {kind: 'character', id},
   {kind: 'user', id: 'local-user'},
 ];
-/** When a message was sent, by its shape. */
 const sentAt = expect.stringMatching(
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u,
 ) as string;
-
-function dataOf(frame: Frame | undefined): unknown {
-  return JSON.parse(frame?.data ?? 'null');
-}
 
 it("stream.ready-snapshot: a stream without a Last-Event-ID opens with ready, the daemon snapshot of health, waiting confirmations and pairings, running turns and the person's chats, each with its newest message as the history gives it, and none for a chat that holds none", async () => {
   const daemon = await startDaemon(createHome(), fixedReplies);
@@ -90,7 +84,6 @@ it('stream.resume-last-event-id: a stream that returns with a Last-Event-ID the 
         ...(lastEventId === undefined ? {} : {'last-event-id': lastEventId}),
       },
     });
-  /** The whole frames of a stream's text so far, each with its blank line. */
   const framesOf = (text: string) =>
     text
       .slice(0, text.lastIndexOf('\n\n') + 2)
@@ -136,9 +129,7 @@ it('stream.resume-last-event-id: a stream that returns with a Last-Event-ID the 
 
 it('stream.running-turns: a stream opened while she writes finds her turn in ready, writing, and one opened after the turn ends none', async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
@@ -168,9 +159,7 @@ it('stream.running-turns: a stream opened while she writes finds her turn in rea
 
 it("stream.chat-events: the person's line rides the stream as chat_message once it is posted, with notify false; her read of it as chat_read, at the moment the history holds; her reply as chat_message with notify true; chat_changed follows each with the person's unread count and the chat's newest message, and ready lists the chat as the last of them said", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const daemon = await startDaemon(home);
   const wire = wireOf(daemon);
 
@@ -204,7 +193,6 @@ it("stream.chat-events: the person's line rides the stream as chat_message once 
     readonly readAt: string;
   };
 
-  // While the model holds her turn, the line is already in the history.
   await expect(wire.history(conversationId)).resolves.toMatchObject({
     messages: [{...line, readAt}],
   });
@@ -272,9 +260,7 @@ it("stream.chat-events: the person's line rides the stream as chat_message once 
 
 it("stream.writing: a line's turn reaches the stream as its line, sent in Messages, then the turn running, not writing; each round of hers says she writes as its request goes out, then each message it said as chat_message, whole as it is posted, with when it was sent, then that she no longer writes; the calls it made run before her next round; then turn_completed", async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const say = await converse(wireOf(daemon), 'mira');
   const events = await openEvents(daemon);
   const replyCall = (index: number, text: string) =>
@@ -342,9 +328,7 @@ it("stream.writing: a line's turn reaches the stream as its line, sent in Messag
 
 it('stream.refused-round-unsaid: what she says in a round whose answer is refused, or that the budget refuses, is never on the stream: each round says only that she writes, then that she no longer does, and the next begins afresh', async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const say = await converse(wireOf(daemon), 'mira');
   const events = await openEvents(daemon);
   const search = (argumentsText: string) =>

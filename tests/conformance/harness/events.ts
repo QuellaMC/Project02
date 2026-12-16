@@ -3,7 +3,6 @@ import type {Address} from './daemon.ts';
 import {onTestFinished} from './runner.ts';
 import {attachEvidence, failure, within} from './wait.ts';
 
-/** One server-sent event as it came: data lines joined by LF, a comment line's text. */
 export type Frame = {
   readonly id?: string;
   readonly event?: string;
@@ -12,20 +11,15 @@ export type Frame = {
 };
 
 export type Events = {
-  /** Every frame so far, in order. */
   readonly frames: readonly Frame[];
-  /** The first frame after the one `next` last returned that matches, as soon as it is here. */
   readonly next: (match: (frame: Frame) => boolean) => Promise<Frame>;
-  /** What `find` finds in every frame so far, as soon as they hold `what`; unlike `next`, it moves nothing. */
   readonly holding: <T>(
     what: string,
     find: (frames: readonly Frame[]) => T | undefined,
   ) => Promise<T>;
-  /** Settles when the daemon ends the stream, and fails if it breaks off instead. */
   readonly ended: () => Promise<void>;
 };
 
-/** `GET /api/events`, from the ready frame that opens it. */
 export async function openEvents(daemon: Address): Promise<Events> {
   const abort = new AbortController();
 
@@ -53,7 +47,6 @@ export async function openEvents(daemon: Address): Promise<Events> {
   const frames: Frame[] = [];
   let arrival = Promise.withResolvers<undefined>();
   let over = false;
-  /** A frame the contract does not describe, which fails the test whether or not it looks again. */
   let mismatch: Error | undefined;
   const wake = (): void => {
     arrival.resolve(undefined);
@@ -105,7 +98,6 @@ export async function openEvents(daemon: Address): Promise<Events> {
       `events from ${daemon.origin}:\n${frames.map(describeFrame).join('\n')}`,
   );
 
-  /** What `find` finds in the frames once they hold it, unless the stream breaks or ends first. */
   const held = async <T>(
     what: string,
     find: (frames: readonly Frame[]) => T | undefined,
@@ -152,17 +144,13 @@ export async function openEvents(daemon: Address): Promise<Events> {
   };
 }
 
-/** A frame of this kind whose JSON data holds everything the pattern names. */
 export function frameOf(
   event: string,
   pattern: object = {},
 ): (frame: Frame) => boolean {
-  return frame =>
-    frame.event === event &&
-    holds(JSON.parse(frame.data ?? 'null') as unknown, pattern);
+  return frame => frame.event === event && holds(dataOf(frame), pattern);
 }
 
-/** A frame of a turn of the character's own: one that carries no line's stamps. */
 export function own(
   event: 'turn_running' | 'turn_completed',
   characterId = 'mira',
@@ -172,13 +160,20 @@ export function own(
       return false;
     }
 
-    const data = JSON.parse(frame.data ?? '{}') as Record<string, unknown>;
+    const data = dataOf(frame);
 
     return !('source' in data) && !('clientMessageId' in data);
   };
 }
 
-/** The next turn of Mira's own as the stream tells it, from the frame that says it running to its completion, pings left out. */
+export function dataOf(frame: Frame | undefined): Record<string, unknown> {
+  return JSON.parse(frame?.data ?? '{}') as Record<string, unknown>;
+}
+
+export function confirmationId(frame: Frame): string {
+  return (dataOf(frame) as {readonly id: string}).id;
+}
+
 export async function nextMoment(events: Events): Promise<readonly Frame[]> {
   const begun = await events.next(own('turn_running'));
   const ended = await events.next(own('turn_completed'));
@@ -188,7 +183,6 @@ export async function nextMoment(events: Events): Promise<readonly Frame[]> {
     .filter(frame => frame.comment === undefined);
 }
 
-/** Settles once the stream has been silent long enough to ping `count` times from now on. */
 export async function silent(events: Events, count: number): Promise<void> {
   const from = events.frames.length;
 
@@ -199,7 +193,6 @@ export async function silent(events: Events, count: number): Promise<void> {
   );
 }
 
-/** Objects by the keys the pattern names, arrays element by element, the rest by identity. */
 function holds(value: unknown, pattern: unknown): boolean {
   if (typeof pattern !== 'object' || pattern === null) {
     return Object.is(value, pattern);
@@ -224,17 +217,15 @@ function holds(value: unknown, pattern: unknown): boolean {
 /**
  * Lines end in LF, CRLF or CR, and a blank one ends a frame. A CR held back
  * as the possible first half of a CRLF is a line's end once the stream
- * ends; a line the stream ends in the middle of is not a line. A frame that
- * carries data is held to the contract before it is handed on.
+ * ends; a line the stream ends in the middle of is not a line.
  */
 function createFrameParser(emit: (frame: Frame) => void): {
   readonly feed: (text: string) => void;
   readonly end: () => void;
 } {
   const lineEnd = /\r\n|\r|\n/gu;
-  // The line not yet ended, in the pieces it came in: joined once, when it
-  // ends, so a line of megabytes costs its length once, however many
-  // pieces it comes in.
+  // Joined once, when the line ends, so a line of megabytes costs its length
+  // once, however many pieces it comes in.
   let pieces: string[] = [];
   // A CR at the very end of a piece may be the first half of a CRLF.
   let heldCr = false;
@@ -311,10 +302,7 @@ function createFrameParser(emit: (frame: Frame) => void): {
   };
 }
 
-/**
- * The most of a frame's field a failure shows: a frame of a long message
- * holds megabytes, and a report of them takes a runner hours to print.
- */
+/** A frame of a long message holds megabytes, and a report of them takes a runner hours to print. */
 const shownChars = 2000;
 
 function describeFrame(frame: Frame): string {

@@ -2,12 +2,17 @@ import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
-import {configJson, createHome, sessionRecords} from './harness/home.ts';
+import {
+  configJson,
+  createHome,
+  modelHome,
+  sessionRecords,
+} from './harness/home.ts';
 import {
   calling,
   content,
+  conversationIn,
   finish,
-  messagesOf,
   reply,
   startModelServer,
   toolCall,
@@ -21,19 +26,14 @@ type Decision = {
   readonly rejection?: {readonly details: string};
 };
 
-/** The verdict on each round, as the rounds were recorded. */
 function decisionsOf(home: string): Decision[] {
   return sessionRecords(home, 'mira', 'role_model_round').map(
     record => record['result'] as Decision,
   );
 }
 
-/** The system notes a request carries after the conversation began. */
 function notesIn(request: ModelRequest): string[] {
-  const messages = messagesOf(request);
-
-  return messages
-    .slice(messages.findIndex(message => message.role !== 'system'))
+  return conversationIn(request)
     .filter(message => message.role === 'system')
     .map(message => message.content ?? '');
 }
@@ -47,7 +47,6 @@ function listing(index: number, argumentsText = '{}'): unknown[] {
   });
 }
 
-/** A home where Mira answers through `model` and has Ask to Change Settings, whose listing the rounds call. */
 function listingHome(model: {readonly settings: object}): string {
   return createHome({
     'config.json': configJson({
@@ -99,9 +98,7 @@ it('model.decision-parse-failure-fed-back: a round of empty content, a blank rep
 
 it('model.answer-later-ends-the-turn: a round that leaves the line for later beside a message and a tool sends the message, runs the tool and ends the turn completed, asking her model nothing more, and its record keeps the call under its own name', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const say = await converse(wireOf(await startDaemon(home)), 'mira');
 
   model.answer(

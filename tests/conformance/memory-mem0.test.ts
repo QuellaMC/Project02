@@ -363,8 +363,7 @@ it('memory.mem0-embedded: the embedded engine captures through its own model and
   // Captures run one at a time: the second one's extraction says the first
   // one's model and embedder have answered.
   await engine.extracted(2);
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
   expectOwnerOnly(join(home, 'character-data', 'mira', 'plugin-data', 'mem0'));
   expect(readdirSync(outside)).toEqual([]);
 });

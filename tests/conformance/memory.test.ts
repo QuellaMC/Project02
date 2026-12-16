@@ -3,8 +3,8 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {startDaemon, type Daemon} from './harness/daemon.ts';
-import {configJson, createHome} from './harness/home.ts';
+import {startDaemon} from './harness/daemon.ts';
+import {configJson, createHome, modelHome} from './harness/home.ts';
 import {
   calling,
   messagesOf,
@@ -22,12 +22,6 @@ type ToolResult = {
   readonly output?: Record<string, unknown>;
 };
 
-async function stop(daemon: Daemon): Promise<void> {
-  daemon.signal('SIGINT');
-  await daemon.exit();
-}
-
-/** What each tool call of the round before told the model, in call order. */
 function toolResultsIn(request: ModelRequest | undefined): ToolResult[] {
   return toolResults(request) as ToolResult[];
 }
@@ -56,9 +50,7 @@ function storedMemory(home: string): unknown {
 
 it('memory.character-memory-tool: memory.update adds, replaces and removes entries of notes and user_profile, and a batch whose old_text matches several entries is refused whole, changing nothing', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const say = await converse(wireOf(await startDaemon(home)), 'mira');
 
   model.answer(
@@ -102,9 +94,7 @@ it('memory.character-memory-tool: memory.update adds, replaces and removes entri
 
 it('memory.character-memory-snapshot: a memory she writes is in her system prompt once she starts again', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const first = await startDaemon(home);
   const say = await converse(wireOf(first), 'mira');
 
@@ -113,7 +103,7 @@ it('memory.character-memory-snapshot: a memory she writes is in her system promp
     reply('Noted.'),
   );
   await say('I like tea.', 'tea');
-  await stop(first);
+  await first.stop();
 
   const again = await converse(wireOf(await startDaemon(home)), 'mira');
 

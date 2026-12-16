@@ -4,61 +4,24 @@ import {connector, startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
 import {characterJson, configJson, createHome} from './harness/home.ts';
 import {
+  alice,
+  bob,
+  botsChanged,
   messageFrom,
+  miraAnswers,
+  miraBot,
+  miraOn,
+  presence,
   startTelegramServer,
-  type Account,
+  telegramHome,
   type TelegramBot,
   type TelegramCall,
   type TelegramServer,
 } from './harness/telegram-server.ts';
 import {wireOf} from './harness/wire.ts';
 
-const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
 const novaBot = {token: '555555:nova', id: 555555, username: 'nova_bot'};
-const alice = {id: 4242, first_name: 'Alice'};
-const bob = {id: 5151, first_name: 'Bob', username: 'bob'};
-const miraAnswers = 'Telegram: @mira_bot answers for Mira.';
 
-/** A home where Mira's bot answers, and these accounts are paired. */
-function miraHome(paired: readonly Account[] = []): string {
-  return createHome({
-    'config.json': configJson({
-      connectors: {
-        telegram: {
-          config: {
-            pairedUsers: Object.fromEntries(
-              paired.map(account => [String(account.id), account.first_name]),
-            ),
-          },
-        },
-      },
-    }),
-    'character-data': {
-      mira: {
-        'config.json': configJson({
-          connectors: {telegram: {config: {botToken: miraBot.token}}},
-        }),
-      },
-    },
-  });
-}
-
-/** Mira's bot as health shows it once Telegram said who it is. */
-const miraOn = {
-  target: {scope: 'character', characterId: 'mira'},
-  username: 'mira_bot',
-  state: 'on',
-};
-
-/** Health's connectors: whether the Telegram connector is on the stream, and its bots. */
-function presence(
-  connected: boolean,
-  bots: readonly object[],
-): readonly object[] {
-  return [{id: 'telegram', connected, bots}];
-}
-
-/** Settles on the bot's call of this method at this place among those calls, once it was made. */
 function nthCall(
   telegram: TelegramServer,
   bot: TelegramBot,
@@ -72,7 +35,7 @@ function nthCall(
 }
 
 it('connectors.telegram-retry-after: a message Telegram answers 429 with a retry_after is sent again once that pause is over, and nothing is reported unwritten', async () => {
-  const home = miraHome([alice]);
+  const home = telegramHome([alice]);
 
   await startDaemon(home);
 
@@ -92,13 +55,12 @@ it('connectors.telegram-retry-after: a message Telegram answers 429 with a retry
 
   expect(sent.map(call => call.body['text'])).toEqual([hello, hello]);
   expect((sent[1]?.at ?? 0) - (sent[0]?.at ?? 0)).toBeGreaterThanOrEqual(990);
-  run.signal('SIGINT');
-  expect(await run.exit()).toBe(0);
+  expect(await run.stop()).toBe(0);
   expect(run.stderr()).not.toContain('could not write');
 });
 
 it('connectors.telegram-unreachable: a bot that cannot reach Telegram says so without its token, and gets its messages again once Telegram is back', async () => {
-  const home = miraHome();
+  const home = telegramHome([]);
 
   await startDaemon(home);
 
@@ -178,22 +140,14 @@ it("connectors.telegram-bots-in-health: health says how each of the connector's 
     miraOn,
     {target: {scope: 'character', characterId: 'nova'}, state: 'refused'},
   ];
-  const heard = (connected: boolean, table: readonly object[]) =>
-    watching.next(
-      frameOf('health_changed', {
-        health: {connectors: presence(connected, table)},
-      }),
-    );
-
-  await heard(true, bots);
+  await watching.next(botsChanged(true, bots));
   // Nothing but these fields: no token is among them.
   expect(await wire.health()).toHaveProperty(
     'connectors',
     presence(true, bots),
   );
-  run.signal('SIGINT');
-  await run.exit();
-  await heard(false, []);
+  await run.stop();
+  await watching.next(botsChanged(false, []));
   expect(await wire.connectorBots('telegram', {bots})).toMatchObject({
     status: 'refused',
     reason: 'not_connected',
@@ -202,7 +156,7 @@ it("connectors.telegram-bots-in-health: health says how each of the connector's 
 });
 
 it('connectors.telegram-bots-told-again: the connector tells a daemon started again how its bots stand, once it is back on the stream', async () => {
-  const home = miraHome();
+  const home = telegramHome([]);
   const first = await startDaemon(home);
   const before = await openEvents(first);
   const telegram = await startTelegramServer([miraBot]);
@@ -210,8 +164,7 @@ it('connectors.telegram-bots-told-again: the connector tells a daemon started ag
 
   connector(['--store', home], telegram.env);
   await before.next(frameOf('health_changed', told));
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   const again = await openEvents(await startDaemon(home));
 

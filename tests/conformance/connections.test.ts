@@ -7,14 +7,16 @@ import {sam, startAuthServer, type AuthServer} from './harness/auth-server.ts';
 import {startCatalogServer} from './harness/catalog-server.ts';
 import {inspect, startDaemon, type Daemon} from './harness/daemon.ts';
 import {
+  confirmationId,
+  dataOf,
   frameOf,
   openEvents,
   type Events,
-  type Frame,
 } from './harness/events.ts';
 import {configJson, createHome, snapshot} from './harness/home.ts';
 import {
   calling,
+  rejected,
   reply,
   startModelServer,
   toolResults,
@@ -29,11 +31,9 @@ import {
 } from './harness/responses.ts';
 import {converse, saveConfig, wireOf, type Wire} from './harness/wire.ts';
 
-/** What her app asks the model besides the question, its own instructions and the most it is handed. */
 const instructions =
   'Answer in one sentence.\n\nAnswer in 4096 characters at most.';
 
-/** The ChatGPT plan as a connection her app can sign in with, on Sam's Plus plan. */
 const plan = {
   id: 'chatgpt',
   name: 'ChatGPT Plan',
@@ -49,7 +49,6 @@ const plan = {
   defaultModel: 'gpt-6.1-sol',
 };
 
-/** The OpenAI API as a connection her app can sign in with. */
 const api = {
   id: 'openai',
   name: 'OpenAI API',
@@ -71,14 +70,6 @@ type Connected = {
   readonly home: string;
 };
 
-/**
- * Mira's home and daemon: she thinks with the model server as NVIDIA's,
- * the person goes by Sam and her heartbeat is off; the daemon reaches the
- * model server as the OpenAI API and as a ChatGPT plan's service, and the
- * auth server as OpenAI's sign-in, and `env` besides. The home's settings
- * hold the OpenAI API's key when `key` says so, and the home is signed in
- * to Sam's Plus plan when `plan` says so.
- */
 async function connected(
   linked: {readonly key: boolean; readonly plan: boolean},
   env: Readonly<Record<string, string>> = {},
@@ -119,22 +110,16 @@ async function connected(
   return {model, auth, daemon, wire, events, home};
 }
 
-/** Her taking Asker's `ask` on `question`. */
 function asking(question: string): readonly [string, object] {
   return ['phone_use', {app: 'asker', action: 'ask', input: {question}}];
 }
 
-/** Asker as a client reads it among her apps. */
 async function askerOn(wire: Wire): Promise<Readonly<Record<string, unknown>>> {
   const phone = (await wire.phone('mira')) as {
     readonly apps: readonly Readonly<Record<string, unknown>>[];
   };
 
   return phone.apps.find(app => app['id'] === 'asker') ?? {};
-}
-
-function confirmationId(frame: Frame): string {
-  return (JSON.parse(frame.data ?? '') as {readonly id: string}).id;
 }
 
 it("connections.asked: her app's question is asked through the connection the person signed it in with, by the adapter she would think with on it: the ChatGPT plan, on the home's sign-in, of the best model the plan offers until another is chosen, and the OpenAI API, on the home's key, of the model the person chose; each takes the app's instructions with the most an app is handed, and she reads the model's words", async () => {
@@ -235,7 +220,7 @@ it("connections.ask-to-sign-in: she installs an app that asks a model, its card 
   const turn = say('Get Asker and ask it.', 'sign-in');
   const install = await events.next(frameOf('confirmation_requested'));
   const installPreview = (
-    JSON.parse(install.data ?? '') as {
+    dataOf(install) as {
       readonly request: {readonly preview: {readonly app: object}};
     }
   ).request.preview;
@@ -249,7 +234,7 @@ it("connections.ask-to-sign-in: she installs an app that asks a model, its card 
 
   const denied = await events.next(frameOf('confirmation_requested'));
 
-  expect(JSON.parse(denied.data ?? '')).toMatchObject({
+  expect(dataOf(denied)).toMatchObject({
     request: {
       pluginId: 'phone',
       toolName: 'phone.sign_in',
@@ -350,14 +335,6 @@ it("connections.unasked: her ask to sign in is refused before anyone is asked, e
   );
 
   const say = await converse(wire, 'mira');
-  const refused = (reason: string, message: string) => ({
-    status: 'rejected',
-    pluginId: 'phone',
-    toolName: 'phone.sign_in',
-    reason,
-    message,
-  });
-
   model.answer(
     calling(
       ['phone_sign_in', {app: 'asker'}],
@@ -368,12 +345,18 @@ it("connections.unasked: her ask to sign in is refused before anyone is asked, e
   );
   await say('Sign in, please.', 'none');
   expect(toolResults(model.requests.at(-1))).toEqual([
-    refused(
+    rejected(
+      'phone.sign_in',
       'not_connected',
       "This needs Sam's ChatGPT plan or OpenAI API key, connected in Settings.",
     ),
-    refused('signs_in_to_nothing', 'Clock signs in to nothing.'),
-    refused(
+    rejected(
+      'phone.sign_in',
+      'signs_in_to_nothing',
+      'Clock signs in to nothing.',
+    ),
+    rejected(
+      'phone.sign_in',
       'app_not_found',
       'There is no app "nope" on the phone. Your apps: Messages ("messages"), Clock ("clock"), Calendar ("calendar"), Asker ("asker"), App Store ("store").',
     ),
@@ -395,7 +378,11 @@ it("connections.unasked: her ask to sign in is refused before anyone is asked, e
   );
   await say('Sign in again.', 'already');
   expect(toolResults(model.requests.at(-1)).at(-1)).toEqual(
-    refused('already_signed_in', 'Asker is signed in already.'),
+    rejected(
+      'phone.sign_in',
+      'already_signed_in',
+      'Asker is signed in already.',
+    ),
   );
   expect(events.frames.filter(frameOf('confirmation_requested'))).toEqual([]);
 });

@@ -5,38 +5,48 @@ import {expect, it} from 'vitest';
 
 import {connector, startDaemon} from './harness/daemon.ts';
 import {
+  dataOf,
   frameOf,
   nextMoment,
   openEvents,
   own,
   silent,
   type Events,
-  type Frame,
 } from './harness/events.ts';
 import {
   characterJson,
   configJson,
   createHome,
   level,
+  modelHome,
   needsStood,
   sessionLog,
 } from './harness/home.ts';
 import {
   calling,
+  conversationIn,
   finish,
   headed,
   herself,
   messagesOf,
+  nothing,
   reply,
   startModelServer,
   toolResults,
+  toolsOf,
   visibleReply,
-  type Answer,
-  type ChatMessage,
-  type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
-import {messageFrom, startTelegramServer} from './harness/telegram-server.ts';
+import {
+  alice,
+  bob,
+  botsChanged,
+  homeSettings,
+  messageFrom,
+  miraBot,
+  miraOn,
+  startTelegramServer,
+} from './harness/telegram-server.ts';
 import {
   changeConfig,
   conversationOf,
@@ -47,25 +57,18 @@ import {
   type Wire,
 } from './harness/wire.ts';
 
-/** A minute of her heartbeat, in milliseconds: a quarter of an hour passes in a second and a half. */
 const minute = 100;
-/** A heartbeat of a quarter of an hour, in milliseconds. */
 const heartbeat = 15 * minute;
-/** An hour, in milliseconds. */
 const hour = 60 * minute;
-/** How long the stream is silent before each ping, in milliseconds. */
 const ping = 500;
 const shortened = {PROJECT02_TEST_DURATIONS: `minute=${String(minute)}`};
-/** The minute shortened, and a ping each half second the stream is silent: a clock to outlast a heartbeat by. */
+/** A ping each half second the stream is silent: a clock to outlast a heartbeat by. */
 const pinging = {
   PROJECT02_TEST_DURATIONS: `minute=${String(minute)},ping=${String(ping)}`,
 };
 const mira = {scope: 'character', characterId: 'mira'} as const;
 const nova = {scope: 'character', characterId: 'nova'} as const;
-/** An answer of nothing at all: no text, no call. */
-const nothing: Answer = {chunks: [finish('stop')]};
 
-/** A home where Mira answers through the model server, the person goes by Sam, and her heartbeat is a quarter of an hour. */
 function heartbeatHome(model: ModelServer): string {
   return createHome({
     'config.json': configJson({
@@ -77,14 +80,11 @@ function heartbeatHome(model: ModelServer): string {
   });
 }
 
-/** A daemon at the shortened minute, pinging while its stream is silent, of a home where Mira answers through `model` at the heartbeat she has unless she chooses one, and her world says her needs stood a minute ago as `levels` says; her thread with the person is not open yet, so no moment of hers has begun. */
 async function needing(
   model: ModelServer,
   levels: Readonly<Record<string, object>>,
 ): Promise<{readonly wire: Wire; readonly events: Events}> {
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const daemon = await startDaemon(home, pinging);
   const wire = wireOf(daemon);
 
@@ -92,21 +92,6 @@ async function needing(
   needsStood(home, 'the-port', 'mira', levels);
 
   return {wire, events: await openEvents(daemon)};
-}
-
-function dataOf(frame: Frame | undefined): Record<string, unknown> {
-  return JSON.parse(frame?.data ?? '{}') as Record<string, unknown>;
-}
-
-/** The request's messages after its leading system frames. */
-function conversationIn(
-  request: ModelRequest | undefined,
-): readonly ChatMessage[] {
-  const messages = messagesOf(request);
-
-  return messages.slice(
-    messages.findIndex(message => message.role !== 'system'),
-  );
 }
 
 function momentNote(when: string): RegExp {
@@ -119,7 +104,6 @@ function momentNote(when: string): RegExp {
 const pastMoment =
   /^<time_of_your_own>\nOn [^\n]+, at \d\d:\d\d, nobody had written to you\.\n<\/time_of_your_own>$/u;
 
-/** `answer_later` as she is offered it. */
 const answerLater = {
   type: 'function',
   function: {
@@ -135,14 +119,6 @@ const answerLater = {
     strict: true,
   },
 };
-
-/** The tools a request offered her, in order. */
-function toolsOf(request: ModelRequest | undefined): readonly unknown[] {
-  return (
-    (request?.body as {readonly tools?: readonly unknown[]} | undefined)
-      ?.tools ?? []
-  );
-}
 
 it("heartbeat.moment: after a person's turn and a heartbeat of quiet a turn of her own runs, the model asked with the moment's note last, naming how long ago the person wrote, said running and completed with no line's stamps; another comes a heartbeat after it, and a turn of the person's sets the next one a whole heartbeat ahead", async () => {
   const model = await startModelServer();
@@ -486,8 +462,7 @@ it('heartbeat.person-first: a line that comes while a moment of hers runs is ans
 
 it("heartbeat.setting: off means no moment, each character's heartbeat is her own and the home has none, five minutes unless she has one, a change while she runs applies without a restart, and a value not among the choices is refused", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
     },
@@ -514,7 +489,6 @@ it("heartbeat.setting: off means no moment, each character's heartbeat is her ow
   });
   expect(await hostField(wire, {scope: 'global'}, 'heartbeat')).toBe(undefined);
 
-  // Two of Nova's moments, five minutes apart, and none of Mira's.
   await events.next(own('turn_completed', 'nova'));
   await events.next(own('turn_completed', 'nova'));
   expect(events.frames.filter(own('turn_running', 'mira'))).toEqual([]);
@@ -612,8 +586,7 @@ it('heartbeat.fell-asleep: once she has fallen asleep by herself, worn out, the 
 
 it('heartbeat.not-before-met: a character whose chat was never opened has no moment, the open alone starts her moments, and after a restart with no client opening anything, one whose chat was opened has hers a heartbeat after her start', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
     },
@@ -632,8 +605,7 @@ it('heartbeat.not-before-met: a character whose chat was never opened has no mom
   await events.next(own('turn_completed'));
   expect(events.frames.filter(own('turn_running', 'nova'))).toEqual([]);
 
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   const second = await startDaemon(home, shortened);
   const started = performance.now();
@@ -648,28 +620,9 @@ it('heartbeat.not-before-met: a character whose chat was never opened has no mom
 });
 
 it('heartbeat.telegram: a message of her own that names no app goes in the app the person last wrote in, Telegram, to every paired chat; a moment in which she says nothing sends Telegram nothing, not even typing', async () => {
-  const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
-  const [alice, bob] = [
-    {id: 4242, first_name: 'Alice'},
-    {id: 5151, first_name: 'Bob'},
-  ];
   const model = await startModelServer();
   const home = createHome({
-    'config.json': configJson({
-      project02: model.settings,
-      connectors: {
-        telegram: {
-          config: {
-            pairedUsers: Object.fromEntries(
-              [alice, bob].map(account => [
-                String(account.id),
-                account.first_name,
-              ]),
-            ),
-          },
-        },
-      },
-    }),
+    'config.json': homeSettings([alice, bob], model),
     'character-data': {
       mira: {
         'config.json': configJson({
@@ -685,20 +638,7 @@ it('heartbeat.telegram: a message of her own that names no app goes in the app t
   const telegram = await startTelegramServer([miraBot]);
 
   connector(['--store', home], telegram.env);
-  await events.next(
-    frameOf('health_changed', {
-      health: {
-        connectors: [
-          {
-            id: 'telegram',
-            bots: [
-              {target: {scope: 'character', characterId: 'mira'}, state: 'on'},
-            ],
-          },
-        ],
-      },
-    }),
-  );
+  await events.next(botsChanged(true, [miraOn]));
   // Alice writes in Telegram; a heartbeat after, her first moment is a
   // thought of her own, her second a message.
   model.answer(reply('Tea first.'), reply('I wonder how they are.'), {

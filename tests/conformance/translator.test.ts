@@ -4,13 +4,20 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, own, type Frame} from './harness/events.ts';
+import {
+  dataOf,
+  frameOf,
+  openEvents,
+  own,
+  type Frame,
+} from './harness/events.ts';
 import {characterJson, configJson, createHome} from './harness/home.ts';
 import {
   calling,
   finish,
   headed,
   messagesOf,
+  refused,
   reply,
   startModelServer,
   toolResults,
@@ -22,18 +29,10 @@ import {
 import {responded, saying} from './harness/responses.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 
-/** A minute of her heartbeat, in milliseconds: a quarter of an hour passes in a second and a half. */
 const shortened = {PROJECT02_TEST_DURATIONS: 'minute=100'};
-/** What the person writes, in English. */
 const written = 'Would you like some tea?';
-/** A request the translator's service refuses. */
-const refused: Answer = {
-  status: 400,
-  body: {error: {message: 'No translations today.'}},
-};
 const kana = {scope: 'character', characterId: 'kana'} as const;
 
-/** A home where Kana, whose package says she speaks Japanese and holds the parts of `descriptor` too, answers through `model`, the person goes by Sam beside the home's `settings`, and her heartbeat is a quarter of an hour. */
 function kanaHome(
   model: ModelServer,
   settings: object = {},
@@ -57,7 +56,6 @@ function kanaHome(
   });
 }
 
-/** The translator's instructions, putting a message into another language as `into` says, then saying `notes` of how to put her. */
 function instructions(into: string, notes: readonly string[] = []): string {
   return [
     'You translate one message in a private conversation between two people, Sam and Kana. They write in different languages, and each reads the other through you. Neither of them sees you.',
@@ -68,7 +66,6 @@ function instructions(into: string, notes: readonly string[] = []): string {
   ].join('\n\n');
 }
 
-/** A request to the translator as the model is shown it: its instructions, as `into` and `notes` make them, then `input`. */
 function translating(
   into: string,
   input: string,
@@ -80,7 +77,6 @@ function translating(
   ];
 }
 
-/** Where a request went, under which key, for which model. */
 function asked(request: ModelRequest): object {
   return {
     path: request.path,
@@ -94,16 +90,10 @@ const intoHers =
 const intoTheirs =
   "Put Kana's message into the language Sam writes in, which Sam's newest message shows.";
 
-/** A moment of hers in which she writes `text`. */
 function writes(text: string): Answer {
   return {chunks: [...visibleReply(text), finish('tool_calls')]};
 }
 
-function dataOf(frame: Frame): Record<string, unknown> {
-  return JSON.parse(frame.data ?? '{}') as Record<string, unknown>;
-}
-
-/** The messages the stream committed so far, the person's and hers, as their frames said them. */
 function committed(frames: readonly Frame[]): unknown[] {
   return frames
     .filter(frameOf('chat_message'))

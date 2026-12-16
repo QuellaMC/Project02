@@ -1,6 +1,12 @@
 import {checkAnswer, type Answer} from './schema.ts';
 import type {Address} from './daemon.ts';
-import {frameOf, openEvents, type Events, type Frame} from './events.ts';
+import {
+  dataOf,
+  frameOf,
+  openEvents,
+  type Events,
+  type Frame,
+} from './events.ts';
 import {failure, within} from './wait.ts';
 
 type Decision = 'approved' | 'denied';
@@ -15,7 +21,6 @@ type OpenOutcome =
 
 export type Wire = ReturnType<typeof wireOf>;
 
-/** A line as a client sends it. */
 export type Line = {
   readonly conversationId: string;
   readonly text: string;
@@ -23,14 +28,8 @@ export type Line = {
   readonly clientMessageId: string;
 };
 
-/**
- * The daemon's verbs, one method each, answering the outcome as the daemon
- * sent it, held to the contract's definition of it.
- * A status other than 200 is a failure that names it: a domain outcome
- * always comes with a 200.
- */
+/** A domain outcome always comes with a 200: any other status is a failure that names it. */
 export function wireOf(daemon: Address) {
-  // A body is sent as JSON, and a file as the file holds it.
   const call = (
     method: 'GET' | 'POST' | 'DELETE',
     path: string,
@@ -71,7 +70,6 @@ export function wireOf(daemon: Address) {
   const segment = encodeURIComponent;
 
   return {
-    /** The daemon these verbs reach. */
     address: daemon,
     health: () => call('GET', '/api/health', 'GatewayHealth'),
     start: (characterId: string) =>
@@ -323,12 +321,7 @@ function query(fields: Readonly<Record<string, string | number>>): string {
   return search === '' ? '' : `?${search}`;
 }
 
-/**
- * A conversation with the character, once it is ready: a line sent as the
- * page sends it, with all but its text and its client message id filled
- * in, answered as `sender` answers it. The start joins the boot the daemon
- * began itself and answers when it settles.
- */
+/** The start joins the boot the daemon began itself and answers when it settles. */
 export async function converse(
   wire: Wire,
   characterId: string,
@@ -405,11 +398,6 @@ function turnOf(events: Events, ended: Frame, line: Line): unknown {
   return {...dataOf(ended), messages};
 }
 
-function dataOf(frame: Frame): Record<string, unknown> {
-  return JSON.parse(frame.data ?? '') as Record<string, unknown>;
-}
-
-/** The direct conversation of a running character, as an open answers it. */
 export async function conversationOf(
   wire: Wire,
   characterId: string,
@@ -425,10 +413,6 @@ export async function conversationOf(
   return opened;
 }
 
-/**
- * One change sent as a settings page sends it: against the fingerprint the
- * target's view hands out now. Answers the outcome as the daemon sent it.
- */
 export async function changeConfig(
   wire: Wire,
   target: Parameters<Wire['configView']>[0],
@@ -445,7 +429,6 @@ export async function changeConfig(
   });
 }
 
-/** A host field as the target's view shows it, if the view has it. */
 export async function hostField(
   wire: Wire,
   target: Parameters<Wire['configView']>[0],
@@ -458,7 +441,6 @@ export async function hostField(
   return view.project02.find(field => field.name === name);
 }
 
-/** One change as a page sends it; a change not applied is a failure that names the outcome. */
 export async function saveConfig(
   wire: Wire,
   target: Parameters<Wire['configView']>[0],

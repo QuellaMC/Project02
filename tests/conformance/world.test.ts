@@ -3,13 +3,15 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {startDaemon, type Daemon} from './harness/daemon.ts';
+import {startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents, own} from './harness/events.ts';
 import {
   characterJson,
   configJson,
   createHome,
+  journal,
   level,
+  modelHome,
   needsStood,
   passageMd,
   pluginJs,
@@ -19,13 +21,15 @@ import {
   calling,
   herself,
   messagesOf,
+  refused,
   reply,
   startModelServer,
   systemLines,
+  toolNames,
   toolResults,
   whatCameBack,
   whatSheRead,
-  type Answer,
+  whereShe,
   type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
@@ -37,22 +41,17 @@ import {
   type Wire,
 } from './harness/wire.ts';
 
-/** How her note ends while she is awake, naming what she goes, makes, uses, starts something and sleeps with. */
 const how =
   'To go, world.go; to make something where you are, world.make; to use something that is here, world.use; to say what you start doing, world.do; to go to sleep, world.sleep.';
 
-/** How her note ends while she sleeps. */
 const howAsleep =
   'To go, world.go; to make something where you are, world.make; to use something that is here, world.use; to say what you start doing, world.do. Any of them wakes you.';
 
-/** Where else her note says she can go from the flat of Mira's world. */
 const fromTheFlat =
   'From here you can go to The Studio ("studio") or The Bakery ("bakery"), or somewhere else.';
 
-/** What is in the flat of Mira's world before anyone changes it, as her note says it. */
 const inTheFlat = 'Kitchen table; Tin of pencils; Teapot (drink); Bed; Bike';
 
-/** A world as a client reads it, as far as these tests look into it. */
 type Seen = {
   readonly name: Words;
   readonly places: readonly {
@@ -67,19 +66,16 @@ type Seen = {
   readonly journal: readonly unknown[];
 };
 
-/** A name or a note of a world as a client reads it: as the world has it, and the person's form beside it. */
 type Words = {
   readonly text: string;
   readonly written?: string;
   readonly translation?: string;
 };
 
-/** The world a character lives in, Mira unless another is named, as a client reads it. */
 async function worldOf(wire: Wire, characterId = 'mira'): Promise<Seen> {
   return (await wire.world(characterId)) as Seen;
 }
 
-/** What a place of a world holds, as a client reads it. */
 function thingsIn(
   world: Seen,
   place: string,
@@ -87,14 +83,6 @@ function thingsIn(
   return world.places.find(held => held.id === place)?.things ?? [];
 }
 
-/** A fresh home where Mira answers through `model`. */
-function miraHome(model: ModelServer): string {
-  return createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
-}
-
-/** The world Juno lives in, whose package is in the home: a kitchen with a kettle in it, and a garden. */
 const yard = {
   id: 'the-yard',
   name: 'The Yard',
@@ -113,17 +101,10 @@ const yard = {
   ],
 };
 
-async function stop(daemon: Daemon): Promise<void> {
-  daemon.signal('SIGINT');
-  await daemon.exit();
-}
-
-/** The yard's package, as a home's `worlds` folder holds it. */
 const yardPackage = {
   'the-yard': {'project02.world.json': worldJson(yard)},
 };
 
-/** A plugin of the yard's that tells her it is raining, naming her and the place she is in. */
 const rain = pluginJs(
   'rain',
   'The Rain',
@@ -132,7 +113,6 @@ const rain = pluginJs(
     '}',
 );
 
-/** What is known about the yard: four passages, in the order of their files' names, the first of two paragraphs. */
 const yardLore = {
   'bench.md': passageMd(
     'The Bench',
@@ -156,10 +136,8 @@ const yardLore = {
   ),
 };
 
-/** A home where its characters answer through `model`, Juno among them, who lives in the yard, and Zeta, whose package names no world. */
 function yardHome(model: ModelServer): string {
-  return createHome({
-    'config.json': configJson({project02: model.settings}),
+  return modelHome(model, {
     characters: {
       juno: {
         'project02.character.json': characterJson('juno', 'Juno', {
@@ -172,10 +150,8 @@ function yardHome(model: ModelServer): string {
   });
 }
 
-/** A home where its characters answer through `model`, Juno and Nell among them, whose packages both name the yard, and Zeta, whose package names no world. */
 function togetherHome(model: ModelServer): string {
-  return createHome({
-    'config.json': configJson({project02: model.settings}),
+  return modelHome(model, {
     characters: {
       juno: {
         'project02.character.json': characterJson('juno', 'Juno', {
@@ -193,11 +169,9 @@ function togetherHome(model: ModelServer): string {
   });
 }
 
-/** What her note says of the yard's garden, before how she acts, to one there with nobody. */
 const aloneInTheGarden =
   '- You are in The Garden. Here: Bench; Apple tree. From here you can go to The Kitchen ("kitchen"), or somewhere else.';
 
-/** Who lives in the world `characterId` lives in, each with the place she is in, as a client reads it. */
 async function whoIsWhere(
   wire: Wire,
   characterId: string,
@@ -212,37 +186,15 @@ async function whoIsWhere(
   return world.characters.map(({id, place}) => `${id} in ${place}`);
 }
 
-/** The note on where she is that a request showed her, none when it showed none. */
-function whereShe(request: ModelRequest | undefined): string | undefined {
-  return systemLines(request).find(line => line.startsWith('- You are in '));
-}
-
-function toolNames(request: ModelRequest | undefined): readonly string[] {
-  return (
-    request?.body as {
-      readonly tools: readonly {readonly function: {readonly name: string}}[];
-    }
-  ).tools.map(tool => tool.function.name);
-}
-
-/** A document of the world `world` keeps in the home. */
 function worldFile(home: string, world: string, path: string): unknown {
   return JSON.parse(
     readFileSync(join(home, 'world-data', world, path), 'utf8'),
   ) as unknown;
 }
 
-/** What the journal of the world `world` says happened, in order. */
-function journal(home: string, world: string): unknown[] {
-  return readFileSync(join(home, 'world-data', world, 'journal.jsonl'), 'utf8')
-    .trimEnd()
-    .split('\n')
-    .map(line => JSON.parse(line) as unknown);
-}
-
 it('world.told: in a fresh home, Mira is told from her first turn where she is in the world her package brings, what is there and where else she can go, and the home keeps that world, apart from her data', async () => {
   const model = await startModelServer();
-  const home = miraHome(model);
+  const home = modelHome(model);
   const say = await converse(wireOf(await startDaemon(home)), 'mira');
 
   model.answer(reply('hi.'));
@@ -314,8 +266,7 @@ it('world.from-her-file: a character whose file held her world inside it, as fil
 
 it("world.plugins-tell: what a plugin of her world tells her, which may name her and the place she is in, comes to her as something she read, and her world's notes are as they were; a plugin whose telling fails tells her nothing, and her turn goes on", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       juno: {
         'project02.character.json': characterJson('juno', 'Juno', {
@@ -364,8 +315,7 @@ it("world.plugins-tell: what a plugin of her world tells her, which may name her
 it("world.plugins-move: a plugin of her world begins at the first read of it, her turn's, and sets a ring due then, which rings and puts a trout where she is: she is told of it as of any new thing, and the stream says her world changed before her turn ends; the person's look finds it from the plugin by name, with the journal's line; and when she eats it, her tool call reads what the plugin answers", async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
+    modelHome(model, {
       characters: {
         juno: {
           'project02.character.json': characterJson('juno', 'Juno', {
@@ -457,8 +407,7 @@ it("world.plugins-move: a plugin of her world begins at the first read of it, he
 it('world.plugins-wake: with her heartbeat off, a ring for everyone of a plugin of her world that says it wakes her comes due, and she takes the moment her heartbeat gives her, in its words, the model sent what the plugin tells her then; the ring of a plugin that does not say it wakes her passes and she takes none, and it rings at the next read of her world, that of her next moment, which a ring for her alone begins', async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
+    modelHome(model, {
       characters: {
         juno: {
           'project02.character.json': characterJson('juno', 'Juno', {
@@ -535,8 +484,7 @@ it('world.plugins-wake: with her heartbeat off, a ring for everyone of a plugin 
 
 it("world.plugins-added: a plugin's file the person chooses for her world is shown first, and that changes nothing; added, her world lists it after the plugins it comes with, as the person's to remove, and she is told its line on her next turn; a file of the id of a plugin her world comes with, and one that holds no plugin, are refused in a sentence; removed, it tells her nothing more, what it kept is gone, and a thing it left is still there as the world's own", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
+  const home = modelHome(model, {
     characters: {
       juno: {
         'project02.character.json': characterJson('juno', 'Juno', {
@@ -791,7 +739,7 @@ it('world.restart: her world is as she left it after the daemon restarts: where 
     reply('Made you something.'),
   );
   await sayFirst('What are you doing?', 'doing');
-  await stop(first);
+  await first.stop();
 
   const say = await converse(wireOf(await startDaemon(home)), 'juno');
 
@@ -907,10 +855,8 @@ it("world.sleep: she goes to sleep where she is: her next turn's note says she i
   ]);
 });
 
-/** A home where Juno answers through `model`, living in the yard, her package saying she has needs: hunger and tiredness, and a sweet tooth of her own. */
 function sweetHome(model: ModelServer): string {
-  return createHome({
-    'config.json': configJson({project02: model.settings}),
+  return modelHome(model, {
     characters: {
       juno: {
         'project02.character.json': characterJson('juno', 'Juno', {
@@ -964,7 +910,7 @@ it('world.needs: she is told each of her needs that is at a little or more, in t
 
 it('world.eats: she eats food she made, which eases her hunger: her next note says nothing of hunger and one less of it left, and once she eats the last of it, it is gone from its place', async () => {
   const model = await startModelServer();
-  const home = miraHome(model);
+  const home = modelHome(model);
   const wire = wireOf(await startDaemon(home));
   const say = await converse(wire, 'mira');
 
@@ -1109,7 +1055,7 @@ it('world.needs-read: the person reads her needs as they stand: whether they are
 
 it("world.needs-set: the person switches her needs off and on, and sets the speed one grows at: each answer says so, as her world's file keeps it, and while they are off she is told nothing of them", async () => {
   const model = await startModelServer();
-  const home = miraHome(model);
+  const home = modelHome(model);
   const wire = wireOf(await startDaemon(home));
   const say = await converse(wire, 'mira');
   const kept = () => worldFile(home, 'the-port', 'world.json');
@@ -1162,7 +1108,7 @@ it('world.needs-refused: her needs are refused plainly, read or set, for a chara
 
 it("world.view: in a fresh home a client reads Mira's world as it stands: its places in their order, each with the things her package brings in theirs, from the world itself and seen by nobody, Mira at its first place, an empty journal, the kinds a thing can be left as, and no plugin and no lore, as its package brings neither; with no translator between her and the person, each name is as her package wrote it and no model is asked", async () => {
   const model = await startModelServer();
-  const wire = wireOf(await startDaemon(miraHome(model)));
+  const wire = wireOf(await startDaemon(modelHome(model)));
   const fromTheWorld = (name: string, icon: string, tint: string) => ({
     id: expect.any(String) as string,
     name: {text: name},
@@ -1260,7 +1206,7 @@ it("world.view: in a fresh home a client reads Mira's world as it stands: its pl
 
 it('world.left: the person leaves Mira a thing with a note, which is in the view from the person and seen by nobody, and nothing tells her: no moment of hers begins and nothing is sent to her; her next turn in the flat her note says it once, as not there before, with the note, and the view then says she has seen it; the turn after, her note says it as one of the things there', async () => {
   const model = await startModelServer();
-  const wire = wireOf(await startDaemon(miraHome(model)));
+  const wire = wireOf(await startDaemon(modelHome(model)));
   const say = await converse(wire, 'mira');
   const honey = {
     id: expect.any(String) as string,
@@ -1316,7 +1262,7 @@ it('world.left: the person leaves Mira a thing with a note, which is in the view
 
 it('world.left-enough: the person leaves her food enough for a number of times, which the view gives with how many are left, and her using it takes one; a number of times for a thing of another kind is refused in a sentence', async () => {
   const model = await startModelServer();
-  const wire = wireOf(await startDaemon(miraHome(model)));
+  const wire = wireOf(await startDaemon(modelHome(model)));
   const say = await converse(wire, 'mira');
   const biscuits = {name: 'Biscuits', kind: 'food', place: 'flat', enough: 3};
 
@@ -1341,7 +1287,7 @@ it('world.left-enough: the person leaves her food enough for a number of times, 
 
 it('world.found: a thing the person left where she is not is nothing her note says; going there, the answer of her going says it is new and gives its note, which using it gives again, and the view says she has seen it', async () => {
   const model = await startModelServer();
-  const wire = wireOf(await startDaemon(miraHome(model)));
+  const wire = wireOf(await startDaemon(modelHome(model)));
   const say = await converse(wire, 'mira');
 
   await wire.leaveThing('mira', {
@@ -1388,7 +1334,7 @@ it('world.found: a thing the person left where she is not is nothing her note sa
 
 it("world.removed: the person removes a thing of the world's own by its id: it is gone from the view and from what she is told, and the journal says the person removed it", async () => {
   const model = await startModelServer();
-  const wire = wireOf(await startDaemon(miraHome(model)));
+  const wire = wireOf(await startDaemon(modelHome(model)));
   const say = await converse(wire, 'mira');
   const teapot = thingsIn(await worldOf(wire), 'flat').find(
     thing => thing.name.text === 'Teapot',
@@ -1487,7 +1433,7 @@ it('world.place-removed: the person removes a place her world did not come with 
 
 it("world.changed: the stream says the world is to be read again, naming it, after each call of hers to its tools that came back accepted and each change of the person's, to it or to her needs, and after none that was refused", async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(miraHome(model));
+  const daemon = await startDaemon(modelHome(model));
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const say = await converse(wire, 'mira');
@@ -1752,7 +1698,6 @@ it('world.refused: what is not done in a world is refused in a sentence: a chara
   });
 });
 
-/** The world Kana lives in, in her language: a room with a bed and tofu in it, and a café. */
 const minato = {
   id: 'minato',
   name: '港町',
@@ -1768,7 +1713,6 @@ const minato = {
   ],
 };
 
-/** What is known about Minato, in Kana's language: its café, and its tofu, which the world calls by its name in Latin letters. */
 const minatoLore = {
   'kissa.md': passageMd(
     '喫茶店',
@@ -1782,12 +1726,11 @@ const minatoLore = {
   ),
 };
 
-/** The names of Kana's world in English, in the order a request lists the Japanese: the world's, then each place's and its things'. */
+/** In the order a request lists the Japanese: the world's, then each place's and its things'. */
 const inEnglish = reply(
   JSON.stringify(['The Harbour Town', 'The Room', 'Bed', 'Tofu', 'The Café']),
 );
 
-/** What the person leaves Kana, as they wrote it. */
 const honey = {
   name: 'A jar of honey',
   kind: 'food',
@@ -1795,13 +1738,6 @@ const honey = {
   note: 'For your toast.',
 };
 
-/** A request the translator's service refuses. */
-const refused: Answer = {
-  status: 400,
-  body: {error: {message: 'No translations today.'}},
-};
-
-/** A home where Kana, whose package says she speaks Japanese, lives in Minato, which comes with its lore, and notes how one word of hers is put, answers through `model`, the person going by Sam and choosing no language of theirs; with the packages of `others`, by character id, and the yard's for them to live in. */
 function kanaHome(
   model: ModelServer,
   others: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
@@ -1827,7 +1763,6 @@ function kanaHome(
   });
 }
 
-/** What Kana's translator is told when it puts words of her world into another language as `into` says, with `notes` on how some of her words are put. */
 function wordsInstructions(into: string, notes: string): string {
   return [
     "You translate words of the world Kana lives in: names of places and of the things in them, notes left with things, and what Kana says she is doing. Sam and Kana write in different languages, and each reads the other's words through you. Neither of them sees you.",
@@ -1838,12 +1773,10 @@ function wordsInstructions(into: string, notes: string): string {
   ].join('\n\n');
 }
 
-/** What the translator reads: the words, as a JSON array a line each. */
 function wordsInput(words: readonly string[]): string {
   return `The words to translate:\n\n${JSON.stringify(words, null, 2)}`;
 }
 
-/** Whether a request was one of hers, which offers her tools, and not her translator's. */
 function isHers(request: ModelRequest): boolean {
   return (request.body as {readonly tools?: unknown}).tools !== undefined;
 }
@@ -2113,8 +2046,7 @@ it("world.lore: a passage of her world's lore comes back to her whole, its parag
   const model = await startModelServer();
   const wire = wireOf(
     await startDaemon(
-      createHome({
-        'config.json': configJson({project02: model.settings}),
+      modelHome(model, {
         characters: {
           juno: {
             'project02.character.json': characterJson('juno', 'Juno', {

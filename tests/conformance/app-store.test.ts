@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {
+  at,
   entryOf,
   fileOf,
   lookup,
@@ -14,91 +15,26 @@ import {
 } from './harness/apps.ts';
 import {startCatalogServer} from './harness/catalog-server.ts';
 import {startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Frame} from './harness/events.ts';
-import {configJson, createHome} from './harness/home.ts';
+import {confirmationId, dataOf, frameOf, openEvents} from './harness/events.ts';
+import {installedHome, phoneData} from './harness/home.ts';
 import {exchange, jsonFrom} from './harness/http.ts';
 import {
   calling,
-  messagesOf,
+  rejected,
   reply,
   startModelServer,
+  systemLines,
+  toolNames,
   toolResults,
-  type ModelRequest,
-  type ModelServer,
 } from './harness/model-server.ts';
 import {converse, saveConfig, wireOf} from './harness/wire.ts';
 
 const mira = {scope: 'character', characterId: 'mira'} as const;
 
-/** A home where Mira answers through `model`, the person goes by Sam, her heartbeat is off, and `installed` is on her phone from the store, as her phone keeps an app installed. */
-function storeHome(model: ModelServer, ...installed: readonly App[]): string {
-  const listed = installed.map(({manifest}) => ({
-    id: manifest.id,
-    name: manifest.name,
-    summary: manifest.summary,
-    version: manifest.version,
-    icon: manifest.icon,
-    tint: manifest.tint,
-    wakes: manifest.wakes,
-    views: manifest.views,
-    opensOn: manifest.opensOn,
-    source: 'catalog',
-  }));
-
-  return createHome({
-    'config.json': configJson({
-      project02: {...model.settings, userDisplayName: 'Sam'},
-    }),
-    'character-data': {
-      mira: {
-        'config.json': configJson({project02: {heartbeat: 'off'}}),
-        'plugin-data': {
-          phone: {
-            'installed.json': JSON.stringify({apps: listed}),
-            apps: Object.fromEntries(
-              installed.map(app => [`${app.manifest.id}.txt`, fileOf(app)]),
-            ),
-          },
-        },
-      },
-    },
-  });
-}
-
-/** Where her phone keeps its files, in Mira's data. */
-function phoneData(home: string): string {
-  return join(home, 'character-data', 'mira', 'plugin-data', 'phone');
-}
-
-/** `app` at `version`, the rest of it as it is. */
-function at(app: App, version: string): App {
-  return {...app, manifest: {...app.manifest, version}};
-}
-
-/** The ids of her apps, as a client reads her phone. */
 function appsOf(phone: unknown): readonly string[] {
   return (phone as {readonly apps: readonly {readonly id: string}[]}).apps.map(
     app => app.id,
   );
-}
-
-/** The lines of the system messages the model was shown. */
-function systemLines(request: ModelRequest | undefined): readonly string[] {
-  return messagesOf(request)
-    .filter(message => message.role === 'system')
-    .flatMap(message => String(message.content).split('\n'));
-}
-
-function toolNames(request: ModelRequest | undefined): readonly string[] {
-  return (
-    request?.body as {
-      readonly tools: readonly {readonly function: {readonly name: string}}[];
-    }
-  ).tools.map(tool => tool.function.name);
-}
-
-function confirmationId(frame: Frame): string {
-  return (JSON.parse(frame.data ?? '') as {readonly id: string}).id;
 }
 
 it('store.look-through: before she opens the App Store a look at it says so; her note names it; her opening it reads the catalog and lists its apps, each with whether it is on her phone; show_app answers what one is and may do and turns her phone to its page, which a client reads as what she has in front without a request reaching the catalog; with the catalog out of reach her open says so, the store still shows what it showed, and the Clock still opens', async () => {
@@ -109,7 +45,7 @@ it('store.look-through: before she opens the App Store a look at it says so; her
   publish(catalog, [reminders], [notes]);
 
   const daemon = await startDaemon(
-    storeHome(model, quiet('notes', 'Notes', '1.0.0')),
+    installedHome(model, quiet('notes', 'Notes', '1.0.0')),
     catalog.env,
   );
   const wire = wireOf(daemon);
@@ -253,7 +189,7 @@ it('store.install-approved: phone_install asks the person first, its preview say
 
   publish(catalog, [reminders]);
 
-  const daemon = await startDaemon(storeHome(model), catalog.env);
+  const daemon = await startDaemon(installedHome(model), catalog.env);
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const say = await converse(wire, 'mira');
@@ -272,7 +208,7 @@ it('store.install-approved: phone_install asks the person first, its preview say
   const turn = say('Get a reminders app.', 'get');
   const asked = await events.next(frameOf('confirmation_requested'));
 
-  expect(JSON.parse(asked.data ?? '')).toMatchObject({
+  expect(dataOf(asked)).toMatchObject({
     characterId: 'mira',
     request: {
       pluginId: 'phone',
@@ -377,18 +313,10 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
     [broken, entryOf(broken, 'another file')],
   );
 
-  const daemon = await startDaemon(storeHome(model, notes), catalog.env);
+  const daemon = await startDaemon(installedHome(model, notes), catalog.env);
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const say = await converse(wire, 'mira');
-  const refused = (reason: string, message: string) => ({
-    status: 'rejected',
-    pluginId: 'phone',
-    toolName: 'phone.install',
-    reason,
-    message,
-  });
-
   model.answer(
     calling(['phone_install', {app: 'lookup'}]),
     reply('Never mind.'),
@@ -397,7 +325,7 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   const denied = say('Get lookup.', 'denied');
   const asked = await events.next(frameOf('confirmation_requested'));
 
-  expect(JSON.parse(asked.data ?? '')).toMatchObject({
+  expect(dataOf(asked)).toMatchObject({
     request: {
       preview: {
         kind: 'phone_app_install',
@@ -415,7 +343,8 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   });
   await denied;
   expect(toolResults(model.requests.at(-1))).toEqual([
-    refused(
+    rejected(
+      'phone.install',
       'approval_denied',
       'Sam said no to "phone.install", so nothing was done.',
     ),
@@ -440,23 +369,31 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   );
   await say('Get anything.', 'anything');
   expect(toolResults(model.requests.at(-1)).slice(1)).toEqual([
-    refused(
+    rejected(
+      'phone.install',
       'not_in_store',
       'There is no app "weather" in the App Store. Its apps: Lookup ("lookup"), Notes ("notes"), Broken ("broken").',
     ),
-    refused(
+    rejected(
+      'phone.install',
       'comes_with_phone',
       'Clock comes with your phone: there is nothing to install.',
     ),
-    refused(
+    rejected(
+      'phone.install',
       'comes_with_phone',
       'App Store comes with your phone: there is nothing to install.',
     ),
-    refused(
+    rejected(
+      'phone.install',
       'app_not_as_listed',
       'Broken in the App Store does not match its listing, so it cannot be installed.',
     ),
-    refused('already_installed', 'Notes 1.0.0 is on your phone already.'),
+    rejected(
+      'phone.install',
+      'already_installed',
+      'Notes 1.0.0 is on your phone already.',
+    ),
   ]);
   expect(events.frames.filter(frameOf('confirmation_requested'))).toHaveLength(
     1,
@@ -490,7 +427,7 @@ it("store.catalog: the App Store's catalog for the person lists each app as its 
   publish(catalog, [reminders], [quiet('notes', 'Notes', '1.1.0')]);
 
   const daemon = await startDaemon(
-    storeHome(model, quiet('notes', 'Notes', '1.0.0')),
+    installedHome(model, quiet('notes', 'Notes', '1.0.0')),
     catalog.env,
   );
   const wire = wireOf(daemon);
@@ -544,7 +481,7 @@ it('store.person-gives: the person gives her an app of the App Store and nobody 
 
   publish(catalog, [reminders]);
 
-  const daemon = await startDaemon(storeHome(model), catalog.env);
+  const daemon = await startDaemon(installedHome(model), catalog.env);
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const say = await converse(wire, 'mira');
@@ -612,7 +549,7 @@ it("store.from-a-file: the person adds an app from a file nobody read: its previ
   publish(catalog, [quiet('notes', 'Notes', '1.0.0')]);
 
   const daemon = await startDaemon(
-    storeHome(model, quiet('notes', 'Notes', '1.0.0')),
+    installedHome(model, quiet('notes', 'Notes', '1.0.0')),
     catalog.env,
   );
   const wire = wireOf(daemon);
@@ -693,7 +630,7 @@ it("store.from-a-file: the person adds an app from a file nobody read: its previ
 
 it('store.remove: the person removes an app installed on her phone: it is gone from her phone with what it kept and its rings, and her home screen is in front where she had it, so added again it comes back new; the Clock, the App Store and an app not on her phone are each refused in a sentence', async () => {
   const model = await startModelServer();
-  const home = storeHome(model, reminders);
+  const home = installedHome(model, reminders);
   const phone = phoneData(home);
 
   writeFileSync(

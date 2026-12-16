@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {startDaemon} from './harness/daemon.ts';
-import {configJson, createHome, snapshot} from './harness/home.ts';
+import {modelHome, snapshot} from './harness/home.ts';
 import {
   calling,
   messagesOf,
@@ -15,9 +15,7 @@ import {converse, wireOf} from './harness/wire.ts';
 
 it('plugins.character-state-patch: a state patch in her own words shows in her next prompt as she wrote it, after a restart too, while one its input schema refuses never reaches the plugin: the model is told which field, the turn goes on to its reply, and her state stays as it was', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const daemon = await startDaemon(home);
   const say = await converse(wireOf(daemon), 'mira');
   const state = join(
@@ -54,8 +52,7 @@ it('plugins.character-state-patch: a state patch in her own words shows in her n
     message: expect.stringContaining('"mood"') as string,
   });
   expect(snapshot(state)).toEqual(kept);
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
 
   const again = await converse(wireOf(await startDaemon(home)), 'mira');
 

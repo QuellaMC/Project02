@@ -1,44 +1,30 @@
-/**
- * Telegram's Bot API on loopback, standing in for api.telegram.org: the
- * connector's environment points it here, and it answers the methods the
- * connector calls by Telegram's envelope and its server's rules — a long
- * poll waits for updates or its timeout, a message's id is unique only
- * within its chat, an edit that changes nothing is a 400 — keeping every
- * call, the refused ones too, with the moment it came.
- */
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from 'node:http';
+import type {IncomingMessage, ServerResponse} from 'node:http';
 import {text} from 'node:stream/consumers';
 
-import {servedOnLoopback} from './server.ts';
+import {frameOf, type Frame} from './events.ts';
+import {configJson, createHome} from './home.ts';
+import {served} from './server.ts';
 import {attachEvidence, observed} from './wait.ts';
 
 export type TelegramCall = {
   readonly token: string;
   readonly method: string;
   readonly body: Readonly<Record<string, unknown>>;
-  /** When it reached the server, by the monotonic clock. */
   readonly at: number;
-  /** The id Telegram gave the message the call sent, numbered from one in its chat; none for a call that sent none. */
+  /** Unique only within its chat, as Telegram numbers them. */
   readonly messageId: number | undefined;
 };
 
-/** An update as Telegram's wire carries it. */
 export type TelegramUpdate = Readonly<Record<string, unknown>> & {
   readonly update_id: number;
 };
 
-/** A bot as Telegram knows it: its token, and who it is. */
 export type TelegramBot = {
   readonly token: string;
   readonly id: number;
   readonly username: string;
 };
 
-/** A Telegram account, as an update names its sender. */
 export type Account = {
   readonly id: number;
   readonly first_name: string;
@@ -46,30 +32,23 @@ export type Account = {
 };
 
 export type TelegramServer = {
-  /** The connector's environment that points it here, in Telegram's place. */
   readonly env: {readonly PROJECT02_TEST_TELEGRAM_API: string};
-  /** Queues the updates and hands them to the poll waiting on the token. */
   readonly push: (token: string, ...updates: readonly TelegramUpdate[]) => void;
-  /** Every call on the token, of the method when one is named, in order, the refused ones too. */
   readonly calls: (token: string, method?: string) => readonly TelegramCall[];
-  /** Settles on what `find` finds in the token's calls, as soon as they hold it. */
   readonly called: <T>(
     token: string,
     find: (calls: readonly TelegramCall[]) => T | undefined,
   ) => Promise<T>;
-  /** Settles once the token's bot has written these words in the chat, sent or edited. */
   readonly shows: (
     token: string,
     chatId: number,
     words: string,
   ) => Promise<void>;
-  /** The next call on the token — of `method`, when one is named — answers 429 with `retry_after`. */
   readonly throttle: (
     token: string,
     retryAfterSeconds: number,
     method?: string,
   ) => void;
-  /** Telegram out of reach: every call, a waiting poll's too, is dropped unanswered until `back`. */
   readonly away: () => void;
   readonly back: () => void;
 };
@@ -78,21 +57,17 @@ type Bot = {
   readonly id: number;
   readonly username: string;
   updates: TelegramUpdate[];
-  /** Each sent message's text and keyboard, by chat and message id. */
   readonly contents: Map<string, string>;
-  /** The id of the last message sent in each chat. */
   readonly lastMessageIds: Map<string, number>;
   throttled:
     | {readonly retryAfterSeconds: number; readonly method: string | undefined}
     | undefined;
-  /** Answers the poll waiting on this token, if one is. */
   endWaitingPoll: (() => void) | undefined;
 };
 
 const notModifiedDescription =
   'Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message';
 
-/** The stand-in, knowing these bots. */
 export async function startTelegramServer(
   known: readonly TelegramBot[] = [],
 ): Promise<TelegramServer> {
@@ -193,13 +168,7 @@ export async function startTelegramServer(
         refuse(response, 404, 'Not Found');
     }
   };
-  const server = createServer((request, response) => {
-    // A request that broke off has nobody left to answer.
-    respond(request, response).catch(() => {
-      request.socket.destroy();
-    });
-  });
-  const port = await servedOnLoopback(server);
+  const {server, port} = await served(respond);
 
   attachEvidence(
     () =>
@@ -263,7 +232,6 @@ export async function startTelegramServer(
   };
 }
 
-/** What a bot wrote in one chat, sent or edited, in order. */
 export function textsIn(
   calls: readonly TelegramCall[],
   chatId: number,
@@ -279,11 +247,6 @@ export function textsIn(
 
 let lastUpdateId = 0;
 
-/**
- * A message from an account as Telegram's wire carries it: in its private
- * chat with the bot unless another chat is named, and a sticker when it
- * has no text.
- */
 export function messageFrom(
   account: Account,
   messageId: number,
@@ -309,7 +272,6 @@ export function messageFrom(
   };
 }
 
-/** A press of a button on one of a bot's messages in the account's chat. */
 export function pressOn(
   account: Account,
   messageId: number,
@@ -333,11 +295,7 @@ export function pressOn(
   };
 }
 
-/**
- * Answers at once when updates wait past the offset; otherwise waits for
- * one, for `timeout` seconds. An offset confirms every update before it,
- * which Telegram then forgets.
- */
+/** An offset confirms every update before it, which Telegram then forgets. */
 async function answerPoll(
   bot: Bot,
   fields: Readonly<Record<string, unknown>>,
@@ -358,7 +316,6 @@ async function answerPoll(
   envelope(response, 200, {ok: true, result: pending()});
 }
 
-/** Ends at the timeout, at an update, or once the poller hung up. */
 function waitForUpdates(
   bot: Bot,
   timeoutSeconds: number,
@@ -382,7 +339,6 @@ function waitForUpdates(
   });
 }
 
-/** Records a sent or edited message; an edit that changes nothing is Telegram's 400. */
 function answerMessage(
   bot: Bot,
   fields: Readonly<Record<string, unknown>>,
@@ -429,7 +385,6 @@ function refuse(
   envelope(response, code, {ok: false, error_code: code, description});
 }
 
-/** An answer in Telegram's envelope, unless the poller hung up waiting for it. */
 function envelope(response: ServerResponse, status: number, body: object) {
   if (response.socket?.destroyed === false) {
     response
@@ -464,4 +419,65 @@ function describeCall({token, method, body, at}: TelegramCall): string {
       ? [JSON.stringify(words.length > 80 ? `${words.slice(0, 80)}…` : words)]
       : []),
   ].join(' ');
+}
+
+export const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
+export const homeBot = {token: '123456:home', id: 123456, username: 'home_bot'};
+export const alice = {id: 4242, first_name: 'Alice'};
+export const bob = {id: 5151, first_name: 'Bob', username: 'bob'};
+export const miraAnswers = 'Telegram: @mira_bot answers for Mira.';
+export const miraOn = {
+  target: {scope: 'character', characterId: 'mira'},
+  username: 'mira_bot',
+  state: 'on',
+};
+
+export function pairedUsers(
+  accounts: readonly Account[],
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    accounts.map(account => [String(account.id), account.first_name]),
+  );
+}
+
+export function homeSettings(
+  paired: readonly Account[],
+  model?: {readonly settings: object},
+): string {
+  return configJson({
+    ...(model === undefined ? {} : {project02: model.settings}),
+    connectors: {telegram: {config: {pairedUsers: pairedUsers(paired)}}},
+  });
+}
+
+export function telegramHome(
+  paired: readonly Account[],
+  model?: {readonly settings: object},
+): string {
+  return createHome({
+    'config.json': homeSettings(paired, model),
+    'character-data': {
+      mira: {
+        'config.json': configJson({
+          connectors: {telegram: {config: {botToken: miraBot.token}}},
+        }),
+      },
+    },
+  });
+}
+
+export function presence(
+  connected: boolean,
+  bots: readonly object[],
+): readonly object[] {
+  return [{id: 'telegram', connected, bots}];
+}
+
+export function botsChanged(
+  connected: boolean,
+  bots: readonly object[],
+): (frame: Frame) => boolean {
+  return frameOf('health_changed', {
+    health: {connectors: presence(connected, bots)},
+  });
 }

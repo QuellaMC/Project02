@@ -1,14 +1,27 @@
-import type {Server} from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type {AddressInfo} from 'node:net';
 
 import {onTestFinished} from './runner.ts';
 import {within} from './wait.ts';
 
-/**
- * Listens on a loopback port of its own, under the ceiling and with a bind
- * that fails failing the test, and closes with the test; the port.
- */
-export async function servedOnLoopback(server: Server): Promise<number> {
+export async function served(
+  respond: (
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) => void | Promise<void>,
+): Promise<{readonly server: Server; readonly port: number}> {
+  const server = createServer((request, response) => {
+    // A request that broke off has nobody left to answer.
+    Promise.resolve(respond(request, response)).catch(() => {
+      request.socket.destroy();
+    });
+  });
+
   await within(
     'the stub server to listen',
     new Promise<void>((resolve, reject) => {
@@ -29,5 +42,5 @@ export async function servedOnLoopback(server: Server): Promise<number> {
       }),
   );
 
-  return (server.address() as AddressInfo).port;
+  return {server, port: (server.address() as AddressInfo).port};
 }

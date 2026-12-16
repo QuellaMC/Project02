@@ -4,11 +4,17 @@ import {join} from 'node:path';
 import {expect, it} from 'vitest';
 
 import {connector, startDaemon} from './harness/daemon.ts';
-import {frameOf, openEvents, type Events} from './harness/events.ts';
+import {dataOf, frameOf, openEvents, type Events} from './harness/events.ts';
 import {configJson, createHome} from './harness/home.ts';
-import {calling, reply, startModelServer} from './harness/model-server.ts';
+import {asksForTone, reply, startModelServer} from './harness/model-server.ts';
 import {
+  alice,
+  bob,
+  homeBot,
   messageFrom,
+  miraAnswers,
+  miraBot,
+  pairedUsers,
   pressOn,
   startTelegramServer,
   type Account,
@@ -16,15 +22,9 @@ import {
   type TelegramCall,
   type TelegramServer,
 } from './harness/telegram-server.ts';
-import {converse, wireOf, type Wire} from './harness/wire.ts';
+import {converse, wireOf} from './harness/wire.ts';
 
-const homeBot = {token: '123456:home', id: 123456, username: 'home_bot'};
-const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
-const alice = {id: 4242, first_name: 'Alice'};
-const bob = {id: 5151, first_name: 'Bob', username: 'bob'};
-/** The stamp of a bot this connector does not run, which a pairing request may name. */
 const otherBot = 'telegram:other_bot';
-const mira = {scope: 'character', characterId: 'mira'} as const;
 
 type Parked = {
   readonly id: string;
@@ -37,7 +37,6 @@ type Asked = {
   readonly source: string;
 };
 
-/** A home where Mira's bot answers, her reply style, whose fields the model may ask to change, is on with Ask to Change Settings, through which it asks, and these accounts are paired. */
 function cardsHome(
   model: {readonly settings: object},
   paired: readonly Account[],
@@ -49,9 +48,7 @@ function cardsHome(
       connectors: {
         telegram: {
           config: {
-            pairedUsers: Object.fromEntries(
-              paired.map(account => [String(account.id), account.first_name]),
-            ),
+            pairedUsers: pairedUsers(paired),
             ...(managementBot === undefined
               ? {}
               : {managementBotToken: managementBot.token}),
@@ -73,36 +70,17 @@ function cardsHome(
   });
 }
 
-/** The model asking to set one field of Mira's reply style, against the fingerprint her settings hand out now. */
-async function asksToSet(wire: Wire, fieldName: string, value: string) {
-  const view = (await wire.configView(mira)) as {readonly fingerprint: string};
-
-  return calling([
-    'runtime_plugin_config_update',
-    {
-      pluginId: 'reply-style',
-      fieldName,
-      operation: 'set',
-      value,
-      expectedFingerprint: view.fingerprint,
-    },
-  ]);
-}
-
 async function nextParked(events: Events): Promise<Parked> {
-  return JSON.parse(
-    (await events.next(frameOf('confirmation_requested'))).data ?? '',
-  ) as Parked;
+  return dataOf(await events.next(frameOf('confirmation_requested'))) as Parked;
 }
 
-/** A card's words with what its deadline has left, which the wall clock decides as the card is written, shown as `…`. */
+/** The wall clock decides what a deadline has left as the card is written. */
 function timeless(words: unknown): unknown {
   return typeof words === 'string'
     ? words.replace(/(?<=xpires in )\d+ minutes?/u, '…')
     : words;
 }
 
-/** A confirmation as its card says it: who wants what, where it was raised when that is said, the preview, and until it ends that its deadline has time left. */
 function confirmationCard(
   pending: Parked,
   options: {readonly raisedOn?: string; readonly ended?: boolean} = {},
@@ -117,7 +95,6 @@ function confirmationCard(
   ].join('\n');
 }
 
-/** A pairing request as its card says it: who wants to pair, via the source they wrote to, the code, and until it ends that its deadline has time left. */
 function pairingCard(asked: Asked, ended = false): string {
   return (
     `${asked.subject.label} wants to pair via ${asked.source} · code ${asked.code}` +
@@ -125,7 +102,6 @@ function pairingCard(asked: Asked, ended = false): string {
   );
 }
 
-/** Approve and Deny for what a card asks about. */
 function buttons(letter: 'c' | 'p', key: string): object {
   return {
     inline_keyboard: [
@@ -137,12 +113,10 @@ function buttons(letter: 'c' | 'p', key: string): object {
   };
 }
 
-/** A card's body as these tests compare it: its words with the time left taken out. */
 function cardBody(card: TelegramCall | undefined): object {
   return {...card?.body, text: timeless(card?.body['text'])};
 }
 
-/** The cards a bot sent to one chat: its messages with buttons. */
 function cardsIn(
   calls: readonly TelegramCall[],
   account: Account,
@@ -155,7 +129,6 @@ function cardsIn(
   );
 }
 
-/** Settles once the bot has sent the account this many cards. */
 async function cardsSent(
   telegram: TelegramServer,
   bot: TelegramBot,
@@ -169,7 +142,6 @@ async function cardsSent(
   });
 }
 
-/** Settles on the bot's edit of one message in the account's chat to these words. */
 function edited(
   telegram: TelegramServer,
   bot: TelegramBot,
@@ -188,7 +160,6 @@ function edited(
   );
 }
 
-/** Settles on the bot's answer to a press, once it has given one. */
 function toast(
   telegram: TelegramServer,
   bot: TelegramBot,
@@ -212,9 +183,9 @@ it("connectors.telegram-cards: a confirmation a bot's line raised is a card with
   const telegram = await startTelegramServer([miraBot]);
   const run = connector(['--store', home], telegram.env);
 
-  await run.printed('Telegram: @mira_bot answers for Mira.');
+  await run.printed(miraAnswers);
   model.answer(
-    await asksToSet(wire, 'tone', 'pirate'),
+    await asksForTone(wire, 'pirate'),
     reply('Arr.'),
     reply('Yo ho ho.'),
   );
@@ -260,7 +231,7 @@ it('connectors.telegram-management-bot: the management bot posts what waits when
   const events = await openEvents(daemon);
   const sayOnWeb = await converse(wire, 'mira');
 
-  model.answer(await asksToSet(wire, 'tone', 'pirate'), reply('Arr.'));
+  model.answer(await asksForTone(wire, 'pirate'), reply('Arr.'));
 
   const webTurn = sayOnWeb('Talk like a pirate.', 'web');
   const pending = await nextParked(events);

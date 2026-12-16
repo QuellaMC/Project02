@@ -11,6 +11,7 @@ import {
 } from './harness/auth-server.ts';
 import {inspect, startDaemon} from './harness/daemon.ts';
 import {
+  dataOf,
   frameOf,
   openEvents,
   type Events,
@@ -20,6 +21,7 @@ import {
   characterJson,
   configJson,
   createHome,
+  modelHome,
   snapshot,
 } from './harness/home.ts';
 import {
@@ -40,38 +42,29 @@ import {
 } from './harness/responses.ts';
 import {converse, wireOf, type Wire} from './harness/wire.ts';
 
-/** Sam's sign-in, on the Plus plan, as a client is told it. */
 const samSignedIn = {
   state: 'signed_in',
   email: 'sam@example.com',
   plan: 'plus',
 };
 
-/** Where the home keeps its sign-in. */
 function signInFile(home: string): string {
   return join(home, 'chatgpt-sign-in.json');
 }
 
-/** A frame saying the home's sign-in now stands as `chatgpt` says, in the fields it names. */
 function told(chatgpt: object): (frame: Frame) => boolean {
   return frameOf('health_changed', {health: {chatgpt}});
 }
 
-/** The home's sign-in as a frame of health says it. */
 function signInIn(frame: Frame): unknown {
-  return (
-    JSON.parse(frame.data ?? '') as {
-      readonly health: {readonly chatgpt: unknown};
-    }
-  ).health.chatgpt;
+  return (dataOf(frame) as {readonly health: {readonly chatgpt: unknown}})
+    .health.chatgpt;
 }
 
-/** The home's sign-in as health says it now. */
 async function signInOf(wire: Wire): Promise<unknown> {
   return ((await wire.health()) as {readonly chatgpt: unknown}).chatgpt;
 }
 
-/** Signs the home in as Sam, approving the code as he would on OpenAI's page, once the stream says it is done. */
 async function signIn(
   wire: Wire,
   events: Events,
@@ -137,7 +130,7 @@ it('chatgpt.waiting-told-again: while a code waits, health and the ready frame o
 
   const later = await openEvents(daemon);
 
-  expect(JSON.parse((await later.next(() => true)).data ?? '')).toMatchObject({
+  expect(dataOf(await later.next(() => true))).toMatchObject({
     health: {chatgpt: waiting},
   });
 });
@@ -220,8 +213,7 @@ it('chatgpt.restart: the sign-in is kept in the home, readable by the person alo
 
   await signIn(wireOf(first), events, auth);
   expect(statSync(signInFile(home)).mode & 0o777).toBe(0o600);
-  first.signal('SIGINT');
-  expect(await first.exit()).toBe(0);
+  expect(await first.stop()).toBe(0);
   expect(await signInOf(wireOf(await startDaemon(home, auth.env)))).toEqual(
     samSignedIn,
   );
@@ -236,8 +228,7 @@ it('chatgpt.unreadable: a sign-in whose file does not read is no sign-in: health
   // made a home, and a file that does not read is one it kept and that
   // was damaged since.
   await signIn(wireOf(first), await openEvents(first), auth);
-  first.signal('SIGINT');
-  expect(await first.exit()).toBe(0);
+  expect(await first.stop()).toBe(0);
   writeFileSync(signInFile(home), '{"accessToken": "cut sho');
 
   const daemon = await startDaemon(home, auth.env);
@@ -285,14 +276,8 @@ it('chatgpt.tokens-never-shown: no token of the sign-in, nor the account it is m
   }
 });
 
-/** What a character on the plan needs while the home is signed out. */
 const signInNeeded = 'Sign in to your ChatGPT plan.';
 
-/**
- * A home whose characters think with a ChatGPT plan, beside the model
- * server as its service and the auth server as OpenAI's sign-in, signed in
- * as Sam on the Plus plan; `plugins` switches plugins in its settings.
- */
 async function onPlan(plugins: object = {}): Promise<{
   readonly auth: AuthServer;
   readonly model: ModelServer;
@@ -314,7 +299,6 @@ async function onPlan(plugins: object = {}): Promise<{
   return {auth, model, wire, events, home};
 }
 
-/** The headers a request to the plan's service carried that say who sends it, and its session. */
 function signedBy(request: ModelRequest | undefined): object {
   return {
     authorization: request?.authorization,
@@ -447,12 +431,10 @@ it("chatgpt.plan-refresh: a 401 from a ChatGPT plan's service renews the sign-in
 it('chatgpt.needs-sign-in: the plan chosen while the home is signed out leaves a character needing a model, the sentence saying to sign in, and the view lists the plan first, not connected; signed in, she is ready and the plan connected as the account on its plan, its model offering what the plan offers with the first in effect; signed out again, she needs a model again', async () => {
   const auth = await startAuthServer();
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.chatgpt.settings}),
-    }),
-    {...auth.env, ...model.chatgpt.env},
-  );
+  const daemon = await startDaemon(modelHome(model.chatgpt), {
+    ...auth.env,
+    ...model.chatgpt.env,
+  });
   const wire = wireOf(daemon);
   const events = await openEvents(daemon);
   const view = () => wire.configView({scope: 'global'});
@@ -544,8 +526,7 @@ it('chatgpt.refresh-refused: a renewal OpenAI refuses ends the sign-in: the turn
   const auth = await startAuthServer();
   const model = await startModelServer();
   const env = {...auth.env, ...model.chatgpt.env};
-  const home = createHome({
-    'config.json': configJson({project02: model.chatgpt.settings}),
+  const home = modelHome(model.chatgpt, {
     characters: {
       nova: {'project02.character.json': characterJson('nova', 'Nova')},
     },
@@ -556,8 +537,7 @@ it('chatgpt.refresh-refused: a renewal OpenAI refuses ends the sign-in: the turn
   // its tokens are planted over: run out long ago, on a refresh token
   // OpenAI never gave.
   await signIn(wireOf(first), await openEvents(first), auth);
-  first.signal('SIGINT');
-  expect(await first.exit()).toBe(0);
+  expect(await first.stop()).toBe(0);
   writeFileSync(
     signInFile(home),
     JSON.stringify({
@@ -608,8 +588,7 @@ it("chatgpt.own-plan: a character whose own settings choose the ChatGPT plan thi
   const auth = await startAuthServer();
   const model = await startModelServer();
   const daemon = await startDaemon(
-    createHome({
-      'config.json': configJson({project02: model.settings}),
+    modelHome(model, {
       characters: {
         nova: {'project02.character.json': characterJson('nova', 'Nova')},
       },

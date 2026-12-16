@@ -5,12 +5,10 @@ import {fileURLToPath} from 'node:url';
 import {onTestFinished} from './runner.ts';
 import {attachEvidence, ceilingMs, waitFailure, within} from './wait.ts';
 
-/** A program's command line, run from the repository root. */
 type Command = readonly string[];
 
 const repositoryRoot = fileURLToPath(new URL('../../..', import.meta.url));
 
-// Every command is the binary `pnpm build` makes.
 const serveCommand = commandOf(
   'PROJECT02_SERVE_CMD',
   'target/debug/project02 serve',
@@ -23,52 +21,41 @@ const connectorCommand = commandOf(
   'PROJECT02_CONNECTOR_CMD',
   'target/debug/project02 telegram',
 );
-/** serve on a pseudo-terminal, through python3's pty module. */
 const terminalCommand = [
   'python3',
   fileURLToPath(new URL('terminal.py', import.meta.url)),
 ];
 const addressPrefix = 'PROJECT02_GATEWAY=';
 
-/** Where a client reaches the daemon: the printed address, and its parts. */
 export type Address = {
   readonly url: string;
   readonly origin: string;
   readonly token: string;
 };
 
-/** A command the test started, met by its output, signals and exit. */
 export type Run = {
   readonly pid: number;
   readonly stdout: () => string;
   readonly stderr: () => string;
-  /** Settles once stdout holds this whole line. */
   readonly printed: (line: string) => Promise<void>;
-  /** Settles once stderr holds this whole line. */
   readonly printedOnStderr: (line: string) => Promise<void>;
-  /** To its whole process group, as a terminal or a service manager sends one. */
   readonly signal: (name: NodeJS.Signals) => void;
-  /** Its exit code; null when a signal ended it. */
   readonly exit: () => Promise<number | null>;
+  readonly stop: () => Promise<number | null>;
 };
 
 export type Serve = Run & {
-  /** The address it printed, once it has. */
   readonly address: () => Promise<Address>;
 };
 
 export type Daemon = Serve & Address;
 
-/** serve on a terminal of its own: what it shows, stdout and stderr as one, and what is typed to it. */
 export type Terminal = Serve & {
-  /** Settles once the terminal shows this text, a whole line or not. */
   readonly shows: (text: string) => Promise<void>;
   readonly type: (text: string) => void;
-  /** The terminal goes away, as a closed window takes it. */
   readonly hangUp: () => void;
 };
 
-/** This process's environment without the daemon's test switches: none leaks in from the shell running the suite. */
 const inherited = Object.fromEntries(
   Object.entries(process.env).filter(
     ([name]) => !name.startsWith('PROJECT02_TEST_'),
@@ -76,10 +63,8 @@ const inherited = Object.fromEntries(
 );
 
 /**
- * A time zone in which it is mid-afternoon now, which a daemon runs in
- * unless its test names another: what rings on a character's phone at a
- * time of her day, her sleep times among them, is then hours from any run,
- * and begins no moment of hers that a test did not ask for.
+ * Mid-afternoon now, so what rings at a time of her day, her sleep times
+ * among them, is hours from any run.
  */
 export const afternoon = ((): string => {
   const ahead = ((15 - new Date().getUTCHours() + 36) % 24) - 12;
@@ -89,15 +74,13 @@ export const afternoon = ((): string => {
     : `Etc/GMT${ahead > 0 ? '-' : '+'}${String(Math.abs(ahead))}`;
 })();
 
-/** `serve` with these arguments, started by the command `PROJECT02_SERVE_CMD` names. */
 export function serve(
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
 ): Serve {
-  return served(start('serve', [...serveCommand, ...args], env));
+  return withAddress(start('serve', [...serveCommand, ...args], env));
 }
 
-/** `serve` with these arguments on a pseudo-terminal, as a person runs it. */
 export function terminal(
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
@@ -110,7 +93,7 @@ export function terminal(
   );
 
   return {
-    ...served(started),
+    ...withAddress(started),
     shows: async text => {
       await started.awaiting(
         `serve to show "${text}"`,
@@ -127,7 +110,7 @@ export function terminal(
   };
 }
 
-function served({run, awaiting}: Started): Serve {
+function withAddress({run, awaiting}: Started): Serve {
   return {
     ...run,
     address: async () =>
@@ -141,7 +124,6 @@ function served({run, awaiting}: Started): Serve {
   };
 }
 
-/** The first whole line of the output that matches. */
 function lineMatching(
   match: (line: string) => boolean,
 ): (output: string) => string | undefined {
@@ -151,7 +133,6 @@ function lineMatching(
 type Started = {
   readonly run: Run;
   readonly child: ChildProcess;
-  /** Settles on what `found` finds in the output, under an idle deadline. */
   readonly awaiting: (
     what: string,
     output: () => string,
@@ -159,7 +140,6 @@ type Started = {
   ) => Promise<string>;
 };
 
-/** `inspect` with these arguments, started by the command `PROJECT02_INSPECT_CMD` names: a report on a home, then its exit. */
 export function inspect(
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
@@ -167,7 +147,6 @@ export function inspect(
   return start('inspect', [...inspectCommand, ...args], env).run;
 }
 
-/** The Telegram connector with these arguments: a client of the daemon its home's record names. */
 export function connector(
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
@@ -175,7 +154,6 @@ export function connector(
   return start('the connector', [...connectorCommand, ...args], env).run;
 }
 
-/** `serve --init` on the home, once it printed its address. */
 export async function startDaemon(
   home: string,
   env: Readonly<Record<string, string>> = {},
@@ -185,10 +163,11 @@ export async function startDaemon(
   return {...run, ...(await run.address())};
 }
 
+export const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
+
 /**
- * The command, in a process group of its own so a signal reaches whatever
- * it started. The group is killed when the test ends, and a process that
- * outlasts that fails the test. A terminal's lines end in CRLF, read as LF.
+ * In a process group of its own, so a signal reaches whatever it started.
+ * A terminal's lines end in CRLF, read as LF.
  */
 function start(
   name: string,
@@ -252,6 +231,11 @@ function start(
     await groupGone(pid);
   });
 
+  const signal = (signalName: NodeJS.Signals): void => {
+    process.kill(-pid, signalName);
+  };
+  const exit = (): Promise<number | null> => within(`${name} to exit`, closed);
+
   /** An idle deadline: a daemon starting under load is slow, not silent. */
   const awaiting: Started['awaiting'] = (what, output, find) => {
     const failed = waitFailure(what);
@@ -301,17 +285,19 @@ function start(
           lineMatching(printed => printed === text),
         );
       },
-      signal: signalName => {
-        process.kill(-pid, signalName);
+      signal,
+      exit,
+      stop: () => {
+        signal('SIGINT');
+
+        return exit();
       },
-      exit: () => within(`${name} to exit`, closed),
     },
     child,
     awaiting,
   };
 }
 
-/** The command line a variable of the environment names, or else the fallback, split on whitespace. */
 function commandOf(variable: string, fallback: string): Command {
   return (process.env[variable] ?? fallback).trim().split(/\s+/u);
 }
@@ -327,7 +313,6 @@ function addressOf(line: string): Address {
   };
 }
 
-/** Settles once no process of the group is left to signal, or fails at the ceiling. */
 async function groupGone(pid: number): Promise<void> {
   const failed = waitFailure(
     `the group of pid ${String(pid)} to go after SIGKILL`,
@@ -351,7 +336,6 @@ function signalGroup(pid: number, name: NodeJS.Signals): void {
   try {
     process.kill(-pid, name);
   } catch (error: unknown) {
-    // Its last process is gone already.
     if (!(
       error instanceof Error &&
       'code' in error &&

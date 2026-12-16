@@ -13,17 +13,26 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {inspect, serve, startDaemon, type Daemon} from './harness/daemon.ts';
+import {
+  fixedReplies,
+  inspect,
+  serve,
+  startDaemon,
+  type Daemon,
+} from './harness/daemon.ts';
 import {startEngineServer} from './harness/engine-server.ts';
-import {frameOf, openEvents} from './harness/events.ts';
+import {dataOf, frameOf, openEvents} from './harness/events.ts';
 import {
   configJson,
   createHome,
+  modelHome,
+  replyStyleHome,
   sessionLog,
   sessionRecords,
   snapshot,
 } from './harness/home.ts';
 import {
+  asksForTone,
   calling,
   messagesOf,
   reply,
@@ -38,7 +47,6 @@ import {
   type Wire,
 } from './harness/wire.ts';
 
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 // A window this small rotates the segment after every turn.
 const rotatingEveryTurn = configJson({project02: {contextWindowTokens: 1}});
 // A committed record no reader can take: whole JSON, but no record.
@@ -62,8 +70,7 @@ async function threeSegments(): Promise<{
 
   await say('One.', 'one');
   await say('Two.', 'two');
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
   writeFileSync(join(home, 'config.json'), configJson({}));
 
   return {
@@ -103,9 +110,7 @@ async function lineOn(
 
 it("storage.torn-final-record: a log whose last line a crash cut short, her turn log's or her chat's, reads back without it and the next turn completes after it, and a plugin's store drops a torn or blank tail the same way", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const patch = async (mood: string) => {
     const daemon = await startDaemon(home);
     const wire = wireOf(daemon);
@@ -117,8 +122,7 @@ it("storage.torn-final-record: a log whose last line a crash cut short, her turn
     const outcome = await say(`Feeling ${mood}?`, mood);
     const history = await wire.history(conversationId);
 
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
 
     return {outcome, history};
   };
@@ -184,19 +188,7 @@ it("storage.torn-final-record: a log whose last line a crash cut short, her turn
 
 it('storage.crash-open-turn-readable: a log a crash left in the middle of a turn, the line committed and no ending, reads back and the next turn completes after it; one left in the middle of a tool call reads back too', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-    'character-data': {
-      mira: {
-        'config.json': configJson({
-          plugins: {
-            'reply-style': {enabled: true},
-            'runtime.plugin': {enabled: true},
-          },
-        }),
-      },
-    },
-  });
+  const home = replyStyleHome(model);
   const run = async () => {
     const daemon = await startDaemon(home);
     const wire = wireOf(daemon);
@@ -227,24 +219,8 @@ it('storage.crash-open-turn-readable: a log a crash left in the middle of a turn
   });
 
   const second = await run();
-  const {fingerprint} = (await second.wire.configView({
-    scope: 'character',
-    characterId: 'mira',
-  })) as {readonly fingerprint: string};
 
-  model.answer(
-    reply('Here.'),
-    calling([
-      'runtime_plugin_config_update',
-      {
-        pluginId: 'reply-style',
-        fieldName: 'tone',
-        operation: 'set',
-        value: 'warm',
-        expectedFingerprint: fingerprint,
-      },
-    ]),
-  );
+  model.answer(reply('Here.'), await asksForTone(second.wire, 'warm'));
   expect(await second.say('Hello again.', 'again')).toMatchObject({
     status: 'completed',
   });
@@ -309,8 +285,7 @@ it('storage.catalog-torn-tail: a sessions catalog a crash cut off in its last ro
       id,
     ).resolves.toMatchObject({status: 'completed'});
     expect(committed(home, 'mira.2'), id).toContain(text);
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
   }
 });
 
@@ -346,8 +321,7 @@ it('storage.crash-residue-tolerated: residue an interrupted operation left is pa
   ).resolves.toMatchObject({status: 'completed'});
   expect(committed(home, 'mira.2')).toContain('Three.');
   expect(readFileSync(catalog, 'utf8')).not.toContain('mira.3');
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
   writeFileSync(join(home, 'config.json'), rotatingEveryTurn);
   mkdirSync(segment(3));
   writeFileSync(
@@ -414,8 +388,7 @@ it('storage.damaged-record: damage that would lose her turn log is reported, nev
       status: 'failed',
       message: expect.stringContaining(said) as string,
     });
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
     expect(catalogOf(), said).toBe(left);
   }
 });
@@ -494,9 +467,7 @@ it('storage.damaged-segment-tolerance: a committed line that is no record, in an
 
 it("storage.plugin-store-damage: a plugin's damaged state is passed over and said, and her turns go on: a line of character-state's log that is no patch is passed over and the turn's record says so, and an event whose states disagree with its patch counts for its patch; while a memory document that is no document leaves the curated memory out of the prompt, memory.update is refused, and the document stays as it was", async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const plugins = join(home, 'character-data', 'mira', 'plugin-data');
   const state = join(plugins, 'character-state');
   const events = join(state, 'events.jsonl');
@@ -506,8 +477,7 @@ it("storage.plugin-store-damage: a plugin's damaged state is passed over and sai
     const say = await converse(wireOf(daemon), 'mira');
     const outcome = await say(line, id);
 
-    daemon.signal('SIGINT');
-    await daemon.exit();
+    await daemon.stop();
 
     return outcome;
   };
@@ -643,7 +613,7 @@ it('storage.memory-set-aside: her long-term memory that is no database is set as
     status: 'completed',
   });
   await events.next(frameOf('turn_completed', {clientMessageId: 'coffee'}));
-  expect(JSON.parse(noted.data ?? '')).toMatchObject({
+  expect(dataOf(noted)).toMatchObject({
     message:
       'Her long-term memory could not be read, so it was set aside and she starts with an empty one; the old file is kept as memory.set-aside-1.sqlite.',
   });
@@ -721,8 +691,7 @@ it("storage.symlink-guards: storage behind a symbolic link is refused, never fol
         lineOn(wire, conversationId, 'Through the link?', 'link'),
         path,
       ).resolves.not.toMatchObject({status: 'completed'});
-      daemon.signal('SIGINT');
-      await daemon.exit();
+      await daemon.stop();
     }
 
     expect(snapshot(elsewhere), path).toEqual(moved);
@@ -755,15 +724,13 @@ it("storage.finder-metadata: what other programs leave in a home, Finder metadat
   await expect(
     lineOn(wire, conversationId, 'Three.', 'three'),
   ).resolves.toMatchObject({status: 'completed'});
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
 
   const fresh = createHome();
   const first = await startDaemon(fresh, fixedReplies);
 
   await wireOf(first).start('mira');
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
 
   const interrupted = join(
     fresh,

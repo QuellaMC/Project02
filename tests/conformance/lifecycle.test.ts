@@ -1,35 +1,39 @@
 import {readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
-import {type AddressInfo, createServer} from 'node:net';
 import {join} from 'node:path';
 
-import {expect, it, onTestFinished} from 'vitest';
+import {expect, it} from 'vitest';
 
 import {
   connector,
+  fixedReplies,
   inspect,
   serve,
   startDaemon,
   terminal,
 } from './harness/daemon.ts';
 import {
+  dataOf,
   frameOf,
   openEvents,
   type Events,
   type Frame,
 } from './harness/events.ts';
-import {characterJson, configJson, createHome} from './harness/home.ts';
+import {
+  characterJson,
+  configJson,
+  createHome,
+  modelHome,
+} from './harness/home.ts';
 import {exchange, jsonFrom} from './harness/http.ts';
 import {reply, startModelServer} from './harness/model-server.ts';
+import {served} from './harness/server.ts';
 import {within} from './harness/wait.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
-
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 
 function record(home: string): unknown {
   return JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8'));
 }
 
-/** A character package as a home's `characters/<id>` directory holds it, its descriptor holding the parts of `descriptor` too. */
 function characterPackage(
   id: string,
   displayName: string,
@@ -40,9 +44,8 @@ function characterPackage(
   };
 }
 
-/** The character's state in a ready frame's snapshot. */
 function snapshotState(ready: Frame, characterId: string): string | undefined {
-  const {health} = JSON.parse(ready.data ?? '') as {
+  const {health} = dataOf(ready) as {
     health: {characters: {id: string; state: string}[]};
   };
 
@@ -50,7 +53,6 @@ function snapshotState(ready: Frame, characterId: string): string | undefined {
     ?.state;
 }
 
-/** The character's states as the stream told them: its ready snapshot, then each change. */
 function statesOf(events: Events, characterId: string): string[] {
   return events.frames.flatMap(frame => {
     if (frame.event === 'ready') {
@@ -63,33 +65,13 @@ function statesOf(events: Events, characterId: string): string[] {
       return [];
     }
 
-    const change = JSON.parse(frame.data ?? '') as {
+    const change = dataOf(frame) as {
       characterId: string;
       state: string;
     };
 
     return change.characterId === characterId ? [change.state] : [];
   });
-}
-
-/** A port another program listens on until the test ends. */
-async function occupiedPort(): Promise<number> {
-  const server = createServer();
-
-  onTestFinished(
-    () =>
-      new Promise<void>(resolve => {
-        server.close(() => {
-          resolve();
-        });
-      }),
-  );
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-
-  return (server.address() as AddressInfo).port;
 }
 
 it('lifecycle.address-line: serve prints its address as its first stdout line once it answers there', async () => {
@@ -130,13 +112,12 @@ it('lifecycle.daemon-record: while serving, daemon.json at mode 0600 holds the p
     ...address,
     running: {pid: daemon.pid, startedAt: expect.any(String) as string},
   });
-  daemon.signal('SIGINT');
-  await daemon.exit();
+  await daemon.stop();
   expect(record(home)).toEqual(address);
 });
 
 it("lifecycle.port-default-and-fallback: when another program holds the home's port, serve says so before its address line, binds a free port and records it for the next run", async () => {
-  const port = await occupiedPort();
+  const {port} = await served(() => undefined);
   const home = createHome({
     'daemon.json': JSON.stringify({protocolVersion: 23, token: 'kept', port}),
   });
@@ -150,8 +131,7 @@ it("lifecycle.port-default-and-fallback: when another program holds the home's p
   expect(record(home)).toMatchObject({
     port: Number(new URL(moved.origin).port),
   });
-  moved.signal('SIGINT');
-  await moved.exit();
+  await moved.stop();
   const again = await startDaemon(home);
 
   expect(again.url).toBe(moved.url);
@@ -175,9 +155,7 @@ it('lifecycle.stop-signals: SIGINT, SIGTERM and SIGHUP each stop it cleanly, wit
 
 it('lifecycle.stop-drains-in-flight: a stop says so, answers a line sent meanwhile 503 unavailable, finishes the turn in flight and tells it on the stream, then ends the stream and exits 0', async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const wire = wireOf(daemon);
   const say = await converse(wire, 'mira');
   const {conversationId} = await conversationOf(wire, 'mira');
@@ -235,8 +213,7 @@ it('lifecycle.second-serve-hands-back: a second serve on a running home hands ba
   await expect(wireOf(first).health()).resolves.toMatchObject({
     homeRoot: home,
   });
-  first.signal('SIGINT');
-  await first.exit();
+  await first.stop();
   const again = await startDaemon(home);
 
   expect(again.url).toBe(first.url);
@@ -247,9 +224,7 @@ it('lifecycle.second-serve-hands-back: a second serve on a running home hands ba
 
 it('lifecycle.second-serve-waits-takeover: a serve started while the holder stops says it waits for it, then takes the home over on the same address once the holder lets go', async () => {
   const model = await startModelServer();
-  const home = createHome({
-    'config.json': configJson({project02: model.settings}),
-  });
+  const home = modelHome(model);
   const holder = await startDaemon(home);
   const say = await converse(wireOf(holder), 'mira');
   const held = model.hold();
@@ -422,9 +397,7 @@ it('lifecycle.start-retry-after-fix: a character whose config is invalid fails n
 
 it('lifecycle.second-signal-exits: a second stop signal during a stop ends the process at once', async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(
-    createHome({'config.json': configJson({project02: model.settings})}),
-  );
+  const daemon = await startDaemon(modelHome(model));
   const say = await converse(wireOf(daemon), 'mira');
   const held = model.hold();
   // Never released: a stop that waited for this turn would never end. Its
@@ -453,7 +426,6 @@ it("lifecycle.store-consent-prompt: serve makes a store only with consent, in a 
   const accepted = createHome({'.DS_Store': 'Finder'});
   const yes = terminal(['--store', accepted]);
 
-  // Asked before anything is made.
   await yes.shows(question(accepted));
   expect(readdirSync(accepted)).toEqual(['.DS_Store']);
   yes.type('y\n');

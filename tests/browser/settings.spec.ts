@@ -28,16 +28,16 @@ import {
   responded,
   replying,
 } from '../conformance/harness/responses.ts';
-import {startTelegramServer} from '../conformance/harness/telegram-server.ts';
+import {
+  alice,
+  bob,
+  miraBot,
+  pairedUsers,
+  startTelegramServer,
+} from '../conformance/harness/telegram-server.ts';
 import {wireOf} from '../conformance/harness/wire.ts';
 import {herSettings, test} from './fixture.ts';
 
-/**
- * Mira on the model server as NVIDIA, which also stands in for the OpenAI
- * API, a ChatGPT plan's service and the Claude API, the home's config.json
- * holding these settings beside the model's, and the daemon's switches
- * `env` too.
- */
 async function miraHome(
   config: {readonly project02?: object; readonly [section: string]: unknown},
   seed: Parameters<typeof createHome>[0] = {},
@@ -64,19 +64,16 @@ async function miraHome(
   };
 }
 
-/** The home's config.json as it stands. */
 function homeConfig(home: string): unknown {
   return JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
 }
 
-/** A character's own config.json as it stands; none until something of hers is saved. */
 function characterConfig(home: string, characterId: string): unknown {
   const path = join(home, 'character-data', characterId, 'config.json');
 
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
 }
 
-/** The accounts paired with Telegram, as the home's config.json holds them. */
 function pairedIn(home: string): unknown {
   return (
     homeConfig(home) as {
@@ -87,10 +84,6 @@ function pairedIn(home: string): unknown {
   ).connectors.telegram.config.pairedUsers;
 }
 
-/**
- * Holds the page's next change at the daemon's door until the function
- * it answers with is called: a save still on its way.
- */
 async function holdNextChange(page: Page): Promise<() => void> {
   const gate: {open: () => void} = {open: () => undefined};
   const held = new Promise<void>(resolve => {
@@ -112,26 +105,22 @@ async function holdNextChange(page: Page): Promise<() => void> {
   };
 }
 
-/** An entry of the window's sidebar, by the start of its name. */
 function entry(page: Page, name: string): Locator {
   return page
     .getByRole('navigation', {name: 'Settings'})
     .getByRole('button', {name: new RegExp(`^${name}`, 'u')});
 }
 
-/** A group of the page the window is on, by its title. */
 function group(page: Page, title: string): Locator {
   return page
     .locator('.group')
     .filter({has: page.getByRole('heading', {name: title, exact: true})});
 }
 
-/** A row of the page the window is on that opens another page, by the start of its name. */
 function link(within: Page | Locator, name: string): Locator {
   return within.getByRole('button', {name: new RegExp(`^${name}`, 'u')});
 }
 
-/** The green check in the box of this field. */
 function checkOf(page: Page, box: Locator): Locator {
   return page.locator('.box', {has: box}).locator('.box-check');
 }
@@ -143,7 +132,6 @@ async function say(page: Page, line: string, to = 'Mira'): Promise<void> {
   await composer.press('Enter');
 }
 
-/** The file chooser this button opens, given a file of this name and content. */
 async function chooseFile(
   page: Page,
   button: Locator,
@@ -162,14 +150,12 @@ async function chooseFile(
   });
 }
 
-/** The folders of the characters added to the home. */
 function addedTo(home: string): string[] {
   const packages = join(home, 'characters');
 
   return existsSync(packages) ? readdirSync(packages) : [];
 }
 
-/** Kana, whose package says she speaks Japanese, as the home's characters hold her, with the parts of `descriptor` too. */
 function kana(descriptor: object = {}) {
   return {
     kana: {
@@ -370,7 +356,6 @@ test('page.settings-saves-as-typed: a box saves on Return with a check and no Sa
     .toMatchObject({project02: {nvidiaApiKey: fresh}});
   expect(await page.content()).not.toContain(fresh);
 
-  // A key saved a moment ago can be taken away like any other.
   await key.focus();
   await expect(
     page.getByRole('button', {name: 'Remove API Key'}),
@@ -465,7 +450,6 @@ test('page.settings-services: beside NVIDIA, the OpenAI API added by pasting its
       project02: {roleModelProvider: 'openai', openaiModel: 'gpt-6.1-sol'},
     });
 
-  // Another model typed in is then one of the choices.
   await choice.selectOption('Other…');
 
   const typed = thinksWith.getByRole('textbox', {name: 'Model'});
@@ -618,7 +602,6 @@ test("page.settings-claude-api: beside NVIDIA, the Claude API added by pasting i
     .click();
   await expect(link(connected, 'Claude API')).toContainText('Key saved');
 
-  // Nova's own first, while everyone's is still NVIDIA.
   await entry(page, 'Advanced').click();
   await page.getByRole('switch', {name: 'Show Advanced Settings'}).click();
   await entry(page, 'Nova').click();
@@ -1090,10 +1073,9 @@ test('page.settings-memory: Kept At shows only the boxes of the place chosen; sw
 test('page.settings-telegram: the page says when Telegram is not running; a token pasted for her bot shows the name Telegram gave it and is never shown back, one Telegram refuses is said so, and two paired accounts removed one right after the other are both gone', async ({
   page,
 }) => {
-  const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
   const {home, daemon} = await miraHome({
     connectors: {
-      telegram: {config: {pairedUsers: {'4242': 'Alice', '5151': 'Bob'}}},
+      telegram: {config: {pairedUsers: pairedUsers([alice, bob])}},
     },
   });
   const notRunning = page.getByText("Telegram isn't running.", {exact: false});
