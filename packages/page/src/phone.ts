@@ -10,14 +10,13 @@ import type {
   PhoneDid,
   PhoneFront,
   PhoneOutcome,
-  PhoneRead,
   PhoneRing,
   Screen,
   ScreenOutcome,
   ScreenRow,
 } from '@project02/wire/contract';
 import {installAskOf} from './ask-words.ts';
-import {messageJoined} from './chats.ts';
+import {messageJoined, readSaid} from './chats.ts';
 import type {Frame} from './her-windows.ts';
 import {noPortraits, type Portraits} from './portraits.ts';
 import {
@@ -29,7 +28,6 @@ import {
   type Opened,
   type Thread,
 } from './store.ts';
-import {messagesApp} from './thread-layout.ts';
 
 /** Her phone as a read gave it. */
 export type HerPhone = Extract<PhoneOutcome, {status: 'ok'}>;
@@ -233,6 +231,15 @@ export function conversationMessaged(
 ): PhoneState {
   return withConversation(state, event.conversationId, thread =>
     messageJoined(thread, event.message),
+  );
+}
+
+export function conversationReadSaid(
+  state: PhoneState,
+  event: Extract<GatewayEvent, {kind: 'chat_read'}>,
+): PhoneState {
+  return withConversation(state, event.conversationId, thread =>
+    readSaid(thread, event),
   );
 }
 
@@ -575,48 +582,21 @@ function viewOn(
  * `app`, an app messages come in, as her phone shows it: what went through
  * it of her conversation as the window holds it, the person by the name
  * their newest message goes by, the language she speaks, which all of it
- * is in, and why her conversation cannot be shown, when it cannot. In
- * Messages, each message of hers the person read says when, as her phone
- * keeps the read; Telegram tells nobody.
+ * is in, and why her conversation cannot be shown, when it cannot.
  */
 function threadOn(state: PhoneState, app: PhoneApp): OnScreen {
   const {thread} = state;
   const said = [...(thread?.stale ?? []), ...(thread?.messages ?? [])];
-  const read = app.id === messagesApp ? state.phone?.read : undefined;
 
   return {
     kind: 'thread',
     app,
-    messages: readUpTo(said, read).filter(message => message.app === app.id),
+    messages: said.filter(message => message.app === app.id),
     person: said.findLast(message => message.role === 'user')?.speakerName,
     language: state.language,
     message: state.unopened ?? thread?.unread,
     page: `${app.id} ${thread?.stale === undefined ? 'read' : 'reading'}`,
   };
-}
-
-/**
- * `said`, her conversation, each message of hers up to the one `read` is
- * of saying it was read when that says, in whichever app it went: the
- * person read it, or a later one.
- */
-function readUpTo(
-  said: readonly ChatMessage[],
-  read: PhoneRead | undefined,
-): readonly ChatMessage[] {
-  if (read === undefined) {
-    return said;
-  }
-
-  const reached = said.findIndex(
-    message => message.messageId === read.messageId,
-  );
-
-  return said.map((message, at) =>
-    at <= reached && message.role === 'character'
-      ? {...message, readAt: read.at}
-      : message,
-  );
 }
 
 /**

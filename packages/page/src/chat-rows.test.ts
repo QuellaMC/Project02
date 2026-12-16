@@ -7,6 +7,7 @@ import type {
   PendingConfirmation,
 } from '@project02/wire/contract';
 import {rowsOf} from './chat-rows.ts';
+import {character, health, ready} from './fixtures.ts';
 import {
   endInViewChanged,
   initialState,
@@ -22,21 +23,6 @@ const london: Clock = {
   locale: 'en-US',
   timeZone: 'Europe/London',
 };
-
-function character(
-  id: string,
-  displayName: string,
-  more: Partial<CharacterSummary> = {},
-): CharacterSummary {
-  return {
-    id,
-    displayName,
-    enabled: true,
-    builtIn: true,
-    state: 'ready',
-    ...more,
-  };
-}
 
 const kai = character('kai', 'Kai');
 const mira = character('mira', 'Mira');
@@ -97,24 +83,10 @@ function home(
   chats: readonly ChatSummary[],
   confirmations: readonly PendingConfirmation[] = [],
 ) {
-  return installSnapshot(initialState, {
-    protocolVersion: 22,
-    health: {
-      protocolVersion: 22,
-      homeRoot: '/home/person/.project02',
-      userDisplayName: 'Sam',
-      config: {diagnostics: []},
-      packages: {diagnostics: []},
-      characters,
-      connectors: [],
-      accounts: [],
-      chatgpt: {state: 'signed_out'},
-    },
-    confirmations,
-    pairings: [],
-    turns: [],
-    chats,
-  });
+  return installSnapshot(
+    initialState,
+    ready(health(...characters), {confirmations, chats}),
+  );
 }
 
 describe("the person's list of chats", () => {

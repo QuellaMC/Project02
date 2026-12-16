@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
-use p02_app::{Daemon, HistoryPage, Message};
+use p02_app::{Daemon, HistoryPage};
 use p02_config::connector;
 use p02_contracts::TEXT_FILE_KIB;
 use p02_core::SpeakerName;
@@ -514,17 +514,7 @@ async fn open(State(app): State<App>, body: Result<Bytes, BytesRejection>) -> Re
 
 async fn turn(State(app): State<App>, body: Result<Bytes, BytesRejection>) -> Response {
     match read::<GatewayMessage>("The message", body) {
-        Ok(line) => answer(
-            &app.0
-                .daemon
-                .deliver(Message {
-                    conversation_id: line.conversation_id.into(),
-                    text: line.text.into(),
-                    source: line.source,
-                    client_message_id: line.client_message_id,
-                })
-                .await,
-        ),
+        Ok(line) => answer(&app.0.daemon.deliver(line).await),
         Err(refusal) => refusal.into_response(),
     }
 }

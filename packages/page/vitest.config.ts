@@ -7,8 +7,10 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       // The page's sessions and its components run only in a browser; the
       // browser suite is their cover. Everything else the page owns —
-      // its stores, every rule a surface follows — is covered here.
+      // its stores, every rule a surface follows — is covered here. The
+      // fixtures are the tests' own.
       exclude: [
+        'src/fixtures.ts',
         'src/surface.ts',
         'src/session.ts',
         'src/settings-session.ts',

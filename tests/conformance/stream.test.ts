@@ -11,6 +11,7 @@ import {
   reply,
   startModelServer,
   toolCall,
+  toolResults,
   undecided,
   visibleReply,
   type Answer,
@@ -54,7 +55,7 @@ it("stream.ready-snapshot: a stream without a Last-Event-ID opens with ready, th
   const events = await openEvents(daemon);
 
   expect(dataOf(await events.next(() => true))).toEqual({
-    protocolVersion: 22,
+    protocolVersion: 23,
     health: await wire.health(),
     confirmations: await wire.pending(),
     pairings: await wire.pendingPairings(),
@@ -269,7 +270,7 @@ it("stream.chat-events: the person's line rides the stream as chat_message once 
   ).toMatchObject({chats: [last.chat]});
 });
 
-it("stream.writing: a line's turn reaches the stream as its line, sent in Messages, then the turn running, not writing; each round of hers says she writes as its request goes out, then each message it said as chat_message, whole as it is posted, with when it was sent, then that she no longer writes, before the calls it made run; then turn_completed", async () => {
+it("stream.writing: a line's turn reaches the stream as its line, sent in Messages, then the turn running, not writing; each round of hers says she writes as its request goes out, then each message it said as chat_message, whole as it is posted, with when it was sent, then that she no longer writes; the calls it made run before her next round; then turn_completed", async () => {
   const model = await startModelServer();
   const daemon = await startDaemon(
     createHome({'config.json': configJson({project02: model.settings})}),
@@ -306,15 +307,13 @@ it("stream.writing: a line's turn reaches the stream as its line, sent in Messag
           frame.event === 'chat_message',
       )
       .map(frame => {
-        const {kind, progress, writing, message} = dataOf(frame) as {
+        const {kind, writing, message} = dataOf(frame) as {
           readonly kind: string;
-          readonly progress?: object;
           readonly writing?: boolean;
           readonly message?: object;
         };
 
         return (
-          progress ??
           (message === undefined ? undefined : {kind, ...message}) ??
           (writing === undefined ? {kind} : {kind, writing})
         );
@@ -331,16 +330,13 @@ it("stream.writing: a line's turn reaches the stream as its line, sent in Messag
     {kind: 'turn_running', writing: false},
     {kind: 'turn_running', writing: true},
     {kind: 'turn_running', writing: false},
-    {kind: 'tool_calls_requested', toolNames: ['character_state.patch']},
-    {
-      kind: 'tool_call_completed',
-      status: 'accepted',
-      toolName: 'character_state.patch',
-    },
     {kind: 'turn_running', writing: true},
     {kind: 'chat_message', text: 'Noted.', sentAt},
     {kind: 'turn_running', writing: false},
     {kind: 'turn_completed'},
+  ]);
+  expect(toolResults(model.requests.at(-1))).toMatchObject([
+    {status: 'accepted', toolName: 'character_state.patch'},
   ]);
 });
 

@@ -314,20 +314,19 @@ it('store.install-approved: phone_install asks the person first, its preview say
     'store',
   ]);
 
-  const said = events.frames.filter(frame => frame.comment === undefined);
-  const installed = said.findIndex(
-    frameOf('turn_progress', {
-      progress: {
-        kind: 'tool_call_completed',
-        toolName: 'phone.install',
-        status: 'accepted',
-      },
-    }),
+  const ended = await events.next(
+    frameOf('turn_completed', {clientMessageId: 'get'}),
+  );
+  const installing = events.frames.slice(
+    events.frames.indexOf(asked),
+    events.frames.indexOf(ended),
   );
 
-  expect(said[installed + 1]).toSatisfy(
-    frameOf('phone_changed', {characterId: 'mira'}),
-  );
+  expect(
+    installing
+      .slice(0, installing.findIndex(frameOf('turn_running', {writing: true})))
+      .filter(frameOf('phone_changed', {characterId: 'mira'})),
+  ).toHaveLength(1);
   expect(await wire.phoneScreen('mira', 'store', 'apps')).toMatchObject({
     status: 'ok',
     screen: {
@@ -559,6 +558,7 @@ it('store.person-gives: the person gives her an app of the App Store and nobody 
       version: '1.0.0',
       source: 'catalog',
       messaging: false,
+      showsReads: false,
       icon: 'list',
       tint: 'orange',
       itMay: ['Keep its own data', 'Wake her when something is due'],

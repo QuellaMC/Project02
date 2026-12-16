@@ -121,7 +121,11 @@ impl Snapshot {
                     .retain(|running| running.conversation_id != turn.conversation_id);
                 self.turns.push(turn.clone());
             }
-            Event::TurnCompleted { .. } => self.turns.retain(|turn| !event.ends(turn)),
+            Event::TurnCompleted {
+                conversation_id, ..
+            } => self
+                .turns
+                .retain(|turn| turn.conversation_id != *conversation_id),
             Event::ConfirmationRequested(pending) => {
                 self.confirmations
                     .retain(|waiting| waiting.id != pending.id);

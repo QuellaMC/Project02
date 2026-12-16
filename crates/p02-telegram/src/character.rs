@@ -10,7 +10,7 @@ use p02_core::{ClientStamp, ConversationId, VisibleMessageRole};
 use p02_shared::Identifier;
 use p02_wire::{
     CharacterState, ChatMessage, Event, GatewayMessage, OpenOutcome, PendingConfirmation,
-    RunningTurn, StorageFailure, SubmitOutcome, Text, TurnStatus,
+    RunningTurn, StorageFailure, SubmitOutcome, Text, TurnEnding,
 };
 
 use crate::bot::{Chat, DAEMON_DOWN, Done, Rules};
@@ -241,21 +241,21 @@ impl Rules for Character {
                 character_id,
                 source,
                 client_message_id,
-                status,
-                message,
+                ending,
                 ..
             } if *character_id == self.id => {
-                if source.as_ref() == Some(&chat.source)
-                    && matches!(status, TurnStatus::Rejected | TurnStatus::Failed)
+                if let TurnEnding::Rejected { message, .. } | TurnEnding::Failed { message } =
+                    ending
+                    && source.as_ref() == Some(&chat.source)
                     && let Some(account) = client_message_id.as_ref().and_then(chat_of_line)
                 {
-                    chat.outbox
-                        .say_to_paired(account, unanswered(chat, *status, message.as_deref()));
+                    chat.outbox.say_to_paired(
+                        account,
+                        format!("{} could not answer: {message}", Self::name(chat)),
+                    );
                 }
 
-                if self.turn.as_ref().is_some_and(|turn| event.ends(turn)) {
-                    self.running(chat, None);
-                }
+                self.running(chat, None);
             }
             Event::StateChanged {
                 character_id,
@@ -289,15 +289,6 @@ impl Rules for Character {
             }
         }
     }
-}
-
-fn unanswered(chat: &Chat, status: TurnStatus, message: Option<&str>) -> String {
-    let why = message.unwrap_or(match status {
-        TurnStatus::Rejected => "rejected",
-        _ => "failed",
-    });
-
-    format!("{} could not answer: {why}", Character::name(chat))
 }
 
 /// What a chat is told when she cannot take its line, and why.

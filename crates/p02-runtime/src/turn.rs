@@ -43,19 +43,23 @@ pub enum Progress {
     /// The round ended: its answer judged and what it said committed,
     /// before anything else it decided goes on.
     RoundEnded,
-    /// A round's tool calls, recorded as started, in the model's order.
-    ToolCallsRequested {
-        round: NonZeroU32,
-        tool_names: Vec<Identifier>,
-    },
     /// A call of the round came back, as its plugin answered or as the
     /// refusal of it.
     ToolCallCompleted {
-        round: NonZeroU32,
         plugin_id: Identifier,
-        tool_name: Identifier,
         accepted: bool,
     },
+}
+
+impl Progress {
+    #[must_use]
+    pub fn accepted_by(&self, plugin: &str) -> bool {
+        matches!(
+            self,
+            Self::ToolCallCompleted { plugin_id, accepted: true }
+                if plugin_id.as_str() == plugin
+        )
+    }
 }
 
 /// A turn that completed.
@@ -670,11 +674,6 @@ impl TurnSink for Round<'_, '_> {
             .await?;
         }
 
-        (turn.listener)(Progress::ToolCallsRequested {
-            round,
-            tool_names: calls.iter().map(|call| call.tool_name().clone()).collect(),
-        });
-
         let proposed = calls
             .iter()
             .map(|call| ProposedToolCall {
@@ -703,9 +702,7 @@ impl TurnSink for Round<'_, '_> {
             )
             .await?;
             (turn.listener)(Progress::ToolCallCompleted {
-                round,
                 plugin_id: call.plugin_id().clone(),
-                tool_name: call.tool_name().clone(),
                 accepted: matches!(report.result, ToolCallResult::Accepted { .. }),
             });
             landed.push((index, report));

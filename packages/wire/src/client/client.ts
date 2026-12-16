@@ -373,7 +373,6 @@ const eventKinds: Readonly<Record<GatewayEvent['kind'], true>> = {
   chat_message: true,
   chat_read: true,
   chat_changed: true,
-  turn_progress: true,
   turn_running: true,
   turn_completed: true,
   confirmation_requested: true,

@@ -65,6 +65,7 @@ describe('when the desktop app shows a notification', () => {
           source: 'web',
           clientMessageId: 'line-1',
           writing: true,
+          phoning: false,
         },
         false,
       ],

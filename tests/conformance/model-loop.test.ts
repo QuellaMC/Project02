@@ -62,7 +62,6 @@ it('model.decision-parse-failure-fed-back: a round of empty content, a blank rep
   const home = listingHome(model);
   const daemon = await startDaemon(home);
   const say = await converse(wireOf(daemon), 'mira');
-  const events = await openEvents(daemon);
 
   model.answer(
     {chunks: [...content(''), finish('stop')]},
@@ -75,7 +74,6 @@ it('model.decision-parse-failure-fed-back: a round of empty content, a blank rep
     status: 'completed',
     messages: [{}, {text: 'Recovered.'}],
   });
-  await events.next(frameOf('turn_completed', {clientMessageId: 'hello'}));
 
   const decisions = decisionsOf(home);
 
@@ -97,11 +95,6 @@ it('model.decision-parse-failure-fed-back: a round of empty content, a blank rep
       ]),
   ]);
   expect(sessionRecords(home, 'mira', 'tool_call_started')).toEqual([]);
-  expect(
-    events.frames.filter(
-      frameOf('turn_progress', {progress: {kind: 'tool_calls_requested'}}),
-    ),
-  ).toEqual([]);
 });
 
 it('model.answer-later-ends-the-turn: a round that leaves the line for later beside a message and a tool sends the message, runs the tool and ends the turn completed, asking her model nothing more, and its record keeps the call under its own name', async () => {

@@ -11,16 +11,16 @@ use std::task::Poll;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use p02_app::{Daemon, DaemonSettings, Durations, Message, Plugin};
+use p02_app::{Daemon, DaemonSettings, Durations, Plugin};
 use p02_contracts::{
     HookContext, HookReport, HookStatus, Invocation, Manifest, ModelOutput, PluginError,
     ProviderAnswer, RoleModelAdapter, RuntimePlugin, WrittenCall,
 };
-use p02_core::{ClientStamp, VisibleText};
+use p02_core::ClientStamp;
 use p02_plugins::list;
 use p02_shared::{BaseUrl, DanglingLinks, canonical_path};
 use p02_store::Home;
-use p02_wire::{CharacterState, Event, OpenOutcome};
+use p02_wire::{CharacterState, Event, GatewayMessage, OpenOutcome, Short, Text};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::{Notify, mpsc};
@@ -179,10 +179,10 @@ pub(crate) async fn open(daemon: &Daemon) -> String {
 }
 
 /// The person's `text` on `conversation`, from the web page, as `id`.
-pub(crate) fn line(conversation: &str, text: &str, id: &str) -> Message {
-    Message {
-        conversation_id: conversation.to_owned(),
-        text: VisibleText::normalize(text).unwrap(),
+pub(crate) fn line(conversation: &str, text: &str, id: &str) -> GatewayMessage {
+    GatewayMessage {
+        conversation_id: Short::new(conversation).unwrap(),
+        text: Text::new(text).unwrap(),
         source: ClientStamp::new("web").unwrap(),
         client_message_id: ClientStamp::new(id).unwrap(),
     }
@@ -190,10 +190,10 @@ pub(crate) fn line(conversation: &str, text: &str, id: &str) -> Message {
 
 /// Posts `line`, which its chat takes at once, and hears its turn to its
 /// end: what it committed, the person's line first.
-pub(crate) async fn told(daemon: &Daemon, line: Message) -> Vec<String> {
+pub(crate) async fn told(daemon: &Daemon, line: GatewayMessage) -> Vec<String> {
     let mut ear = Ear::on(daemon);
     let id = line.client_message_id.clone();
-    let conversation = line.conversation_id.clone();
+    let conversation = line.conversation_id.as_str().to_owned();
 
     assert_eq!(wire(&daemon.deliver(line).await)["status"], json!("posted"));
     ear.ended(id.as_str()).await;

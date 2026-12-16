@@ -12,9 +12,7 @@ use p02_plugins::PHONE_PLUGIN;
 use p02_runtime::{Progress, Taken};
 use p02_shared::{Identifier, error_sentence};
 use p02_store::StorageError;
-use p02_wire::{
-    Event, PackageReport, Portrait, RunningTurn, StorageFailure, ToolCallStatus, TurnProgress,
-};
+use p02_wire::{Event, PackageReport, Portrait, RunningTurn, StorageFailure};
 
 /// An outcome of the person's act on what is hers, her phone or her world,
 /// which says whether it changed it: then the stream says so.
@@ -53,7 +51,7 @@ pub fn package_report(diagnostic: &PackageDiagnostic) -> PackageReport {
 
 /// A turn of `character`'s on `conversation`, before anything of it is
 /// told: the turn of `taken`, the message she takes, under its stamps, or
-/// one of her own when there is none; she is not writing yet.
+/// one of her own when there is none.
 pub(crate) fn running_turn(
     character: Identifier,
     conversation: ConversationId,
@@ -65,60 +63,34 @@ pub(crate) fn running_turn(
         source: taken.map(|taken| taken.source.clone()),
         client_message_id: taken.map(|taken| taken.client_message_id.clone()),
         writing: false,
+        phoning: false,
     }
 }
 
-pub(crate) fn told(turn: &mut RunningTurn, progress: Progress) -> Vec<Event> {
-    let reread = match &progress {
-        Progress::ToolCallCompleted {
-            plugin_id,
-            accepted: true,
-            ..
-        } if plugin_id.as_str() == PHONE_PLUGIN => Some(Event::PhoneChanged {
-            character_id: turn.character_id.clone(),
-        }),
-        _ => None,
-    };
-    let (said, changed) = match progress {
+pub(crate) fn told(turn: &mut RunningTurn, progress: &Progress) -> Vec<Event> {
+    let phoned = progress.accepted_by(PHONE_PLUGIN);
+    let changed = match progress {
         Progress::RoundBegan => {
             turn.writing = true;
-            (None, true)
+            true
         }
         Progress::RoundEnded => {
             turn.writing = false;
-            (None, true)
+            turn.phoning = false;
+            true
         }
-        Progress::ToolCallsRequested { round, tool_names } => (
-            Some(TurnProgress::ToolCallsRequested { round, tool_names }),
-            false,
-        ),
-        Progress::ToolCallCompleted {
-            round,
-            plugin_id,
-            tool_name,
-            accepted,
-        } => (
-            Some(TurnProgress::ToolCallCompleted {
-                round,
-                status: if accepted {
-                    ToolCallStatus::Accepted
-                } else {
-                    ToolCallStatus::Rejected
-                },
-                plugin_id,
-                tool_name,
-            }),
-            false,
-        ),
+        Progress::ToolCallCompleted { .. } if phoned && !turn.phoning => {
+            turn.phoning = true;
+            true
+        }
+        Progress::ToolCallCompleted { .. } => false,
     };
 
-    said.map(|progress| Event::TurnProgress {
-        character_id: turn.character_id.clone(),
-        conversation_id: turn.conversation_id.clone(),
-        progress,
-    })
-    .into_iter()
-    .chain(changed.then(|| Event::TurnRunning(turn.clone())))
-    .chain(reread)
-    .collect()
+    changed
+        .then(|| Event::TurnRunning(turn.clone()))
+        .into_iter()
+        .chain(phoned.then(|| Event::PhoneChanged {
+            character_id: turn.character_id.clone(),
+        }))
+        .collect()
 }

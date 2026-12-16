@@ -98,7 +98,8 @@ pub struct CharacterSummary {
     /// warned of.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnostic: Option<String>,
-    /// The latest background failure since she started.
+    /// The latest background failure, kept until a newer one, until she
+    /// starts again after a stop, or until the daemon stops.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maintenance: Option<MaintenanceFailure>,
 }

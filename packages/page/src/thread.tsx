@@ -225,7 +225,7 @@ function HerNote({
               void session.openSettings({kind: 'model'});
             }}
           >
-            {character.diagnostic ?? 'Choose an AI model.'}
+            {character.diagnostic}
           </button>
         </p>
       ) : words === undefined ? null : (

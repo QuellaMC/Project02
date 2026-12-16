@@ -173,8 +173,7 @@ impl ChatState {
     }
 
     /// The newest message `member` has read: none before they read one.
-    #[must_use]
-    pub fn read_mark(&self, member: &Member) -> Option<NonZeroU64> {
+    fn read_mark(&self, member: &Member) -> Option<NonZeroU64> {
         self.reads
             .iter()
             .rev()

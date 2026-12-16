@@ -58,6 +58,8 @@ pub struct Listed {
     /// installed does.
     #[serde(skip)]
     pub messaging: bool,
+    #[serde(skip)]
+    pub shows_reads: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,6 +98,7 @@ impl Listed {
             opens_on: app.opens_on().clone(),
             source,
             messaging: matches!(app.runs(), Runs::Chat),
+            shows_reads: chat::shows_reads(app),
         }
     }
 }

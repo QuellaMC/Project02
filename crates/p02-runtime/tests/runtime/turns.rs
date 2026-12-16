@@ -171,10 +171,9 @@ async fn a_tool_round_runs_its_calls_in_order_and_shows_the_model_their_results(
         [
             "round_began",
             "round_ended",
-            "tool_calls_requested 1 notes.add notes.burn notes.add",
-            "tool_call_completed 1 notes.add accepted",
-            "tool_call_completed 1 notes.burn rejected",
-            "tool_call_completed 1 notes.add accepted",
+            "tool_call_completed notes accepted",
+            "tool_call_completed undeclared.notes.burn rejected",
+            "tool_call_completed notes accepted",
             "round_began",
             "round_ended",
         ]

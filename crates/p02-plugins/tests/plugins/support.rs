@@ -271,10 +271,6 @@ impl Chats for Quiet {
     fn newest(&self, _app: &str, _count: usize) -> Vec<ChatMessage> {
         Vec::new()
     }
-
-    fn read(&self) -> Option<(MessageId, Timestamp)> {
-        None
-    }
 }
 
 /// Who lives in her world: Mira alone; nothing hears when it changed.

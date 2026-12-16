@@ -1,21 +1,18 @@
 import {describe, expect, it} from 'vitest';
 
 import type {
-  CharacterSummary,
   GatewayEvent,
-  GatewayHealth,
-  GatewayReady,
   ChatMessage,
   PendingConfirmation,
   PhoneApp,
   PhoneDid,
   PhoneFront,
   PhoneOutcome,
-  PhoneRead,
   PhoneRing,
   Screen,
   ScreenRow,
 } from '@project02/wire/contract';
+import {character, health, ready} from './fixtures.ts';
 import {
   ago,
   askRaised,
@@ -23,6 +20,7 @@ import {
   clockParts,
   conversationOpened,
   conversationMessaged,
+  conversationReadSaid,
   conversationRead,
   conversationUnopened,
   conversationUnread,
@@ -42,13 +40,7 @@ import {
 } from './phone.ts';
 import {streamLost} from './store.ts';
 
-const mira: CharacterSummary = {
-  id: 'mira',
-  displayName: 'Mira',
-  enabled: true,
-  builtIn: true,
-  state: 'ready',
-};
+const mira = character('mira', 'Mira');
 
 const clock: PhoneApp = {
   id: 'clock',
@@ -57,6 +49,7 @@ const clock: PhoneApp = {
   version: '1.0.0',
   source: 'built_in',
   messaging: false,
+  showsReads: false,
   icon: 'clock',
   tint: 'graphite',
   itMay: ['Keep its own data', 'Wake her when something is due'],
@@ -74,35 +67,6 @@ const hour = 60 * minute;
 const day = 24 * hour;
 /** The moment the tests call now, 9:00 on November 11, 2026. */
 const now = Date.parse('2026-11-11T09:00:00.000Z');
-
-function health(...characters: readonly CharacterSummary[]): GatewayHealth {
-  return {
-    protocolVersion: 22,
-    homeRoot: '/home/person/.project02',
-    userDisplayName: 'Sam',
-    config: {diagnostics: []},
-    packages: {diagnostics: []},
-    characters,
-    connectors: [],
-    accounts: [],
-    chatgpt: {state: 'signed_out'},
-  };
-}
-
-/** The stream's first frame: health as `said`, and the confirmations waiting. */
-function ready(
-  said: GatewayHealth,
-  ...confirmations: readonly PendingConfirmation[]
-): GatewayReady {
-  return {
-    protocolVersion: 22,
-    health: said,
-    confirmations,
-    pairings: [],
-    turns: [],
-    chats: [],
-  };
-}
 
 /** Her phone as a read gives it: the Clock, and what she has in front, did and what rings. */
 function herPhone(
@@ -161,6 +125,7 @@ const store: PhoneApp = {
   version: '1.0.0',
   source: 'built_in',
   messaging: false,
+  showsReads: false,
   icon: 'bag',
   tint: 'blue',
   itMay: ['Keep its own data'],
@@ -219,13 +184,13 @@ function watching(outcome: PhoneOutcome = herPhone()): PhoneState {
   );
 }
 
-/** An app her phone says messages come in, `id` named `name`. */
-function messaging(id: string, name: string): PhoneApp {
+function messaging(id: string, name: string, showsReads: boolean): PhoneApp {
   return {
     ...store,
     id,
     name,
     messaging: true,
+    showsReads,
     icon: id,
     tint: id,
     views: [{id: 'conversation', title: name, icon: id}],
@@ -234,8 +199,8 @@ function messaging(id: string, name: string): PhoneApp {
 }
 
 const [messagesApp, telegramApp] = [
-  messaging('messages', 'Messages'),
-  messaging('telegram', 'Telegram'),
+  messaging('messages', 'Messages', true),
+  messaging('telegram', 'Telegram', false),
 ];
 
 /** Message `messageId` of her conversation, by `role`, in `app`, its speaker going by `speakerName`. */
@@ -579,12 +544,13 @@ describe("her phone's window", () => {
     let state = phoneRead(
       phoneReady(
         initialPhoneState('mira'),
-        ready(
-          health(mira),
-          askFor('c1', 'reminders'),
-          askFor('c2', 'weather', 'nova'),
-          tone,
-        ),
+        ready(health(mira), {
+          confirmations: [
+            askFor('c1', 'reminders'),
+            askFor('c2', 'weather', 'nova'),
+            tone,
+          ],
+        }),
       ),
       inStore,
     );
@@ -638,7 +604,7 @@ describe("her phone's window", () => {
     expect(clockParts('00:12.34')).toEqual({digits: '00:12.34'});
   });
 
-  it('draws an app her phone says messages come in from her conversation: once it is opened, of its newest page and what the stream posts after, only what went through that app, with the person by the name their newest message goes by; why it could not be opened or read in its place; and a frame of another conversation changes nothing', () => {
+  it('draws an app her phone says messages come in from her conversation: once it is opened, of its newest page and what the stream posts and reads after, only what went through that app, with the person by the name their newest message goes by; why it could not be opened or read in its place; and a frame of another conversation changes nothing', () => {
     let state = looked(
       watching({
         status: 'ok',
@@ -684,79 +650,54 @@ describe("her phone's window", () => {
       notify: false,
     };
 
-    state = conversationMessaged(state, reply);
+    const readAt = '2026-11-11T09:01:00.000Z';
+    const read: Extract<GatewayEvent, {kind: 'chat_read'}> = {
+      kind: 'chat_read',
+      conversationId: 'conv-1',
+      reader: {kind: 'user', id: 'local-user'},
+      messageId: 'm4',
+      readAt,
+    };
+
+    state = conversationReadSaid(conversationMessaged(state, reply), read);
+    expect(state.thread?.messages.map(message => message.readAt)).toEqual([
+      undefined,
+      readAt,
+      undefined,
+      readAt,
+    ]);
     expect(
       conversationMessaged(state, {...reply, conversationId: 'conv-2'}),
+    ).toBe(state);
+    expect(
+      conversationReadSaid(state, {...read, conversationId: 'conv-2'}),
     ).toBe(state);
     expect(screenOf(state)).toMatchObject({
       kind: 'thread',
       app: telegramApp,
       messages: [
         {messageId: 'm3', role: 'user', app: 'telegram'},
-        {messageId: 'm4', role: 'character', app: 'telegram'},
+        {messageId: 'm4', role: 'character', app: 'telegram', readAt},
       ],
       person: 'Sam',
       message: undefined,
     });
-  });
 
-  it('says each message of hers in Messages up to the one her phone says the person read, in whichever app that went, was read when her phone says; none before the person read one, and none in Telegram, which tells nobody', () => {
-    const at = '2026-11-11T08:55:00.000Z';
-    /** When each message of `appId`'s thread says it was read, the person having read `read`. */
-    const readIn = (appId: string, read?: PhoneRead) => {
-      const shown = screenOf(
-        conversationRead(
-          conversationOpened(
-            looked(
-              watching({
-                status: 'ok',
-                apps: [messagesApp, telegramApp],
-                ringing: [],
-                ...(read === undefined ? {} : {read}),
-              }),
-              {kind: 'view', appId, viewId: 'conversation'},
-            ),
-            opened,
-          ),
-          'conv-1',
-          {
-            status: 'ok',
-            conversationId: 'conv-1',
-            characterId: 'mira',
-            messages: [
-              said('m1', 'character', 'messages', 'Mira'),
-              said('m2', 'user', 'messages', 'Sam'),
-              said('m3', 'character', 'telegram', 'Mira'),
-              said('m4', 'character', 'messages', 'Mira'),
-              said('m5', 'character', 'telegram', 'Mira'),
-            ],
-          },
-        ),
-      );
+    const later = '2026-11-11T09:05:00.000Z';
 
-      return shown.kind === 'thread'
-        ? shown.messages.map(({messageId, readAt}) => [messageId, readAt])
-        : [];
-    };
-
-    expect(readIn('messages')).toEqual([
-      ['m1', undefined],
-      ['m2', undefined],
-      ['m4', undefined],
-    ]);
-    expect(readIn('messages', {messageId: 'm3', at})).toEqual([
-      ['m1', at],
-      ['m2', undefined],
-      ['m4', undefined],
-    ]);
-    expect(readIn('messages', {messageId: 'm5', at})).toEqual([
-      ['m1', at],
-      ['m2', undefined],
-      ['m4', at],
-    ]);
-    expect(readIn('telegram', {messageId: 'm5', at})).toEqual([
-      ['m3', undefined],
-      ['m5', undefined],
+    state = conversationReadSaid(
+      conversationMessaged(state, {
+        ...reply,
+        message: said('m5', 'character', 'telegram', 'Mira'),
+      }),
+      {...read, messageId: 'm5', readAt: later},
+    );
+    expect(state.thread?.messages.map(message => message.readAt)).toEqual([
+      undefined,
+      readAt,
+      undefined,
+      readAt,
+      later,
     ]);
   });
 });

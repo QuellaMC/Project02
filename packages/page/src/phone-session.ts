@@ -15,6 +15,7 @@ import {
   askSettled,
   conversationOpened,
   conversationMessaged,
+  conversationReadSaid,
   conversationRead,
   conversationUnopened,
   conversationUnread,
@@ -205,6 +206,10 @@ export function createPhoneSession(
 
       if (event.kind === 'chat_message') {
         apply(current => conversationMessaged(current, event));
+      }
+
+      if (event.kind === 'chat_read') {
+        apply(current => conversationReadSaid(current, event));
       }
 
       // Her ask to install an app stands over that app in the store while

@@ -2,11 +2,11 @@ import {describe, expect, it} from 'vitest';
 
 import type {
   GatewayEvent,
-  GatewayHealth,
   Need,
   NeedsOutcome,
   WorldCharacter,
 } from '@project02/wire/contract';
+import {health} from './fixtures.ts';
 import {
   needsAgain,
   needsChanged,
@@ -18,19 +18,6 @@ import {
 import {settingsOpened} from './settings.ts';
 import {initialState, type SettingsPage, type WebState} from './store.ts';
 import type {Clock} from './thread-layout.ts';
-
-/** Health with nobody in it: what health says is no matter to her needs, only that it changed. */
-const emptyHealth: GatewayHealth = {
-  protocolVersion: 22,
-  homeRoot: '/home/person/.project02',
-  userDisplayName: 'Sam',
-  config: {diagnostics: []},
-  packages: {diagnostics: []},
-  characters: [],
-  connectors: [],
-  accounts: [],
-  chatgpt: {state: 'signed_out'},
-};
 
 /** The moment the tests call now: Monday, December 7, 2026, at 10:40 AM in London. */
 const london: Clock = {
@@ -125,7 +112,7 @@ describe('her needs in the settings window', () => {
     ];
     const events: readonly GatewayEvent[] = [
       {kind: 'world_changed', world: 'the-yard'},
-      {kind: 'health_changed', health: emptyHealth},
+      {kind: 'health_changed', health: health()},
       turn('mira'),
       turn('nova'),
       {
@@ -133,6 +120,7 @@ describe('her needs in the settings window', () => {
         characterId: 'mira',
         conversationId: 'conv-1',
         writing: true,
+        phoning: false,
       },
       {kind: 'phone_changed', characterId: 'mira'},
     ];

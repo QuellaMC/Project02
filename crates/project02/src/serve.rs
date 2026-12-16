@@ -216,9 +216,10 @@ fn report(event: &Event, console: &mut Console) -> bool {
         Event::StateChanged {
             character_id,
             state,
-            message: Some(message),
+            diagnostic: Some(diagnostic),
+            ..
         } if !matches!(state, CharacterState::Ready) => {
-            console.warn(&format!("{character_id}: {message}"));
+            console.warn(&format!("{character_id}: {diagnostic}"));
             true
         }
         Event::MaintenanceFailed {

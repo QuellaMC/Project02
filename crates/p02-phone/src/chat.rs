@@ -4,15 +4,13 @@
 //! phone's own, written here with no script, since they show what no app is
 //! given: the conversation, which her phone's caller reads. Each has one
 //! view, the newest messages that went through it, and no action: a message
-//! is sent one way only, her `send_message`. Messages shows whether the
-//! person read her newest message, as their chat says; Telegram tells
-//! nobody whether a message was read.
+//! is sent one way only, her `send_message`.
 
 use std::fmt;
 
 use jiff::civil::DateTime;
 use p02_box::Now;
-use p02_core::{AppNames, MESSAGES, MessageId, Timestamp, VisibleMessageRole};
+use p02_core::{AppNames, MESSAGES, Timestamp, VisibleMessageRole};
 use p02_wire::{BubbleFrom, ChatMessage, Screen, ScreenItem};
 use serde_json::json;
 
@@ -36,12 +34,8 @@ const NONE_YET: &str = "No Messages";
 const ELLIPSIS: &str = "…";
 const DELIVERED: &str = "Delivered";
 
-fn under((message, at): &(MessageId, Timestamp), hers: &ChatMessage, now: &Now) -> Option<String> {
-    if *message < hers.message_id {
-        return None;
-    }
-
-    let at = wall(at, now);
+fn under(hers: &ChatMessage, now: &Now) -> Option<String> {
+    let at = wall(hers.read_at.as_ref()?, now);
     let today = wall(now.at(), now).date();
 
     Some(format!(
@@ -64,10 +58,6 @@ pub trait Chats: Send + Sync + fmt::Debug {
     /// The newest messages of the conversation that went through `app`,
     /// `count` at most, oldest first, as the scrollback reads them.
     fn newest(&self, app: &str, count: usize) -> Vec<ChatMessage>;
-
-    /// The newest message of hers the person read, and when they read it;
-    /// none before they read one.
-    fn read(&self) -> Option<(MessageId, Timestamp)>;
 }
 
 /// The app of `id` that messages come in, `name` as she and the person read
@@ -99,14 +89,20 @@ pub(crate) fn apps(chats: &dyn Chats) -> Vec<App> {
     named.ids().map(|id| app(id, named.name(id))).collect()
 }
 
+/// Whether `app` says when the person read her message: Messages does; a
+/// connector's app, as Telegram, tells nobody.
+pub(crate) fn shows_reads(app: &App) -> bool {
+    app.id().as_str() == MESSAGES
+}
+
 /// What `app`'s view shows her at `now`: the newest messages that went
 /// through it, hers and the person's as bubbles, a long one as much of it
 /// as a bubble shows, and a note of the day and the time, where the person
 /// is in her calendar, above the first and above one sent on another day or
 /// more than 15 minutes after the one before it; under her newest one, in
-/// Messages a note of whether the person read it, as `chats` says, and in
-/// another app that it was delivered; while there are none, one line
-/// saying so.
+/// an app that shows reads a note of whether the person read it, as
+/// `chats` says, and in another that it was delivered; while there are
+/// none, one line saying so.
 pub(crate) fn screen(chats: &dyn Chats, app: &App, now: &Now) -> Screen {
     let said = chats.newest(app.id().as_str(), NEWEST);
 
@@ -120,11 +116,7 @@ pub(crate) fn screen(chats: &dyn Chats, app: &App, now: &Now) -> Screen {
         };
     }
 
-    let read = if app.id().as_str() == MESSAGES {
-        chats.read()
-    } else {
-        None
-    };
+    let reads = shows_reads(app);
     let newest_hers = said
         .iter()
         .rposition(|message| message.role == VisibleMessageRole::Character);
@@ -156,9 +148,9 @@ pub(crate) fn screen(chats: &dyn Chats, app: &App, now: &Now) -> Screen {
 
         if newest_hers == Some(place) {
             items.push(ScreenItem::Note {
-                text: read
-                    .as_ref()
-                    .and_then(|read| under(read, message, now))
+                text: reads
+                    .then(|| under(message, now))
+                    .flatten()
                     .unwrap_or_else(|| DELIVERED.to_owned()),
             });
         }
