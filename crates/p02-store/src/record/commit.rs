@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use p02_contracts::Evidence;
-use p02_core::{ClientStamp, MessageId, VisibleMessage, VisibleMessageRole, VisibleText, app_of};
+use p02_core::{ClientStamp, VisibleMessage, VisibleMessageRole, VisibleText, app_of};
 use serde::{Deserialize, Serialize};
 
 /// A visible message committed: the person's line, stamped by the client
@@ -34,7 +34,6 @@ enum Said {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireCommit {
-    visible_message_ids: Vec<MessageId>,
     visible_message: VisibleMessage,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     written: Option<VisibleText>,
@@ -198,15 +197,12 @@ impl TryFrom<WireCommit> for MessageCommitted {
 
 impl From<MessageCommitted> for WireCommit {
     fn from(commit: MessageCommitted) -> Self {
-        let visible_message_ids = vec![commit.message.id.clone()];
-
         match commit.said {
             Said::ByPerson {
                 written,
                 source,
                 client_message_id,
             } => Self {
-                visible_message_ids,
                 visible_message: commit.message,
                 written,
                 translation: None,
@@ -222,7 +218,6 @@ impl From<MessageCommitted> for WireCommit {
                 app,
                 evidence,
             } => Self {
-                visible_message_ids,
                 visible_message: commit.message,
                 written: None,
                 translation,

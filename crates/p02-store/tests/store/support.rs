@@ -17,9 +17,9 @@ use p02_core::{
 };
 use p02_shared::{DanglingLinks, Identifier, canonical_path};
 use p02_store::{
-    CharacterData, EventReceived, Home, Judgement, LogRecord, MessageCommitted, RecordBody,
-    RoundRecord, SessionLog, ToolCallFinished, ToolCallStarted, TurnCompleted, TurnRejected,
-    TurnRejection, TurnStatus,
+    CharacterData, EventReceived, Home, LogRecord, MessageCommitted, RecordBody, RoundRecord,
+    SessionLog, ToolCallFinished, ToolCallStarted, TurnCompleted, TurnRejected, TurnRejection,
+    TurnStatus,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -121,7 +121,7 @@ pub(crate) struct TurnScript<'a> {
     /// The person's message, none in a moment of hers.
     line: Option<VisibleText>,
     rounds: Vec<DecisionResult>,
-    messages: Vec<MessageId>,
+    committed: usize,
     started: Vec<ToolCallStarted>,
     finished: Vec<ToolCallId>,
 }
@@ -225,7 +225,7 @@ impl Script {
             identity,
             line,
             rounds: Vec::new(),
-            messages: Vec::new(),
+            committed: 0,
             started: Vec::new(),
             finished: Vec::new(),
         }
@@ -290,7 +290,7 @@ impl TurnScript<'_> {
             ClientStamp::new(client_message_id).unwrap(),
         );
 
-        self.messages.push(message.id);
+        self.committed += 1;
         self.push(RecordBody::MessageCommitted(commit));
         self
     }
@@ -317,7 +317,7 @@ impl TurnScript<'_> {
         };
         // A line's turn commits the person's line first, and every message
         // after it is hers.
-        let sent = self.messages.len() > usize::from(self.line.is_some());
+        let sent = self.committed > usize::from(self.line.is_some());
         let result = DecisionResult::judge(&answer, occasion, sent, &AppNames::new([]));
 
         self.rounds.push(result.clone());
@@ -351,7 +351,7 @@ impl TurnScript<'_> {
                     EvidenceKind::BeforeRoleModelCall,
                 );
 
-                self.messages.push(message.id.clone());
+                self.committed += 1;
                 self.push(RecordBody::MessageCommitted(MessageCommitted::character(
                     message,
                     None,
@@ -423,28 +423,12 @@ impl TurnScript<'_> {
         self
     }
 
-    /// The turn completed on its last round, anchoring the last reply it
-    /// said, with the health its plugins reported.
     pub(crate) fn completed(&mut self) {
-        let Some(DecisionResult::Accepted { decision }) = self.rounds.last() else {
+        let Some(DecisionResult::Accepted { .. }) = self.rounds.last() else {
             panic!("a turn completes on an accepted round");
         };
-        let judgement = Judgement {
-            round: self.last_round(),
-            accepted_reply: decision
-                .tool_calls()
-                .iter()
-                .rev()
-                .find_map(|call| match call {
-                    p02_contracts::ModelToolCall::VisibleReply { text, .. } => Some(text.clone()),
-                    p02_contracts::ModelToolCall::AnswerLater
-                    | p02_contracts::ModelToolCall::Plugin { .. } => None,
-                }),
-        };
         let body = RecordBody::TurnCompleted(TurnCompleted {
-            visible_message_ids: self.messages.clone(),
-            tool_call_ids: self.finished.clone(),
-            judgement,
+            round: self.last_round(),
             runtime_plugin_evidence: Vec::new(),
         });
 
@@ -453,10 +437,8 @@ impl TurnScript<'_> {
 
     /// The turn rejected as `rejection` says, `message` saying why.
     pub(crate) fn rejected(&mut self, rejection: TurnRejection, message: &str) {
-        let mut rejected = TurnRejected::new(rejection, message.to_owned());
+        let rejected = TurnRejected::new(rejection, message.to_owned());
 
-        rejected.visible_message_ids.clone_from(&self.messages);
-        rejected.tool_call_ids.clone_from(&self.finished);
         self.push(RecordBody::TurnRejected(rejected));
     }
 

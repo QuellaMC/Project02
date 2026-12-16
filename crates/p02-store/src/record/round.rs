@@ -18,13 +18,6 @@ pub struct RoundRecord {
     usage: Option<TokenUsage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     failure: Option<ProviderFailure>,
-    #[serde(rename = "parsedRoleModelDecisionSnapshot")]
-    verdict: Verdict,
-}
-
-/// Where every round, old or new, keeps its verdict.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct Verdict {
     result: DecisionResult,
 }
 
@@ -48,9 +41,7 @@ impl RoundRecord {
             finish_reason,
             usage,
             failure,
-            verdict: Verdict {
-                result: result.redacted(),
-            },
+            result: result.redacted(),
         }
     }
 
@@ -61,6 +52,6 @@ impl RoundRecord {
 
     #[must_use]
     pub fn result(&self) -> &DecisionResult {
-        &self.verdict.result
+        &self.result
     }
 }

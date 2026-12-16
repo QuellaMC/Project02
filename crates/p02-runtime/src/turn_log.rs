@@ -14,8 +14,8 @@ use p02_core::{
 use p02_plugins::PluginHost;
 use p02_shared::error_chain;
 use p02_store::{
-    CharacterData, ContinuedFrom, Home, LogRecord, RecordBody, SessionContinuation,
-    SessionContinued, SessionWriter, SkippedLines, StorageError, Summarizer,
+    CharacterData, ContinuedFrom, Home, LogRecord, RecordBody, SessionContinuation, SessionWriter,
+    SkippedLines, StorageError, Summarizer,
 };
 
 use crate::turn::{self, CompletedTurn, Occasion, Progress, RejectedTurn, RunTurnError};
@@ -305,7 +305,7 @@ fn skipped(rows: &SkippedLines, session: &SessionId, lines: &SkippedLines) -> Op
 }
 
 /// The latest whole session of her turn log under its writer, or her
-/// first, made now. A latest session past the first that holds no record
+/// first, made now. A latest session past the first that holds no line
 /// is what a rotation interrupted before its continuation record left: it
 /// is discarded, and the one before it tried.
 fn resume(data: &CharacterData) -> Result<SessionWriter, StorageError> {
@@ -316,7 +316,9 @@ fn resume(data: &CharacterData) -> Result<SessionWriter, StorageError> {
         let mut writer = data.session_log(latest.session_id()).writer()?;
         let left_by_a_rotation = match writer.replay() {
             Ok(replay) => {
-                latest.session_id().segment() > NonZeroU64::MIN && replay.records().is_empty()
+                latest.session_id().segment() > NonZeroU64::MIN
+                    && replay.records().is_empty()
+                    && replay.skipped_lines().is_empty()
             }
             Err(error) => {
                 writer.release();
@@ -371,7 +373,6 @@ impl Disk {
             Err(error) => return Some(error_chain(&error)),
         };
         let continuation = SessionContinuation::new(
-            writer.session_id().clone(),
             ContinuedFrom {
                 session_id: from,
                 last_event_id: next.last_event_id,
@@ -384,9 +385,7 @@ impl Disk {
 
         if let Err(error) = writer.append(LogRecord::new(
             EventIdentity::mint(),
-            RecordBody::SessionContinued(SessionContinued {
-                session_continuation: continuation,
-            }),
+            RecordBody::SessionContinued(continuation),
         )) {
             let failure = error_chain(&error);
 

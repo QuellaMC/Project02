@@ -91,14 +91,6 @@ async fn a_turn_log_reopened_after_a_failed_write_reads_back_and_goes_on() {
         TurnRejection::Runtime(RuntimeRejection::RuntimeFailure)
     );
     assert_eq!(
-        rejected
-            .visible_message_ids
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>(),
-        [message(1), message(2)]
-    );
-    assert_eq!(
         turn.messages
             .iter()
             .map(|message| message.id.to_string())

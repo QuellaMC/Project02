@@ -42,10 +42,10 @@ pub use marker::{MarkerProblem, Scope};
 pub use packages::HeldPackage;
 pub use plugin_files::{FileKind, ValueProblem};
 pub use record::{
-    AfterTurnCommitted, ContinuedFrom, EventReceived, Judgement, LogRecord, MessageCommitted,
-    RecordBody, RecordError, RecordKind, RoundRecord, RuntimeRejection, SessionContinuation,
-    SessionContinued, Summarizer, SummaryProvider, ToolCallFinished, ToolCallStarted,
-    TurnCompleted, TurnRejected, TurnRejection, TurnStatus,
+    AfterTurnCommitted, ContinuedFrom, EventReceived, LogRecord, MessageCommitted, RecordBody,
+    RecordError, RecordKind, RoundRecord, RuntimeRejection, SessionContinuation, Summarizer,
+    SummaryProvider, ToolCallFinished, ToolCallStarted, TurnCompleted, TurnRejected, TurnRejection,
+    TurnStatus,
 };
 pub use replay::{ReplayError, SessionReplay};
 pub use sessions::{SessionCatalog, SessionEntry};

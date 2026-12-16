@@ -250,10 +250,7 @@ it("storage.continuation: once its history outgrows the window the conversation 
   await say('Hello.', 'hello');
   expect(catalogOf(home, 'mira')).toEqual(['mira.1', 'mira.2']);
   expect(sessionLog(home, 'mira', 'mira.2')).toMatchObject([
-    {
-      kind: 'session_continued',
-      sessionContinuation: {continuedFrom: {sessionId: 'mira.1'}},
-    },
+    {kind: 'session_continued', continuedFrom: {sessionId: 'mira.1'}},
   ]);
   expect(writersOf(join(home, 'character-data', 'mira', '.locks'))).toEqual([
     'session-writer:mira.2',
@@ -312,14 +309,11 @@ it('storage.continuation-writer-failure: a rotation whose new session cannot be 
   expect(await say('Three.', 'three')).toMatchObject({status: 'completed'});
   expect(catalogOf(home, 'mira')).toEqual(segments(1, 2, 3));
   expect(sessionLog(home, 'mira', 'mira.3')).toMatchObject([
-    {
-      kind: 'session_continued',
-      sessionContinuation: {continuedFrom: {sessionId: 'mira.2'}},
-    },
+    {kind: 'session_continued', continuedFrom: {sessionId: 'mira.2'}},
   ]);
 });
 
-it('storage.round-records: each model round is its own role_model_round record of what the model wrote, how its answer ended, the tokens it took and the verdict on it, and never the prompt, named by number by its tool calls and by the terminal record, which carries the commit validation; the same tool in two turns gets two call ids, and a later refusal keeps the accepted call and its evidence', async () => {
+it('storage.round-records: each model round is its own role_model_round record of what the model wrote, how its answer ended, the tokens it took and the verdict on it, and never the prompt, named by number by its tool calls and by the terminal record; the same tool in two turns gets two call ids, and a later refusal keeps the accepted call and its evidence', async () => {
   const model = await startModelServer();
   const home = createHome({
     'config.json': configJson({project02: model.settings}),
@@ -364,9 +358,7 @@ it('storage.round-records: each model round is its own role_model_round record o
       round: 1,
       output: {toolCalls: [patch]},
       finishReason: 'tool_calls',
-      parsedRoleModelDecisionSnapshot: {
-        result: {status: 'accepted', decision: {toolCalls: [patch]}},
-      },
+      result: {status: 'accepted', decision: {toolCalls: [patch]}},
     },
     {
       ...turn,
@@ -374,12 +366,10 @@ it('storage.round-records: each model round is its own role_model_round record o
       output: {toolCalls: [], text: 'Curious now.'},
       finishReason: 'stop',
       usage: {promptTokens: 1200, completionTokens: 3},
-      parsedRoleModelDecisionSnapshot: {
-        result: {
-          status: 'accepted',
-          decision: {
-            toolCalls: [{name: 'visible_reply', input: {text: 'Curious now.'}}],
-          },
+      result: {
+        status: 'accepted',
+        decision: {
+          toolCalls: [{name: 'visible_reply', input: {text: 'Curious now.'}}],
         },
       },
     },
@@ -393,19 +383,15 @@ it('storage.round-records: each model round is its own role_model_round record o
     {round: 1, toolCallId: firstCall?.['toolCallId']},
   ]);
   expect(ofKind(completed, 'runtime_turn_completed')).toMatchObject([
-    {
-      round: 2,
-      toolCallIds: [firstCall?.['toolCallId']],
-      commitValidation: {
-        result: {status: 'accepted', acceptedVisibleReplyText: 'Curious now.'},
-      },
-    },
+    {round: 2},
   ]);
   expect(secondCall?.['toolCallId']).not.toBe(firstCall?.['toolCallId']);
+  expect(ofKind(refused, 'tool_call_finished')).toMatchObject([
+    {round: 1, toolCallId: secondCall?.['toolCallId']},
+  ]);
   expect(ofKind(refused, 'runtime_turn_rejected')).toMatchObject([
     {
       reason: 'malformed_output',
-      toolCallIds: [secondCall?.['toolCallId']],
       runtimePluginEvidence: expect.arrayContaining([
         expect.objectContaining({
           pluginId: 'character-state',
@@ -683,9 +669,7 @@ it("storage.no-secrets-in-logs: a credential under a credential-shaped key the m
   ).toMatchObject({
     output: {toolCalls: [{name: 'character_state.patch', input: kept}]},
     usage: {promptTokens: 1, completionTokens: 1},
-    parsedRoleModelDecisionSnapshot: {
-      result: {decision: {toolCalls: [{input: kept}]}},
-    },
+    result: {decision: {toolCalls: [{input: kept}]}},
   });
 });
 

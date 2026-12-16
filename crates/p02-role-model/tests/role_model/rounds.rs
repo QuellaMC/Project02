@@ -230,7 +230,7 @@ async fn every_round_is_recorded_before_anything_it_decided_happens() {
     let sink = Recording::default();
     let outcome = run(&model, &sink, &mira(), &history).await.unwrap();
 
-    assert!(matches!(outcome, TurnOutcome::Completed { round: at, .. } if at == round(2)));
+    assert!(matches!(outcome, TurnOutcome::Completed { round: at } if at == round(2)));
     assert_eq!(
         sink.log(),
         [

@@ -1,9 +1,6 @@
 use std::num::NonZeroU32;
 
-use p02_contracts::{
-    BEFORE_ROLE_MODEL_CALL_REJECTION, DecisionRejectionReason, Evidence, ToolCallId,
-};
-use p02_core::{MessageId, VisibleText};
+use p02_contracts::{BEFORE_ROLE_MODEL_CALL_REJECTION, DecisionRejectionReason, Evidence};
 use serde::{Deserialize, Serialize};
 
 /// How the work of a turn's plugins ended.
@@ -14,25 +11,12 @@ pub enum TurnStatus {
     CompletedWithFailures,
 }
 
-/// A turn completed: what it committed and the verdict on the round it
-/// ended on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(from = "WireCompleted", into = "WireCompleted")]
+#[serde(rename_all = "camelCase")]
 pub struct TurnCompleted {
-    /// The turn's committed messages, in the order they were said.
-    pub visible_message_ids: Vec<MessageId>,
-    /// The turn's finished tool calls, in the order they finished.
-    pub tool_call_ids: Vec<ToolCallId>,
-    pub judgement: Judgement,
-    pub runtime_plugin_evidence: Vec<Evidence>,
-}
-
-/// The verdict on the round a completed turn ended on: accepted, anchoring
-/// the last reply it said, if it said one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Judgement {
     pub round: NonZeroU32,
-    pub accepted_reply: Option<VisibleText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtime_plugin_evidence: Vec<Evidence>,
 }
 
 /// What the plugins did once a completed turn was durable.
@@ -44,14 +28,11 @@ pub struct AfterTurnCommitted {
     pub runtime_plugin_evidence: Vec<Evidence>,
 }
 
-/// A turn rejected: why, in a sentence, and what it had committed by then.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "WireRejected", into = "WireRejected")]
 pub struct TurnRejected {
     rejection: TurnRejection,
     message: String,
-    pub visible_message_ids: Vec<MessageId>,
-    pub tool_call_ids: Vec<ToolCallId>,
     pub runtime_plugin_evidence: Vec<Evidence>,
 }
 
@@ -118,8 +99,6 @@ impl TurnRejected {
         Self {
             rejection,
             message,
-            visible_message_ids: Vec::new(),
-            tool_call_ids: Vec::new(),
             runtime_plugin_evidence: Vec::new(),
         }
     }
@@ -137,84 +116,9 @@ impl TurnRejected {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct WireCompleted {
-    status: Completed,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    visible_message_ids: Vec<MessageId>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    tool_call_ids: Vec<ToolCallId>,
-    round: NonZeroU32,
-    commit_validation: CommitValidation,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    runtime_plugin_evidence: Vec<Evidence>,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Completed {
-    Completed,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-struct CommitValidation {
-    result: AcceptedCommit,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AcceptedCommit {
-    status: Accepted,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    accepted_visible_reply_text: Option<VisibleText>,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Accepted {
-    Accepted,
-}
-
-impl From<WireCompleted> for TurnCompleted {
-    fn from(wire: WireCompleted) -> Self {
-        Self {
-            visible_message_ids: wire.visible_message_ids,
-            tool_call_ids: wire.tool_call_ids,
-            judgement: Judgement {
-                round: wire.round,
-                accepted_reply: wire.commit_validation.result.accepted_visible_reply_text,
-            },
-            runtime_plugin_evidence: wire.runtime_plugin_evidence,
-        }
-    }
-}
-
-impl From<TurnCompleted> for WireCompleted {
-    fn from(completed: TurnCompleted) -> Self {
-        Self {
-            status: Completed::Completed,
-            visible_message_ids: completed.visible_message_ids,
-            tool_call_ids: completed.tool_call_ids,
-            round: completed.judgement.round,
-            commit_validation: CommitValidation {
-                result: AcceptedCommit {
-                    status: Accepted::Accepted,
-                    accepted_visible_reply_text: completed.judgement.accepted_reply,
-                },
-            },
-            runtime_plugin_evidence: completed.runtime_plugin_evidence,
-        }
-    }
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct WireRejected {
     reason: String,
     message: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    visible_message_ids: Vec<MessageId>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    tool_call_ids: Vec<ToolCallId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     round: Option<NonZeroU32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -239,8 +143,6 @@ impl TryFrom<WireRejected> for TurnRejected {
         Ok(Self {
             rejection,
             message: wire.message,
-            visible_message_ids: wire.visible_message_ids,
-            tool_call_ids: wire.tool_call_ids,
             runtime_plugin_evidence: wire.runtime_plugin_evidence,
         })
     }
@@ -251,8 +153,6 @@ impl From<TurnRejected> for WireRejected {
         Self {
             reason: rejected.rejection.reason().to_owned(),
             message: rejected.message,
-            visible_message_ids: rejected.visible_message_ids,
-            tool_call_ids: rejected.tool_call_ids,
             round: rejected.rejection.round(),
             runtime_plugin_evidence: rejected.runtime_plugin_evidence,
         }

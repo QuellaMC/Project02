@@ -24,9 +24,7 @@ type Decision = {
 /** The verdict on each round, as the rounds were recorded. */
 function decisionsOf(home: string): Decision[] {
   return sessionRecords(home, 'mira', 'role_model_round').map(
-    record =>
-      (record['parsedRoleModelDecisionSnapshot'] as {readonly result: Decision})
-        .result,
+    record => record['result'] as Decision,
   );
 }
 

@@ -10,16 +10,14 @@ mod tool;
 
 use p02_contracts::{Occasion, Rang};
 use p02_core::{EventIdentity, MessageId};
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 pub use commit::MessageCommitted;
 pub use continuation::{ContinuedFrom, SessionContinuation, Summarizer, SummaryProvider};
 pub use round::RoundRecord;
 pub use terminal::{
-    AfterTurnCommitted, Judgement, RuntimeRejection, TurnCompleted, TurnRejected, TurnRejection,
-    TurnStatus,
+    AfterTurnCommitted, RuntimeRejection, TurnCompleted, TurnRejected, TurnRejection, TurnStatus,
 };
 pub use tool::{ToolCallFinished, ToolCallStarted};
 
@@ -46,7 +44,7 @@ pub enum RecordBody {
     TurnRejected(TurnRejected),
     /// The session continues an earlier one: its first record, when it has
     /// one.
-    SessionContinued(SessionContinued),
+    SessionContinued(SessionContinuation),
 }
 
 /// The kind a record says it is, by its one spelling.
@@ -134,12 +132,6 @@ impl From<EventReceived> for WireReceived {
             },
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionContinued {
-    pub session_continuation: SessionContinuation,
 }
 
 /// Why a line is no record.
@@ -238,12 +230,6 @@ impl Serialize for LogRecord {
             body: &self.body,
         }
         .serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for LogRecord {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::from_fields(Map::deserialize(deserializer)?).map_err(D::Error::custom)
     }
 }
 

@@ -10,8 +10,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::StreamExt as _;
 use p02_contracts::{
-    CharacterDecision, CommittedTurn, ConversationToolCall, ConversationTurn, DecisionContext,
-    Evidence, ModelToolCall, Rang, ToolCallId, ToolCallResult, TurnIdentity, TurnText,
+    CommittedTurn, ConversationToolCall, ConversationTurn, DecisionContext, Evidence, Rang,
+    ToolCallResult, TurnIdentity, TurnText,
 };
 use p02_core::{
     Calendar, EventIdentity, MessageId, SessionId, Timestamp, Told, VisibleMessage,
@@ -26,9 +26,9 @@ use p02_role_model::{
 };
 use p02_shared::{Identifier, error_chain};
 use p02_store::{
-    AfterTurnCommitted, ConversationHistory, EventReceived, Judgement, MessageCommitted,
-    RecordBody, RoundRecord, RuntimeRejection, StorageError, ToolCallFinished, ToolCallStarted,
-    TurnCompleted, TurnRejected, TurnRejection, TurnStatus,
+    AfterTurnCommitted, ConversationHistory, EventReceived, MessageCommitted, RecordBody,
+    RoundRecord, RuntimeRejection, StorageError, ToolCallFinished, ToolCallStarted, TurnCompleted,
+    TurnRejected, TurnRejection, TurnStatus,
 };
 use tokio::sync::Mutex;
 use tokio::task::JoinError;
@@ -132,13 +132,13 @@ pub(crate) async fn run(
     };
     let begun = match begin(disk, &identity, occasion.received(), mind.calendar()).await {
         Ok(begun) => begun,
-        Err(error) => return failed(disk, &identity, Vec::new(), Vec::new(), error).await,
+        Err(error) => return failed(disk, &identity, error).await,
     };
     let turns = &begun.history.turns;
     let (opening, committed) = match occasion {
         Occasion::Message(taken) => {
             if let Err(error) = commit_read(disk, &identity, &taken).await {
-                return failed(disk, &identity, Vec::new(), Vec::new(), error).await;
+                return failed(disk, &identity, error).await;
             }
 
             let Taken {
@@ -199,7 +199,6 @@ pub(crate) async fn run(
         ledger: Mutex::new(Ledger {
             disk: disk.take(),
             committed,
-            finished: Vec::new(),
             prepared: Vec::new(),
             calls: Vec::new(),
         }),
@@ -285,25 +284,21 @@ fn since_sent(line: &VisibleMessage, now: &Timestamp) -> Duration {
     Duration::from_millis(u64::try_from(elapsed).unwrap_or(0))
 }
 
-/// The turn failed: its rejection is recorded if it still can be, naming
-/// what it committed and finished, so the log says how the turn ended. The
-/// failure reported is the turn's, so the record's own is not.
+/// The turn failed: its rejection is recorded if it still can be, so the
+/// log says how the turn ended. The failure reported is the turn's, so the
+/// record's own is not.
 async fn failed(
     disk: &mut Option<Disk>,
     identity: &EventIdentity,
-    committed: Vec<MessageId>,
-    finished: Vec<ToolCallId>,
     error: RunTurnError,
 ) -> Delivery {
     let identity = identity.clone();
     let _ = on_disk(disk, move |disk| {
-        let mut rejected = TurnRejected::new(
+        let rejected = TurnRejected::new(
             TurnRejection::Runtime(RuntimeRejection::RuntimeFailure),
             RUNTIME_FAILURE.to_owned(),
         );
 
-        rejected.visible_message_ids = committed;
-        rejected.tool_call_ids = finished;
         disk.append(&identity, RecordBody::TurnRejected(rejected))
     })
     .await;
@@ -341,7 +336,6 @@ struct OpenTurn<'a> {
 struct Ledger {
     disk: Option<Disk>,
     committed: Vec<VisibleMessage>,
-    finished: Vec<ToolCallId>,
     /// What preparing the model's call recorded, which every reply after
     /// it carries.
     prepared: Vec<Evidence>,
@@ -361,13 +355,7 @@ impl OpenTurn<'_> {
     async fn drive(&mut self, mind: &mut dyn Mind, window: &[ConversationTurn]) -> Delivery {
         match self.answer(mind, window).await {
             Ok(delivery) => delivery,
-            Err(error) => {
-                let ledger = self.ledger.get_mut();
-                let committed = ids(&ledger.committed);
-                let finished = ledger.finished.clone();
-
-                failed(&mut ledger.disk, &self.identity, committed, finished, error).await
-            }
+            Err(error) => failed(&mut self.ledger.get_mut().disk, &self.identity, error).await,
         }
     }
 
@@ -445,9 +433,7 @@ impl OpenTurn<'_> {
                     message,
                 }))
             }
-            TurnOutcome::Completed { round, decision } => {
-                self.complete(round, &decision, mind.host()).await
-            }
+            TurnOutcome::Completed { round } => self.complete(round, mind.host()).await,
         }
     }
 
@@ -511,8 +497,6 @@ impl OpenTurn<'_> {
         on_disk(&mut ledger.disk, move |disk| disk.append(&identity, body)).await
     }
 
-    /// Ends the turn rejected as `rejection` says, naming what it committed
-    /// and finished.
     async fn reject(
         &self,
         rejection: TurnRejection,
@@ -520,13 +504,6 @@ impl OpenTurn<'_> {
         evidence: Vec<Evidence>,
     ) -> Result<(), RunTurnError> {
         let mut rejected = TurnRejected::new(rejection, message);
-
-        {
-            let ledger = self.ledger.lock().await;
-
-            rejected.visible_message_ids = ids(&ledger.committed);
-            rejected.tool_call_ids = ledger.finished.clone();
-        }
 
         rejected.runtime_plugin_evidence = evidence;
         self.append(RecordBody::TurnRejected(rejected)).await
@@ -545,37 +522,18 @@ impl OpenTurn<'_> {
             .collect()
     }
 
-    /// Ends the turn completed on round `round`, anchoring the last reply it
-    /// said, if it said one, then runs the work of `host`'s plugins after
-    /// the commit.
+    /// Ends the turn completed on round `round`, then runs the work of
+    /// `host`'s plugins after the commit.
     async fn complete(
         &self,
         round: NonZeroU32,
-        decision: &CharacterDecision,
         host: &PluginHost,
     ) -> Result<Delivery, RunTurnError> {
-        let accepted_reply = decision
-            .tool_calls()
-            .iter()
-            .rev()
-            .find_map(|call| match call {
-                ModelToolCall::VisibleReply { text, .. } => Some(text.clone()),
-                ModelToolCall::AnswerLater | ModelToolCall::Plugin { .. } => None,
-            });
         let evidence = self.recorded().await;
-        let (messages, finished) = {
-            let ledger = self.ledger.lock().await;
-
-            (ledger.committed.clone(), ledger.finished.clone())
-        };
+        let messages = self.ledger.lock().await.committed.clone();
 
         self.append(RecordBody::TurnCompleted(TurnCompleted {
-            visible_message_ids: ids(&messages),
-            tool_call_ids: finished,
-            judgement: Judgement {
-                round,
-                accepted_reply,
-            },
+            round,
             runtime_plugin_evidence: evidence,
         }))
         .await?;
@@ -626,14 +584,12 @@ impl OpenTurn<'_> {
         evidence: Vec<Evidence>,
     ) -> Result<(), RunTurnError> {
         let identity = self.identity.clone();
-        let id = call.tool_call_id().clone();
         let mut ledger = self.ledger.lock().await;
 
         on_disk(&mut ledger.disk, move |disk| {
             disk.append(&identity, RecordBody::ToolCallFinished(call))
         })
         .await?;
-        ledger.finished.push(id);
         ledger.calls.extend(evidence);
         Ok(())
     }
@@ -778,8 +734,4 @@ impl TurnSink for Round<'_, '_> {
     fn round_ended(&self) {
         (self.turn.listener)(Progress::RoundEnded);
     }
-}
-
-fn ids(messages: &[VisibleMessage]) -> Vec<MessageId> {
-    messages.iter().map(|message| message.id.clone()).collect()
 }

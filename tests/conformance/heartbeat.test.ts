@@ -268,11 +268,9 @@ it('heartbeat.quiet: a moment answered with plain text or with nothing commits n
   expect(log).toContainEqual(
     expect.objectContaining({
       kind: 'role_model_round',
-      parsedRoleModelDecisionSnapshot: {
-        result: {
-          status: 'accepted',
-          decision: {toolCalls: [], text: 'I wonder if Sam found the keys.'},
-        },
+      result: {
+        status: 'accepted',
+        decision: {toolCalls: [], text: 'I wonder if Sam found the keys.'},
       },
     }),
   );

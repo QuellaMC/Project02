@@ -47,9 +47,9 @@ struct Gathered<'a> {
 pub(crate) fn project<'a>(records: impl IntoIterator<Item = &'a LogRecord>) -> ConversationHistory {
     let mut records = records.into_iter().peekable();
     let (mut turns, summary) = match records.peek().map(|record| record.body()) {
-        Some(RecordBody::SessionContinued(continued)) => (
-            continued.session_continuation.carried_turns().to_vec(),
-            Some(continued.session_continuation.summary().to_owned()),
+        Some(RecordBody::SessionContinued(continuation)) => (
+            continuation.carried_turns().to_vec(),
+            Some(continuation.summary().to_owned()),
         ),
         _ => (Vec::new(), None),
     };

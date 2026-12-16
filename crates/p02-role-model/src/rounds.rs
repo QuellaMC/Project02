@@ -151,10 +151,7 @@ pub enum TurnOutcome {
     /// A round called no plugin tool, or left the message for later and
     /// its calls were done: what it said, if it said anything, was
     /// committed.
-    Completed {
-        round: NonZeroU32,
-        decision: CharacterDecision,
-    },
+    Completed { round: NonZeroU32 },
     /// The turn ended refused: the provider gave nothing usable, a last
     /// round could not be used, or the rounds ran out.
     Refused {
@@ -338,7 +335,7 @@ impl<'a> Rounds<'a> {
 
         if calls.is_empty() {
             commit_replies(sink, round, &decision, &self.envelope).await?;
-            return Ok(Said::Ended(TurnOutcome::Completed { round, decision }));
+            return Ok(Said::Ended(TurnOutcome::Completed { round }));
         }
 
         if self.spent >= MAX_TOOL_ROUNDS {
@@ -364,7 +361,7 @@ impl<'a> Rounds<'a> {
             calls,
             text: decision.text().map(str::to_owned),
             interim_replies,
-            then: later.then(|| TurnOutcome::Completed { round, decision }),
+            then: later.then_some(TurnOutcome::Completed { round }),
         })
     }
 
