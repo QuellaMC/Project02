@@ -514,6 +514,7 @@ test("page.settings-her-service: a character given a service of her own on her A
     },
   );
   const service = page.getByRole('combobox', {name: 'Service'});
+  const chats = page.getByRole('complementary', {name: 'Chats'});
 
   await page.goto(daemon.url);
   await herSettings(page, 'Nova');
@@ -544,12 +545,12 @@ test("page.settings-her-service: a character given a service of her own on her A
     reply("Through everyone's."),
   );
   await page.getByRole('button', {name: 'Back to Chat'}).click();
-  await link(page, 'Nova').click();
+  await link(chats, 'Nova').click();
   await say(page, 'Hi, Nova.', 'Nova');
   await expect(page.locator('.bubble-theirs .bubble-text')).toHaveText([
     'Through my own.',
   ]);
-  await link(page, 'Mira').click();
+  await link(chats, 'Mira').click();
   await say(page, 'Hi, Mira.');
   await expect(page.locator('.bubble-theirs .bubble-text')).toHaveText([
     "Through everyone's.",
