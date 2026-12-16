@@ -12,7 +12,6 @@ use ts_rs::TS;
 #[serde(try_from = "String")]
 pub struct Identifier(String);
 
-/// Why a text is not an [`Identifier`].
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error(
     "not an identifier: an ASCII letter, then up to 127 ASCII letters, digits, '.', '_' or '-'"
@@ -20,7 +19,6 @@ pub struct Identifier(String);
 pub struct ParseIdentifierError;
 
 impl Identifier {
-    /// The longest an identifier can be, in characters and in bytes alike.
     pub const MAX_LEN: usize = 128;
 
     pub fn new(value: &str) -> Result<Self, ParseIdentifierError> {
@@ -42,15 +40,12 @@ impl Identifier {
     }
 
     /// What two identifiers share when a case-insensitive volume, the
-    /// default on macOS and Windows, would give them one directory. ASCII
-    /// lowercase is the whole fold because the pattern is ASCII: widening the
-    /// pattern means widening this.
+    /// default on macOS and Windows, would give them one directory.
     #[must_use]
     pub fn collision_key(&self) -> String {
         self.0.to_ascii_lowercase()
     }
 
-    /// The identifier's words, capitalized: `zero-two` reads `Zero Two`.
     #[must_use]
     pub fn display_name(&self) -> String {
         self.0

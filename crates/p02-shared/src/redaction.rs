@@ -1,7 +1,3 @@
-/// Whether a key names a credential, so its value must not be kept. Only the
-/// name classifies, never the value, and the name is read as its lowercase
-/// ASCII letters and digits: `apiKey`, `api_key` and `API-KEY` are one name.
-/// A token count such as `prompt_tokens` ends in `tokens` and is not one.
 #[must_use]
 pub fn is_credential_key(key: &str) -> bool {
     let name: String = key

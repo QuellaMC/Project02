@@ -1,19 +1,11 @@
-/// A server-sent event: the fields of one frame this repository reads;
-/// others are skipped.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SseFrame {
     pub id: Option<String>,
     pub event: Option<String>,
-    /// Every `data` line of the frame, joined with `\n`.
     pub data: Option<String>,
-    /// The frame's last comment, trimmed: `: ping` is `ping`.
     pub comment: Option<String>,
 }
 
-/// Splits a byte stream into frames, whatever chunks it arrives in. A frame
-/// ends at a blank line; a line ends in LF, CRLF or CR, a CRLF may be split
-/// between chunks, and so may a UTF-8 sequence, since a frame is decoded
-/// only once it is whole.
 #[derive(Debug, Default)]
 pub struct SseFrameSplitter {
     frame: Vec<u8>,
@@ -26,7 +18,6 @@ impl SseFrameSplitter {
         Self::default()
     }
 
-    /// Takes the next chunk and returns the frames it completed.
     pub fn push(&mut self, chunk: &[u8]) -> Vec<SseFrame> {
         let mut frames = Vec::new();
 
@@ -41,7 +32,6 @@ impl SseFrameSplitter {
             if byte != b'\n' && byte != b'\r' {
                 self.frame.push(byte);
             } else if self.frame.last() == Some(&b'\n') {
-                // A line that ends as soon as it starts is blank: the frame is whole.
                 self.frame.pop();
                 frames.push(SseFrame::parse(&String::from_utf8_lossy(&self.frame)));
                 self.frame.clear();
