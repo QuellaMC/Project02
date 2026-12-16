@@ -56,7 +56,7 @@ const readAt = '2026-09-11T00:00:02.000Z';
 
 function health(...characters: readonly CharacterSummary[]): GatewayHealth {
   return {
-    protocolVersion: 21,
+    protocolVersion: 22,
     homeRoot: '/home/person/.project02',
     userDisplayName: 'Sam',
     config: {diagnostics: []},
@@ -87,7 +87,7 @@ function ready(
   chats: readonly ChatSummary[] = [],
 ): GatewayReady {
   return {
-    protocolVersion: 21,
+    protocolVersion: 22,
     health: health(mira),
     confirmations,
     pairings: [],

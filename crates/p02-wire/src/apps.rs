@@ -1,8 +1,7 @@
 //! Her apps in the person's hands: the App Store's catalog as they browse
 //! it for her, what an app's file would put on her phone, and what came of
-//! giving her an app, removing one, saying whether one may wake her, and
-//! signing one in. Each is the person's own act, which asks nobody, and
-//! none needs her to be running.
+//! giving her an app, removing one, and signing one in. Each is the
+//! person's own act, which asks nobody, and none needs her to be running.
 
 use p02_shared::Identifier;
 use schemars::JsonSchema;
@@ -174,44 +173,6 @@ pub enum AppRemoveRefusal {
     UnknownApp,
     /// The app comes with her phone: it cannot be removed.
     ComesWithPhone,
-}
-
-/// The person's say on whether an app may wake her.
-#[derive(Debug, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(deny_unknown_fields)]
-pub struct AppWakeBody {
-    pub allowed: bool,
-}
-
-/// What came of the person's say on whether an app may wake her: it is
-/// kept; or why it is not.
-#[derive(Clone, Debug, Serialize, JsonSchema, TS)]
-#[serde(
-    tag = "status",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
-pub enum AppWakeOutcome {
-    Ok,
-    Refused {
-        reason: AppWakeRefusal,
-        message: String,
-    },
-    /// Her phone could not be read or written.
-    Failed {
-        message: String,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum AppWakeRefusal {
-    UnknownCharacter,
-    /// Her settings give her no phone.
-    NoPhone,
-    UnknownApp,
-    /// The app does not say it wakes her: it sets no ring.
-    CannotWake,
 }
 
 /// The person's say on how an app that asks a model is signed in on her

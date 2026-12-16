@@ -10,8 +10,6 @@ import {
   type AppRemoveOutcome,
   type AppSignInBody,
   type AppSignInOutcome,
-  type AppWakeBody,
-  type AppWakeOutcome,
   type CharacterPreviewOutcome,
   type ChatgptOutcome,
   type ClientStamp,
@@ -42,8 +40,6 @@ import {
   type PluginAddOutcome,
   type PluginPreviewOutcome,
   type PluginRemoveOutcome,
-  type PluginWakeBody,
-  type PluginWakeOutcome,
   type PortraitOutcome,
   type ReadBody,
   type ReadOutcome,
@@ -191,13 +187,6 @@ export type GatewayClient = {
     appId: string,
     options?: GatewayCallOptions,
   ): Promise<AppRemoveOutcome>;
-  /** The person's say on whether an app on her phone may wake her. */
-  letAppWake(
-    characterId: string,
-    appId: string,
-    allowed: boolean,
-    options?: GatewayCallOptions,
-  ): Promise<AppWakeOutcome>;
   /**
    * The person's say on how an app on her phone that asks a model is
    * signed in: with a connection of theirs, asking a model it offers or
@@ -232,13 +221,6 @@ export type GatewayClient = {
     placeId: string,
     options?: GatewayCallOptions,
   ): Promise<RemovePlaceOutcome>;
-  /** The person's say on whether a plugin of her world may wake her. */
-  letPluginWake(
-    characterId: string,
-    pluginId: string,
-    allowed: boolean,
-    options?: GatewayCallOptions,
-  ): Promise<PluginWakeOutcome>;
   /**
    * What a plugin's file would add to her world; nothing is written.
    * `file` is the file's text, sent as it is.
@@ -491,12 +473,6 @@ export function createGatewayClient(
         `/api/characters/${segment(characterId)}/phone/apps/${segment(appId)}`,
         callOptions,
       ),
-    letAppWake: (characterId, appId, allowed, callOptions) =>
-      route.post<AppWakeOutcome>(
-        `/api/characters/${segment(characterId)}/phone/apps/${segment(appId)}/wake`,
-        {allowed} satisfies AppWakeBody,
-        callOptions,
-      ),
     signInApp: (characterId, appId, signIn, callOptions) =>
       route.post<AppSignInOutcome>(
         `/api/characters/${segment(characterId)}/phone/apps/${segment(appId)}/sign-in`,
@@ -604,7 +580,6 @@ function worldRoutes(
   | 'leaveThing'
   | 'removeThing'
   | 'removePlace'
-  | 'letPluginWake'
   | 'previewPlugin'
   | 'addPlugin'
   | 'removePlugin'
@@ -632,12 +607,6 @@ function worldRoutes(
     removePlace: (characterId, placeId, callOptions) =>
       route.delete<RemovePlaceOutcome>(
         `/api/characters/${segment(characterId)}/world/places/${segment(placeId)}`,
-        callOptions,
-      ),
-    letPluginWake: (characterId, pluginId, allowed, callOptions) =>
-      route.post<PluginWakeOutcome>(
-        `/api/characters/${segment(characterId)}/world/plugins/${segment(pluginId)}/wake`,
-        {allowed} satisfies PluginWakeBody,
         callOptions,
       ),
     previewPlugin: (characterId, file, callOptions) =>

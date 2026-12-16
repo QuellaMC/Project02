@@ -98,9 +98,9 @@ function home(
   confirmations: readonly PendingConfirmation[] = [],
 ) {
   return installSnapshot(initialState, {
-    protocolVersion: 21,
+    protocolVersion: 22,
     health: {
-      protocolVersion: 21,
+      protocolVersion: 22,
       homeRoot: '/home/person/.project02',
       userDisplayName: 'Sam',
       config: {diagnostics: []},

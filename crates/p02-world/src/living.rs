@@ -49,7 +49,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::added::{Plugins, Said};
+use crate::added::Plugins;
 use crate::body::{NeedsNow, Relief, Resident};
 use crate::calendar;
 use crate::definition::{PlaceDefinition, WorldDefinition};
@@ -362,14 +362,12 @@ pub struct View {
     pub plugins: Vec<PluginView>,
 }
 
-/// A plugin of a world as a person sees it, the world read for her: the
-/// plugin; whether the person added it, which only those can remove; and
-/// whether it may wake her, yes unless they said it may not.
+/// A plugin of a world as a person sees it: the plugin, and whether the
+/// person added it, which only those can remove.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginView {
     pub plugin: Arc<Plugin>,
     pub added: bool,
-    pub may_wake: bool,
 }
 
 /// A thing she made, or the one already there that her words mean, and
@@ -1600,8 +1598,6 @@ impl LivingWorld {
             }
         }
 
-        let said = Said::read(files)?;
-
         Ok(View {
             name: self.name.clone(),
             translation: self.translation.clone().filter(|_| theirs_kept),
@@ -1625,7 +1621,6 @@ impl LivingWorld {
                 .map(|plugin| PluginView {
                     plugin: Arc::clone(plugin),
                     added: self.plugins.added.contains(plugin.id()),
-                    may_wake: !said.quiets(&self.her, plugin.id()),
                 })
                 .collect(),
         })

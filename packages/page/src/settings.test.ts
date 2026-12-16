@@ -121,7 +121,7 @@ function view(shape: Partial<OkView> = {}, fingerprint = 'f1'): OkView {
 }
 
 const health: GatewayHealth = {
-  protocolVersion: 21,
+  protocolVersion: 22,
   homeRoot: '/home/person/.project02',
   userDisplayName: 'Sam',
   config: {diagnostics: []},
@@ -162,7 +162,7 @@ const replySwitch: Row = {
 /** A live tab with Mira's thread open and the window in front of it, both views read. */
 function opened(views: ReadonlyMap<string, ConfigView> = both()): WebState {
   const live = installSnapshot(initialState, {
-    protocolVersion: 21,
+    protocolVersion: 22,
     health,
     confirmations: [],
     pairings: [],
@@ -224,7 +224,7 @@ function windowOn(
 ): WebState {
   return settingsOpened(
     installSnapshot(initialState, {
-      protocolVersion: 21,
+      protocolVersion: 22,
       health: {...health, characters},
       confirmations: [],
       pairings: [],
@@ -714,7 +714,7 @@ describe('settings window', () => {
     expect(
       pageOf(
         installSnapshot(asking, {
-          protocolVersion: 21,
+          protocolVersion: 22,
           health,
           confirmations: [],
           pairings: [],

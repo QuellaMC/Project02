@@ -484,7 +484,7 @@ it("store.not-installed: a denied ask, whose preview says the app reaches the in
   });
 });
 
-it("store.her-apps: a client reads each of her apps with the line she knows it by, its version, where it came from, whether it says it wakes her and whether the person lets it, which the person says for an app that wakes her and no other; the App Store's catalog for the person lists each app as its page there says it, with how it stands on her phone, and refuses a character nobody has as reading her phone does; with the catalog out of reach that is a failure in a sentence, and her phone still reads", async () => {
+it("store.catalog: the App Store's catalog for the person lists each app as its page there says it, with how it stands on her phone, and refuses a character nobody has as reading her phone does; with the catalog out of reach that is a failure in a sentence, and her phone still reads", async () => {
   const model = await startModelServer();
   const catalog = await startCatalogServer();
 
@@ -495,52 +495,7 @@ it("store.her-apps: a client reads each of her apps with the line she knows it b
     catalog.env,
   );
   const wire = wireOf(daemon);
-  const listed = (
-    id: string,
-    summary: string,
-    version: string,
-    source: string,
-    wakes: boolean,
-    mayWake = true,
-  ) => ({id, summary, version, source, wakes, mayWake});
 
-  expect(await wire.letAppWake('mira', 'clock', false)).toEqual({
-    status: 'ok',
-  });
-  expect(await wire.letAppWake('mira', 'notes', false)).toEqual({
-    status: 'refused',
-    reason: 'cannot_wake',
-    message: 'Notes cannot wake her, so there is nothing to change.',
-  });
-  expect(await wire.phone('mira')).toMatchObject({
-    status: 'ok',
-    apps: [
-      {id: 'messages'},
-      listed(
-        'clock',
-        'Alarms, timers, and the time anywhere',
-        '1.2.0',
-        'built_in',
-        true,
-        false,
-      ),
-      listed(
-        'calendar',
-        'The month, and what is on each day',
-        '1.0.0',
-        'built_in',
-        true,
-      ),
-      listed('notes', 'Notes, quietly', '1.0.0', 'catalog', false),
-      listed(
-        'store',
-        'More apps, each reviewed by Project02',
-        '1.0.0',
-        'built_in',
-        false,
-      ),
-    ],
-  });
   expect(await wire.phoneStore('mira')).toEqual({
     status: 'ok',
     apps: [
@@ -606,8 +561,6 @@ it('store.person-gives: the person gives her an app of the App Store and nobody 
       messaging: false,
       icon: 'list',
       tint: 'orange',
-      wakes: true,
-      mayWake: true,
       itMay: ['Keep its own data', 'Wake her when something is due'],
       views: [{id: 'all', title: 'All', icon: 'list'}],
       opensOn: 'all',
@@ -738,7 +691,7 @@ it("store.from-a-file: the person adds an app from a file nobody read: its previ
   expect(await wire.phone('mira')).toMatchObject(withNotes('2.0.0', 'file'));
 });
 
-it('store.remove: the person removes an app installed on her phone: it is gone from her phone with what it kept, its rings and what the person said of it, and her home screen is in front where she had it, so added again it comes back new; the Clock, the App Store and an app not on her phone are each refused in a sentence', async () => {
+it('store.remove: the person removes an app installed on her phone: it is gone from her phone with what it kept and its rings, and her home screen is in front where she had it, so added again it comes back new; the Clock, the App Store and an app not on her phone are each refused in a sentence', async () => {
   const model = await startModelServer();
   const home = storeHome(model, reminders);
   const phone = phoneData(home);
@@ -764,9 +717,6 @@ it('store.remove: the person removes an app installed on her phone: it is gone f
 
   const wire = wireOf(await startDaemon(home));
 
-  expect(await wire.letAppWake('mira', 'reminders', false)).toEqual({
-    status: 'ok',
-  });
   expect(await wire.phone('mira')).toMatchObject({
     front: {appId: 'reminders', viewId: 'all'},
   });
@@ -800,7 +750,7 @@ it('store.remove: the person removes an app installed on her phone: it is gone f
 
   expect(await wire.addApp('mira', fileOf(reminders))).toMatchObject({
     status: 'ok',
-    app: {id: 'reminders', mayWake: true},
+    app: {id: 'reminders'},
   });
   expect(await wire.phoneScreen('mira', 'reminders', 'all')).toEqual({
     status: 'ok',

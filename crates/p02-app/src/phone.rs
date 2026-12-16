@@ -339,8 +339,6 @@ pub(crate) fn drawn(app: &Listed, on_phone: &OnPhone, linked: &Linked) -> PhoneA
         messaging: app.messaging,
         icon: app.icon.clone(),
         tint: app.tint.clone(),
-        wakes: app.asks.wakes(),
-        may_wake: on_phone.may_wake(app),
         it_may: it_may(&app.asks),
         account: app
             .asks

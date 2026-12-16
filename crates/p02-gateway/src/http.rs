@@ -22,9 +22,9 @@ use p02_contracts::TEXT_FILE_KIB;
 use p02_core::SpeakerName;
 use p02_shared::DaemonToken;
 use p02_wire::{
-    AnswerBody, AppSignInBody, AppWakeBody, ConfigChange, ConfigTarget, ConnectorBotsBody,
-    ErrorBody, GatewayMessage, LeaveThingBody, NotificationsBody, OpenConversationBody,
-    PairingRequestBody, PluginWakeBody, ReadBody, Refusal, SetNeedSpeedBody, SwitchNeedsBody,
+    AnswerBody, AppSignInBody, ConfigChange, ConfigTarget, ConnectorBotsBody, ErrorBody,
+    GatewayMessage, LeaveThingBody, NotificationsBody, OpenConversationBody, PairingRequestBody,
+    ReadBody, Refusal, SetNeedSpeedBody, SwitchNeedsBody,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -151,10 +151,6 @@ pub(crate) fn router(app: App) -> Router {
             post(install_app).delete(remove_app),
         )
         .route(
-            "/api/characters/{id}/phone/apps/{app}/wake",
-            post(let_app_wake),
-        )
-        .route(
             "/api/characters/{id}/phone/apps/{app}/sign-in",
             post(sign_in_app),
         )
@@ -183,10 +179,6 @@ pub(crate) fn router(app: App) -> Router {
         .route(
             "/api/characters/{id}/world/plugins/{plugin}",
             delete(remove_plugin),
-        )
-        .route(
-            "/api/characters/{id}/world/plugins/{plugin}/wake",
-            post(let_plugin_wake),
         )
         .route("/api/characters/{id}/needs", get(needs).post(switch_needs))
         .route("/api/characters/{id}/needs/{need}", post(set_need_speed))
@@ -409,19 +401,6 @@ async fn remove_app(
     answer(&app.0.daemon.remove_app(&id, &phone_app).await)
 }
 
-async fn let_app_wake(
-    State(app): State<App>,
-    Path((id, phone_app)): Path<(String, String)>,
-    body: Result<Bytes, BytesRejection>,
-) -> Response {
-    match read::<AppWakeBody>("The say on waking her", body) {
-        Ok(AppWakeBody { allowed }) => {
-            answer(&app.0.daemon.let_app_wake(&id, &phone_app, allowed).await)
-        }
-        Err(refusal) => refusal.into_response(),
-    }
-}
-
 async fn sign_in_app(
     State(app): State<App>,
     Path((id, phone_app)): Path<(String, String)>,
@@ -465,19 +444,6 @@ async fn remove_place(
     Path((id, place)): Path<(String, String)>,
 ) -> Response {
     answer(&app.0.daemon.remove_place(&id, &place).await)
-}
-
-async fn let_plugin_wake(
-    State(app): State<App>,
-    Path((id, plugin)): Path<(String, String)>,
-    body: Result<Bytes, BytesRejection>,
-) -> Response {
-    match read::<PluginWakeBody>("The say on waking her", body) {
-        Ok(PluginWakeBody { allowed }) => {
-            answer(&app.0.daemon.let_plugin_wake(&id, &plugin, allowed).await)
-        }
-        Err(refusal) => refusal.into_response(),
-    }
 }
 
 async fn preview_plugin(

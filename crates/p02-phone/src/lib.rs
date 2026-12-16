@@ -20,7 +20,6 @@ mod screen;
 mod sign_in;
 mod sleep;
 mod store;
-mod wake;
 
 pub use account::{Account, AccountKind};
 pub use ai::{Answer, Question};

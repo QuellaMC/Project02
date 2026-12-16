@@ -57,8 +57,6 @@ function app(
     messaging: false,
     icon: 'doc',
     tint: 'gray',
-    wakes: false,
-    mayWake: true,
     itMay: ['Keep its own data'],
     views: [{id: 'all', title: 'All', icon: 'doc'}],
     opensOn: 'all',
@@ -70,7 +68,6 @@ const clock = app('clock', 'Clock', {
   source: 'built_in',
   icon: 'clock',
   tint: 'graphite',
-  wakes: true,
 });
 const appStore = app('store', 'App Store', {
   source: 'built_in',
@@ -80,7 +77,6 @@ const appStore = app('store', 'App Store', {
 const reminders = app('reminders', 'Reminders', {
   icon: 'list',
   tint: 'orange',
-  wakes: true,
 });
 const messages = app('messages', 'Messages', {
   source: 'built_in',
@@ -206,7 +202,7 @@ describe('her apps in the settings window', () => {
     }
   });
 
-  it("draws an app's page: whose phone it is on, its version and where it came from, for an app she came with, one from the App Store and one from a file; what letting it wake her does, for the Clock and for another app that wakes her; an update only when the App Store says it has a newer version; Remove App for every app but one she came with; and, for an app that uses an account of the person's, Set Up until her phone has its key and the account's name once it has, either opening the account's page with its way back to the app, over the line saying what uses the account", () => {
+  it("draws an app's page: whose phone it is on, its version and where it came from, for an app she came with, one from the App Store and one from a file; an update only when the App Store says it has a newer version; Remove App for every app but one she came with; and, for an app that uses an account of the person's, Set Up until her phone has its key and the account's name once it has, either opening the account's page with its way back to the app, over the line saying what uses the account", () => {
     const settings = settingsOf(
       windowOn(herPage, {
         phone,
@@ -223,13 +219,11 @@ describe('her apps in the settings window', () => {
     expect(appShownOf(settings, mira, 'clock')).toEqual({
       app: clock,
       line: "On Mira's phone. Version 1.0.0, built in.",
-      wake: 'Her alarms and timers can start a moment of her own.',
       removable: false,
     });
     expect(appShownOf(settings, mira, 'reminders')).toEqual({
       app: reminders,
       line: "On Mira's phone. Version 1.0.0, from the App Store.",
-      wake: 'What she sets in it can start a moment of her own.',
       update: '1.1.0',
       removable: true,
     });

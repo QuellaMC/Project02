@@ -26,7 +26,7 @@ pub use living::{
 pub use lore::{Passage, PassageError, brought_to_mind};
 pub use need::{FULL, NeedsDefinition, NeedsDefinitionError, Speed, Step};
 pub use plugin::{MAX_PLUGIN_BYTES, Plugin, it_may};
-pub use wake::{let_wake, next_wake};
+pub use wake::next_wake;
 
 /// The plugin a character lives in her world through: her package switches
 /// it on when it names a world, and it runs for no character whose world is

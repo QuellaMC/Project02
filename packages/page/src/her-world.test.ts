@@ -74,16 +74,14 @@ function plugin(
     icon: 'box',
     tint: 'brown',
     itMay: ['Keep its own data', 'Tell her what is happening there'],
-    wakes: false,
-    mayWake: true,
     added: false,
     ...shape,
   };
 }
 
-/** The Barge, which The Port comes with and which wakes her, and Market Day, which the person added. */
+/** The Barge, which The Port comes with, and Market Day, which the person added. */
 const plugins = [
-  plugin('barge', 'The Barge', {wakes: true}),
+  plugin('barge', 'The Barge'),
   plugin('market', 'Market Day', {added: true}),
 ];
 

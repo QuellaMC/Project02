@@ -3,6 +3,7 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
+import {fileOf, quiet} from './harness/apps.ts';
 import {connector, startDaemon, type Daemon} from './harness/daemon.ts';
 import {
   frameOf,
@@ -55,8 +56,6 @@ const messagesApp = {
   messaging: true,
   icon: 'messages',
   tint: 'messages',
-  wakes: false,
-  mayWake: true,
   itMay: ['Keep its own data'],
   views: [{id: 'conversation', title: 'Messages', icon: 'messages'}],
   opensOn: 'conversation',
@@ -147,8 +146,8 @@ function phoneOffHome(model: ModelServer): string {
   });
 }
 
-/** A home where Mira answers through `model`, the person goes by Sam and her heartbeat is off; her Clock holds alarm a1 to ring once, its ring long gone, and Sam said the Clock may not wake her; and Notes, added from a file, does not say it wakes her and keeps a ring of a version that did, long gone too. */
-function mutedHome(model: ModelServer): string {
+/** Notes no longer says it wakes her, and keeps a ring an earlier version of it set. */
+function notesRingHome(model: ModelServer): string {
   const notes = {
     id: 'notes',
     name: 'Notes',
@@ -170,7 +169,6 @@ function mutedHome(model: ModelServer): string {
         'config.json': configJson({project02: {heartbeat: 'off'}}),
         'plugin-data': {
           phone: {
-            'muted.json': JSON.stringify({apps: ['clock']}),
             'installed.json': JSON.stringify({
               apps: [{...notes, source: 'file'}],
             }),
@@ -749,40 +747,34 @@ it('phone.switched-on: while her settings switch her phone off, a ring that came
   expect(openingOf(model.requests.at(-1))).toEqual(ringing(lateAlarm));
 });
 
-it('phone.may-not-wake: while Sam says the Clock may not wake her, its ring long due begins no turn of hers, her phone reads that it may not, and her note says so beside its name; a ring an app keeps that does not say it wakes her is told to her by nothing either; once Sam lets the Clock, its ring rings at once, late, in a turn of her own, alone', async () => {
+it("phone.not-waking: a ring an app keeps that does not say it wakes her is told to her by nothing: at her start the Clock's ring long due rings alone, late, in a turn of her own; once Sam adds a version of it that says it wakes her, its ring rings at once, in a turn of her own", async () => {
   const model = await startModelServer();
-  const daemon = await startDaemon(mutedHome(model), pinging);
-  const wire = wireOf(daemon);
+  const asked = model.hold();
+  const daemon = await startDaemon(notesRingHome(model), utc);
+  const request = await asked.arrived();
   const events = await openEvents(daemon);
-  const say = await converse(wire, 'mira');
 
-  await silent(events, 2);
-  expect(events.frames.filter(own('turn_running'))).toEqual([]);
-  expect(model.requests).toEqual([]);
-  expect(await wire.phone('mira')).toMatchObject({
-    status: 'ok',
-    apps: [
-      {id: 'messages'},
-      {id: 'clock', wakes: true, mayWake: false},
-      {id: 'calendar'},
-      {id: 'notes', wakes: false},
-      {id: 'store'},
-    ],
-    ringing: [],
-  });
-
-  model.answer(reply('Morning, Sam.'));
-  await say('Morning.', 'morning');
-  expect(systemLines(model.requests[0])).toContain(
-    '- Your phone. You and Sam write to each other on it. On it: Messages ("messages") — Your messages; Clock ("clock", which Sam said may not wake you) — Alarms, timers, and the time anywhere; Calendar ("calendar") — The month, and what is on each day; Notes ("notes") — What she writes down; App Store ("store") — More apps, each reviewed by Project02. To use an app, open it first with phone.open and look at its screen; then do what you want in it with phone.use.',
-  );
-
-  model.answer(reply('Up you get, Sam.'));
-  expect(await wire.letAppWake('mira', 'clock', true)).toEqual({status: 'ok'});
+  expect(openingOf(request)).toEqual(ringing(lateAlarm));
+  asked.release(reply('Up you get, Sam.'));
   expect(await events.next(own('turn_completed'))).toSatisfy(
     frameOf('turn_completed', {status: 'completed'}),
   );
-  expect(openingOf(model.requests.at(-1))).toEqual(ringing(lateAlarm));
+
+  const notes = quiet('notes', 'Notes', '2.1.0');
+
+  model.answer(reply('That note, at last.'));
+  expect(
+    await wireOf(daemon).addApp(
+      'mira',
+      fileOf({...notes, manifest: {...notes.manifest, wakes: true}}),
+    ),
+  ).toMatchObject({status: 'ok'});
+  expect(await events.next(own('turn_completed'))).toSatisfy(
+    frameOf('turn_completed', {status: 'completed'}),
+  );
+  expect(openingOf(model.requests.at(-1))).toEqual(
+    ringing('Notes, Note (set for Monday, January 5, at 08:00).'),
+  );
 });
 
 it("phone.on-the-wire: a client reads her phone: before she touches it, her apps, Messages first, the one she and the person write to each other in, then the Clock and the Calendar, each with its icon, tint, views and what it may do, and nothing in front, done or ringing; once she opens the Clock and sets an alarm, the stream has named her phone as the plugin of each call and said her phone changed after each, and her phone has the Alarms view in front with the alarm on its screen and what she did in the action's words; a view she is not on, read on request, shows its screen and leaves her phone as it was; a character, an app and a view that are not there are each refused in a sentence", async () => {
@@ -802,8 +794,6 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
     messaging: false,
     icon: 'clock',
     tint: 'graphite',
-    wakes: true,
-    mayWake: true,
     itMay: ['Keep its own data', 'Wake her when something is due'],
     views: [
       {id: 'world', title: 'World Clock', icon: 'globe'},
@@ -822,8 +812,6 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
     messaging: false,
     icon: 'calendar',
     tint: 'red',
-    wakes: true,
-    mayWake: true,
     itMay: ['Keep its own data', 'Wake her when something is due'],
     views: [{id: 'calendar', title: 'Calendar', icon: 'calendar'}],
     opensOn: 'calendar',
@@ -837,8 +825,6 @@ it("phone.on-the-wire: a client reads her phone: before she touches it, her apps
     messaging: false,
     icon: 'bag',
     tint: 'blue',
-    wakes: false,
-    mayWake: true,
     itMay: ['Keep its own data'],
     views: [{id: 'apps', title: 'App Store', icon: 'bag'}],
     opensOn: 'apps',

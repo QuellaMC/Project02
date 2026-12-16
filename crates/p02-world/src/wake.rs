@@ -1,22 +1,12 @@
-//! Whether a plugin of her world wakes her, and when one next does. A
-//! plugin whose manifest says it wakes her does unless the person said it
-//! may not, as `plugins.json` keeps what they said, at each of its rings
-//! for her or for everyone living there. Its rings ring when her world is
-//! read whether it may or not.
-
 use p02_contracts::{LeasedFiles, StoreError};
 use p02_core::Timestamp;
 use p02_shared::Identifier;
 
-use crate::added::{Plugins, Said, WorldPluginError};
+use crate::added::Plugins;
 use crate::definition::WorldDefinition;
 use crate::kept::Kept;
 
-/// When a plugin of her world next wakes `her`, as `files`, the world's,
-/// keep it: the soonest ring for her or for everyone living there, of its
-/// plugins, `package` being its package while it is at hand, whose
-/// manifests say they wake her and that the person did not say may not;
-/// none when there is none. Read without running any ring.
+/// A wake runs no ring: its ring runs at the next read of her world.
 ///
 /// # Errors
 ///
@@ -26,12 +16,11 @@ pub fn next_wake(
     package: Option<&WorldDefinition>,
     her: &Identifier,
 ) -> Result<Option<Timestamp>, StoreError> {
-    let said = Said::read(files)?;
     let (plugins, _) = Plugins::read(files, package)?;
     let mut next = None;
 
     for plugin in plugins.all {
-        if !plugin.wakes() || said.quiets(her, plugin.id()) {
+        if !plugin.wakes() {
             continue;
         }
 
@@ -46,50 +35,6 @@ pub fn next_wake(
     }
 
     Ok(next)
-}
-
-/// Lets the plugin of id `plugin` of her world wake `her`, or not, as the
-/// person says, in `files`, the world's, `package` being its package while
-/// it is at hand: their say is kept with her world. While it may not, its
-/// rings still ring when her world is read, and none of them wakes her.
-///
-/// # Errors
-///
-/// [`WorldPluginError::NoPlugin`] for a plugin her world does not have,
-/// [`WorldPluginError::CannotWake`] for one that does not say it wakes her,
-/// or the store's.
-pub fn let_wake(
-    files: &mut dyn LeasedFiles,
-    package: Option<&WorldDefinition>,
-    her: &Identifier,
-    plugin: &str,
-    allowed: bool,
-) -> Result<(), WorldPluginError> {
-    let (plugins, _) = Plugins::read(files, package)?;
-    let plugin = plugins
-        .all
-        .iter()
-        .find(|held| held.id().as_str() == plugin)
-        .ok_or_else(|| WorldPluginError::NoPlugin(plugin.to_owned()))?;
-
-    if !plugin.wakes() {
-        return Err(WorldPluginError::CannotWake(plugin.name().to_owned()));
-    }
-
-    let mut said = Said::read(files)?;
-    let mut quiet = said.quiet.remove(her).unwrap_or_default();
-
-    quiet.retain(|held| held != plugin.id());
-
-    if !allowed {
-        quiet.push(plugin.id().clone());
-    }
-
-    if !quiet.is_empty() {
-        said.quiet.insert(her.clone(), quiet);
-    }
-
-    Ok(said.write(files)?)
 }
 
 #[cfg(test)]

@@ -3,12 +3,10 @@
 //! the person added, in the order they added them. `plugins.json`, among
 //! the living world's files, holds what the person said of its plugins,
 //! whole: under `added`, those they added, by id, each kept as
-//! `plugins/<plugin id>.txt`; under `quiet`, for each character by id, the
-//! plugins they said may not wake her. A plugin's file is judged as its
-//! world's package judges one, and only the plugins the person added can be
+//! `plugins/<plugin id>.txt`. A plugin's file is judged as its world's
+//! package judges one, and only the plugins the person added can be
 //! removed.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use p02_contracts::{LeasedFiles, StoreError};
@@ -26,12 +24,10 @@ const PATH: &str = "plugins.json";
 const MOST_ADDED: usize = 8;
 
 /// What the person said of the world's plugins: those they added, by id, in
-/// the order they added them; and for each character, by id, the plugins
-/// that may not wake her, by id.
+/// the order they added them.
 #[derive(Debug)]
-pub(crate) struct Said {
-    pub(crate) added: Vec<Identifier>,
-    pub(crate) quiet: BTreeMap<Identifier, Vec<Identifier>>,
+struct Said {
+    added: Vec<Identifier>,
 }
 
 /// A living world's plugins: its package's, while it is at hand, then those
@@ -62,10 +58,6 @@ pub enum WorldPluginError {
     ComesWithWorld(String),
     #[error("there is no plugin \"{0}\" in her world")]
     NoPlugin(String),
-    /// A plugin that does not say it wakes her, by its name: its rings
-    /// give her no moment, so there is nothing to let it do.
-    #[error("{0} cannot wake her, so there is nothing to change")]
-    CannotWake(String),
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -73,30 +65,21 @@ pub enum WorldPluginError {
 impl Said {
     /// What `files` keep, read forgivingly: no file, or a member that does
     /// not read, is nothing said.
-    pub(crate) fn read(files: &dyn LeasedFiles) -> Result<Self, StoreError> {
+    fn read(files: &dyn LeasedFiles) -> Result<Self, StoreError> {
         let said = files.read_json(PATH)?;
-        let member = |name: &str| said.as_ref().and_then(|said| said.get(name));
 
         Ok(Self {
-            added: member("added")
+            added: said
+                .as_ref()
+                .and_then(|said| said.get("added"))
                 .and_then(|added| Vec::deserialize(added).ok())
-                .unwrap_or_default(),
-            quiet: member("quiet")
-                .and_then(|quiet| BTreeMap::deserialize(quiet).ok())
                 .unwrap_or_default(),
         })
     }
 
     /// Replaces what `files` keep with this, whole.
-    pub(crate) fn write(&self, files: &mut dyn LeasedFiles) -> Result<(), StoreError> {
-        files.write_json(PATH, &json!({"added": self.added, "quiet": self.quiet}))
-    }
-
-    /// Whether the person said the plugin of id `plugin` may not wake `her`.
-    pub(crate) fn quiets(&self, her: &Identifier, plugin: &Identifier) -> bool {
-        self.quiet
-            .get(her)
-            .is_some_and(|quiet| quiet.contains(plugin))
+    fn write(&self, files: &mut dyn LeasedFiles) -> Result<(), StoreError> {
+        files.write_json(PATH, &json!({"added": self.added}))
     }
 }
 
@@ -170,7 +153,7 @@ pub fn preview_plugin(
 /// Adds the plugin `text`, a file, makes to the world `files` keep, for
 /// everyone living there: its file is kept among the world's, and it comes
 /// after those added before. A plugin of an id the person added before is
-/// replaced by it, keeping what it keeps and what the person said of it.
+/// replaced by it, keeping what it keeps.
 ///
 /// # Errors
 ///
@@ -198,11 +181,10 @@ pub fn add_plugin(
 }
 
 /// Removes the plugin of id `id` the person added to the world `files`
-/// keep: its place among those added and what the person said of it for
-/// every character, then what it keeps, with its rings, and its file. What
-/// was said of it goes first, so that a removal a crash cuts short never
-/// leaves a plugin listed without its file. The things it left stay, the
-/// world's own from then on.
+/// keep: its place among those added, then what it keeps, with its rings,
+/// and its file. Its place goes first, so that a removal a crash cuts short
+/// never leaves a plugin listed without its file. The things it left stay,
+/// the world's own from then on.
 ///
 /// # Errors
 ///
@@ -226,11 +208,6 @@ pub fn remove_plugin(
         .ok_or_else(|| WorldPluginError::NoPlugin(id.to_owned()))?;
     let removed = said.added.remove(place);
 
-    for quiet in said.quiet.values_mut() {
-        quiet.retain(|plugin| *plugin != removed);
-    }
-
-    said.quiet.retain(|_, quiet| !quiet.is_empty());
     said.write(files)?;
     Kept::remove(files, &removed)?;
     Ok(files.remove(&file(&removed))?)
