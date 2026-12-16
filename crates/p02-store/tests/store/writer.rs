@@ -1,12 +1,9 @@
-//! A session's writer: one at a time, appending only what follows its log,
-//! after whatever a crash or a failed write left after the last line.
-
 use std::num::NonZeroU32;
 
 use p02_store::{LogRecord, RecordBody, StorageError, TurnCompleted};
 use serde_json::json;
 
-use crate::support::{Script, World, answer, lines_of, written};
+use crate::support::{Script, World, answer, written};
 
 #[test]
 fn a_session_has_one_writer_at_a_time() {
@@ -62,50 +59,6 @@ fn a_record_the_log_does_not_take_is_refused_and_nothing_lands() {
 
     writer.release();
     assert_eq!(world.log(1).read().unwrap().records(), script.records);
-}
-
-/// A write that failed half way leaves a torn line, as a crash does: the
-/// writer reads its log again, cuts it, and goes on.
-#[test]
-fn a_writer_reads_its_log_again_when_it_changed_beneath_it_and_cuts_a_torn_line() {
-    let world = World::new();
-    let mut script = Script::new();
-    let mut writer = world.data.create_session().unwrap();
-
-    script
-        .turn("Hello?")
-        .user("hello")
-        .round(Some(answer(&["Hi."], &[], None)))
-        .replies()
-        .completed();
-
-    let path = world.path_of(&world.segment(1));
-    let (head, tail) = script.records.split_at(3);
-
-    for record in head {
-        writer.append(record.clone()).unwrap();
-    }
-
-    let torn = tail[0].to_line();
-    let mut bytes = std::fs::read(&path).unwrap();
-
-    bytes.extend_from_slice(&torn.as_bytes()[..torn.len() / 3]);
-    std::fs::write(&path, bytes).unwrap();
-    assert_eq!(writer.replay().unwrap().records(), head);
-
-    for record in tail {
-        writer.append(record.clone()).unwrap();
-    }
-
-    writer.release();
-    assert_eq!(
-        lines_of(&path),
-        script
-            .records
-            .iter()
-            .map(LogRecord::to_line)
-            .collect::<Vec<_>>()
-    );
 }
 
 #[test]

@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use p02_core::SessionId;
-use p02_shared::{FileStamp, PathEntry, append_line, describe_entry, file_stamp};
+use p02_shared::{PathEntry, append_line, describe_entry};
 
 use crate::character_data::CharacterData;
 use crate::error::StorageError;
@@ -32,16 +32,7 @@ pub struct SessionLog {
 pub struct SessionWriter {
     log: SessionLog,
     lease: Lease,
-    /// The replay of the log as it was when last read or written, with the
-    /// file's stamp then; a stamp the file no longer has means the file
-    /// changed beneath the writer, and the log is read again.
-    cache: Option<Cached>,
-}
-
-#[derive(Debug)]
-struct Cached {
-    stamp: Option<FileStamp>,
-    replay: SessionReplay,
+    replay: Option<SessionReplay>,
 }
 
 /// A log as it was read: its replay, and each committed line, where it
@@ -85,7 +76,7 @@ impl SessionLog {
     /// The log as [`SessionLog::read`] reads it, with where each line ends.
     pub(crate) fn read_log(&self) -> Result<ReadLog, StorageError> {
         self.data.session(&self.session)?;
-        Ok(self.load()?.1)
+        self.load()
     }
 
     /// The session's writer: its lease, refused at once while another
@@ -101,11 +92,11 @@ impl SessionLog {
             &Resource::SessionWriter(&self.session),
         )])?;
 
-        match self.data.session(&self.session).and_then(|_| self.cached()) {
-            Ok(cached) => Ok(SessionWriter {
+        match self.data.session(&self.session).and_then(|_| self.load()) {
+            Ok(read) => Ok(SessionWriter {
                 log: self,
                 lease,
-                cache: Some(cached),
+                replay: Some(read.replay),
             }),
             Err(error) => {
                 lease.release();
@@ -122,16 +113,7 @@ impl SessionLog {
         self.directory().join(RAW_EVENTS_FILE)
     }
 
-    fn cached(&self) -> Result<Cached, StorageError> {
-        let (stamp, read) = self.load()?;
-
-        Ok(Cached {
-            stamp,
-            replay: read.replay,
-        })
-    }
-
-    fn load(&self) -> Result<(Option<FileStamp>, ReadLog), StorageError> {
+    fn load(&self) -> Result<ReadLog, StorageError> {
         let directory = self.directory();
 
         match describe_entry(&directory) {
@@ -179,9 +161,9 @@ impl SessionLog {
             }
         }
 
-        let (stamp, content) = read_coherently(&path, || read_lines(&path))?;
+        let content = read_coherently(&path, || read_lines(&path))?;
 
-        Ok((stamp, ReadLog::of(&content)))
+        Ok(ReadLog::of(&content))
     }
 }
 
@@ -221,14 +203,12 @@ impl SessionWriter {
         self.log.session_id()
     }
 
-    /// The session as its log now has it.
-    ///
     /// # Errors
     ///
-    /// An error of [`SessionLog::read`], when the log has changed beneath
-    /// the writer and is read again.
+    /// An error of [`SessionLog::read`], when an append failed and the log
+    /// is read again.
     pub fn replay(&mut self) -> Result<&SessionReplay, StorageError> {
-        Ok(&self.fresh()?.replay)
+        Ok(self.replayed()?)
     }
 
     /// Appends `record` after the log's last whole line, once the replay
@@ -244,20 +224,16 @@ impl SessionWriter {
     pub fn append(&mut self, record: LogRecord) -> Result<(), StorageError> {
         let line = record.to_line();
         let path = self.log.path();
-        let cached = self.fresh()?;
 
-        cached.replay.apply(record).map_err(StorageError::Refused)?;
+        self.replayed()?
+            .apply(record)
+            .map_err(StorageError::Refused)?;
 
         // Taken in before it lands, so a failed write leaves memory ahead of
         // the file: the log is read again before anything else.
         if let Err(source) = append_line(&path, line.as_bytes()) {
-            self.cache = None;
+            self.replay = None;
             return Err(StorageError::Write { path, source });
-        }
-
-        match file_stamp(&path) {
-            Ok(stamp) => cached_stamp(&mut self.cache, stamp),
-            Err(_) => self.cache = None,
         }
 
         Ok(())
@@ -286,19 +262,12 @@ impl SessionWriter {
         discarded
     }
 
-    fn fresh(&mut self) -> Result<&mut Cached, StorageError> {
-        let path = self.log.path();
-        let current = file_stamp(&path).map_err(StorageError::read(&path))?;
+    fn replayed(&mut self) -> Result<&mut SessionReplay, StorageError> {
+        let replay = match self.replay.take() {
+            Some(replay) => replay,
+            None => self.log.load()?.replay,
+        };
 
-        match self.cache.take() {
-            Some(cached) if cached.stamp == current => Ok(self.cache.insert(cached)),
-            _ => Ok(self.cache.insert(self.log.cached()?)),
-        }
-    }
-}
-
-fn cached_stamp(cache: &mut Option<Cached>, stamp: Option<FileStamp>) {
-    if let Some(cached) = cache {
-        cached.stamp = stamp;
+        Ok(self.replay.insert(replay))
     }
 }

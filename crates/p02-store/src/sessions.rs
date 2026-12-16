@@ -92,7 +92,7 @@ impl CharacterData {
     pub fn session(&self, id: &SessionId) -> Result<SessionEntry, StorageError> {
         let path = self.catalog_path();
 
-        read_coherently(&path, || self.agreeing_row(&path, id)).map(|(_, entry)| entry)
+        read_coherently(&path, || self.agreeing_row(&path, id))
     }
 
     /// The newest session of her turn log, if it has one.
@@ -201,7 +201,7 @@ impl CharacterData {
     fn read_catalog(&self) -> Result<Rows, StorageError> {
         let path = self.catalog_path();
 
-        read_coherently(&path, || self.agreeing_catalog(&path)).map(|(_, rows)| rows)
+        read_coherently(&path, || self.agreeing_catalog(&path))
     }
 
     /// Row `id` of the catalog at `path` as its directory agrees with it,
