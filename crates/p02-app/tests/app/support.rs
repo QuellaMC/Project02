@@ -121,7 +121,6 @@ impl World {
     /// the assembly gate.
     pub(crate) async fn daemon(&self) -> Daemon {
         let listed = list::plugins()
-            .unwrap()
             .iter()
             .map(|(manifest, check, factory)| Plugin::new(manifest.clone(), *check, *factory));
         let gated = Toy::built_behind("assembly", &self.assembly).plugin();

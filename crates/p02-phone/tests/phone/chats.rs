@@ -49,7 +49,7 @@ fn said(number: u64, text: &str, minutes: i64) -> ChatMessage {
 
 /// The screen `app`'s conversation shows her.
 fn shown(talk: &Talk, app: &str) -> Value {
-    let phone = Phone::bundled().unwrap();
+    let phone = Phone::bundled();
 
     serde_json::to_value(
         phone

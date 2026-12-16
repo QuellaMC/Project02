@@ -17,7 +17,7 @@ const LATER: &str = "2026-11-11T18:41:00.000Z";
 const TEA: &str = "how long to steep green tea";
 
 fn phone() -> &'static Phone {
-    Phone::bundled().unwrap()
+    Phone::bundled()
 }
 
 /// Her phone's files, with Web Search installed on it from the catalog.

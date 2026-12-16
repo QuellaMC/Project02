@@ -323,7 +323,7 @@ async fn a_secret_of_her_own_settings_is_shown_to_the_model_only_as_redacted() {
             }));
     });
     let home = managed(
-        MiraHome::judged_by(list::plugins().unwrap().iter().map(|(manifest, check, _)| {
+        MiraHome::judged_by(list::plugins().iter().map(|(manifest, check, _)| {
             if manifest.id() == keyed.id() {
                 (keyed.clone(), *check)
             } else {

@@ -73,9 +73,8 @@ fn inspected(flags: InspectFlags, console: &mut Console) -> Result<String, Strin
     // Every way into a home asks this first, before anything in it is read.
     home.check().map_err(|error| error_sentence(&error))?;
 
-    let manifests = p02_plugins::list::plugins().map_err(|error| error_sentence(error))?;
     let sections = Sections::new(
-        manifests
+        p02_plugins::list::plugins()
             .iter()
             .map(|(manifest, check, _)| (manifest.clone(), *check)),
     );

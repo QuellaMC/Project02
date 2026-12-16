@@ -9,7 +9,7 @@ use p02_contracts::{
     AccessMap, Declaration, EvidenceKind, EvidenceNote, EvidenceStatus, Hook, Manifest,
     PluginError, ProvidedTool, ToolCall, ToolCallOutcome,
 };
-use p02_shared::{Identifier, error_chain};
+use p02_shared::Identifier;
 use serde_json::{Value, json};
 
 use p02_wire::ActivationStatus;
@@ -45,11 +45,8 @@ pub(super) async fn answer(
 
     if everything {
         let statuses = statuses(control).await?;
-        let installed =
-            crate::list::plugins().map_err(|error| PluginError::new(error_chain(error)))?;
-
         listed.extend(
-            installed
+            crate::list::plugins()
                 .iter()
                 .map(|(manifest, ..)| manifest)
                 .filter(|manifest| {

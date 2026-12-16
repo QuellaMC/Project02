@@ -9,7 +9,7 @@ use serde_json::json;
 use crate::support::{Files, manifest, quiet, text};
 
 fn phone() -> &'static Phone {
-    Phone::bundled().unwrap()
+    Phone::bundled()
 }
 
 /// Asker at `version`, as its one file: it asks a model through the

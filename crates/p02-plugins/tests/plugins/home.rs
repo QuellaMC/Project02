@@ -40,7 +40,6 @@ impl MiraHome {
     pub(crate) fn new() -> Self {
         Self::judged_by(
             list::plugins()
-                .unwrap()
                 .iter()
                 .map(|(manifest, check, _)| (manifest.clone(), *check)),
         )
@@ -364,7 +363,6 @@ impl ConfigControl for MiraSettings {
     fn activations(&self) -> Result<Vec<(Identifier, ActivationStatus)>, ReadConfigError> {
         self.read(|resolution| {
             list::plugins()
-                .unwrap()
                 .iter()
                 .map(|(manifest, ..)| {
                     let view = resolution

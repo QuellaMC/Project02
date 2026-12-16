@@ -25,7 +25,6 @@ pub use account::{Account, AccountKind};
 pub use ai::{Answer, Question};
 pub use app::App;
 pub use asks::{Asks, it_may};
-pub use bundled::BundledAppError;
 pub use catalog::{Catalog, CatalogApp};
 pub use chat::Chats;
 pub use data::Ring;

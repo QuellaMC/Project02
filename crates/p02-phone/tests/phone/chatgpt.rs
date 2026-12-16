@@ -27,7 +27,7 @@ const SOFT: &str = "Start soft and give them time. Open with something warm and 
                     sunlight.";
 
 fn phone() -> &'static Phone {
-    Phone::bundled().unwrap()
+    Phone::bundled()
 }
 
 /// Her phone's files, with ChatGPT installed on it from the catalog.

@@ -632,7 +632,6 @@ fn settings() -> (ConfigView, ConnectorConfigView) {
 
     let sections = Sections::new(
         p02_plugins::list::plugins()
-            .unwrap()
             .iter()
             .map(|(manifest, check, _)| (manifest.clone(), *check)),
     );
