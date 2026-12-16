@@ -6,14 +6,10 @@
  * trades the newest refresh token for new tokens and refuses any other. It
  * keeps every request with its fields, and every secret it gave.
  */
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from 'node:http';
+import type {IncomingMessage, ServerResponse} from 'node:http';
 import {text} from 'node:stream/consumers';
 
-import {servedOnLoopback} from './server.ts';
+import {served} from './server.ts';
 import {attachEvidence} from './wait.ts';
 
 /** A request as it came: where, and its fields, sent as JSON or as a form. */
@@ -223,13 +219,7 @@ export async function startAuthServer(
       .writeHead(status, {'content-type': 'application/json'})
       .end(JSON.stringify(answered));
   };
-  const server = createServer((request, response) => {
-    // A request that broke off has nobody left to answer.
-    respond(request, response).catch(() => {
-      request.socket.destroy();
-    });
-  });
-  const port = await servedOnLoopback(server);
+  const {port} = await served(respond);
   const base = `http://127.0.0.1:${String(port)}`;
 
   attachEvidence(

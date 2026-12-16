@@ -5,15 +5,14 @@
  * path answers what the test scripted for it, in order, any other a 404,
  * and it keeps every request with its headers and body.
  */
-import {
-  createServer,
-  type IncomingHttpHeaders,
-  type IncomingMessage,
-  type ServerResponse,
+import type {
+  IncomingHttpHeaders,
+  IncomingMessage,
+  ServerResponse,
 } from 'node:http';
 import {text} from 'node:stream/consumers';
 
-import {servedOnLoopback} from './server.ts';
+import {served} from './server.ts';
 import {attachEvidence} from './wait.ts';
 
 export type InternetRequest = {
@@ -66,14 +65,7 @@ export async function startInternetServer(): Promise<InternetServer> {
 
     response.writeHead(status, headers).end(body);
   };
-  const server = createServer((request, response) => {
-    // A request that broke off has nobody left to answer.
-    respond(request, response).catch(() => {
-      request.socket.destroy();
-    });
-  });
-
-  const port = await servedOnLoopback(server);
+  const {port} = await served(respond);
 
   attachEvidence(
     () =>

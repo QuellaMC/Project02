@@ -4,15 +4,14 @@
  * it, it answers each request on a path with the next answer the test
  * scripted for that path, and it keeps every request the daemon sent.
  */
-import {
-  createServer,
-  type IncomingHttpHeaders,
-  type IncomingMessage,
-  type ServerResponse,
+import type {
+  IncomingHttpHeaders,
+  IncomingMessage,
+  ServerResponse,
 } from 'node:http';
 import {text} from 'node:stream/consumers';
 
-import {servedOnLoopback} from './server.ts';
+import {served} from './server.ts';
 import {attachEvidence, within} from './wait.ts';
 
 export type Mem0Request = {
@@ -90,14 +89,7 @@ export async function startMem0Server(): Promise<Mem0Server> {
       give(next, response);
     }
   };
-  const server = createServer((request, response) => {
-    // A request that broke off has nobody left to answer.
-    respond(request, response).catch(() => {
-      request.socket.destroy();
-    });
-  });
-
-  const port = await servedOnLoopback(server);
+  const {port} = await served(respond);
 
   attachEvidence(
     () =>

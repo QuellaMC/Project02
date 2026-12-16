@@ -94,7 +94,7 @@ export function serve(
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
 ): Serve {
-  return served(start('serve', [...serveCommand, ...args], env));
+  return withAddress(start('serve', [...serveCommand, ...args], env));
 }
 
 /** `serve` with these arguments on a pseudo-terminal, as a person runs it. */
@@ -110,7 +110,7 @@ export function terminal(
   );
 
   return {
-    ...served(started),
+    ...withAddress(started),
     shows: async text => {
       await started.awaiting(
         `serve to show "${text}"`,
@@ -127,7 +127,7 @@ export function terminal(
   };
 }
 
-function served({run, awaiting}: Started): Serve {
+function withAddress({run, awaiting}: Started): Serve {
   return {
     ...run,
     address: async () =>
@@ -184,6 +184,8 @@ export async function startDaemon(
 
   return {...run, ...(await run.address())};
 }
+
+export const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 
 /**
  * The command, in a process group of its own so a signal reaches whatever

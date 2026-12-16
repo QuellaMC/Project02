@@ -1,11 +1,10 @@
 import {expect, it} from 'vitest';
 
-import {startDaemon, type Daemon} from './harness/daemon.ts';
+import {fixedReplies, startDaemon, type Daemon} from './harness/daemon.ts';
 import {frameOf, openEvents, type Frame} from './harness/events.ts';
 import {createHome} from './harness/home.ts';
 import {conversationOf, converse, wireOf} from './harness/wire.ts';
 
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 const hers = frameOf('chat_message', {message: {role: 'character'}});
 
 async function stop(daemon: Daemon): Promise<void> {

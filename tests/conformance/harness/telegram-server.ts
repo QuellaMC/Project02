@@ -6,14 +6,10 @@
  * within its chat, an edit that changes nothing is a 400 — keeping every
  * call, the refused ones too, with the moment it came.
  */
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from 'node:http';
+import type {IncomingMessage, ServerResponse} from 'node:http';
 import {text} from 'node:stream/consumers';
 
-import {servedOnLoopback} from './server.ts';
+import {served} from './server.ts';
 import {attachEvidence, observed} from './wait.ts';
 
 export type TelegramCall = {
@@ -193,13 +189,7 @@ export async function startTelegramServer(
         refuse(response, 404, 'Not Found');
     }
   };
-  const server = createServer((request, response) => {
-    // A request that broke off has nobody left to answer.
-    respond(request, response).catch(() => {
-      request.socket.destroy();
-    });
-  });
-  const port = await servedOnLoopback(server);
+  const {server, port} = await served(respond);
 
   attachEvidence(
     () =>

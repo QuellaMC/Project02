@@ -14,7 +14,7 @@ import {DatabaseSync} from 'node:sqlite';
 
 import {expect, it, onTestFinished} from 'vitest';
 
-import {serve, startDaemon} from './harness/daemon.ts';
+import {fixedReplies, serve, startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
 import {
   characterJson,
@@ -37,7 +37,6 @@ import {
 } from './harness/model-server.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 // A window this small rotates the segment after every turn.
 const rotatingEveryTurn = configJson({project02: {contextWindowTokens: 1}});
 

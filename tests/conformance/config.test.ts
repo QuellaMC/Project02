@@ -3,7 +3,7 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {startDaemon} from './harness/daemon.ts';
+import {fixedReplies, startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
 import {characterJson, chmod, configJson, createHome} from './harness/home.ts';
 import {
@@ -45,7 +45,6 @@ type View = {
   readonly sections: readonly Section[];
 };
 
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 const mira = {scope: 'character', characterId: 'mira'} as const;
 
 async function viewOf(

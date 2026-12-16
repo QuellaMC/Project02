@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 
 import {expect, it} from 'vitest';
 
-import {afternoon, startDaemon} from './harness/daemon.ts';
+import {afternoon, fixedReplies, startDaemon} from './harness/daemon.ts';
 import {frameOf, openEvents} from './harness/events.ts';
 import {
   characterJson,
@@ -31,8 +31,6 @@ import {
   whatSheRead,
 } from './harness/model-server.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
-
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 
 function descriptor(home: string, id: string): string {
   return join(home, 'characters', id, 'project02.character.json');

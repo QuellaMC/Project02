@@ -2,7 +2,7 @@ import {readdirSync} from 'node:fs';
 
 import {expect, it} from 'vitest';
 
-import {inspect, startDaemon} from './harness/daemon.ts';
+import {fixedReplies, inspect, startDaemon} from './harness/daemon.ts';
 import {
   characterJson,
   configJson,
@@ -11,8 +11,6 @@ import {
   snapshot,
 } from './harness/home.ts';
 import {converse, wireOf} from './harness/wire.ts';
-
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 
 /** What inspect printed on the home, once it exited 0. */
 async function reportOn(

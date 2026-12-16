@@ -4,9 +4,7 @@
  * test published there, a path nothing was published at answers 404, and
  * it keeps every path it was asked for.
  */
-import {createServer} from 'node:http';
-
-import {servedOnLoopback} from './server.ts';
+import {served} from './server.ts';
 import {attachEvidence} from './wait.ts';
 
 export type CatalogServer = {
@@ -24,7 +22,7 @@ export async function startCatalogServer(): Promise<CatalogServer> {
   const requests: string[] = [];
   const published = new Map<string, string>();
   let reachable = true;
-  const server = createServer((request, response) => {
+  const {port} = await served((request, response) => {
     const path = (request.url ?? '').replace(/^\//u, '');
     const text = published.get(path);
 
@@ -40,8 +38,6 @@ export async function startCatalogServer(): Promise<CatalogServer> {
         .end(text);
     }
   });
-
-  const port = await servedOnLoopback(server);
 
   attachEvidence(() => `catalog server: ${requests.join(', ')}`);
 

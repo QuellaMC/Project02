@@ -3,7 +3,7 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {startDaemon, type Daemon} from './harness/daemon.ts';
+import {fixedReplies, startDaemon, type Daemon} from './harness/daemon.ts';
 import {frameOf, openEvents, type Frame} from './harness/events.ts';
 import {characterJson, chmod, configJson, createHome} from './harness/home.ts';
 import {
@@ -21,8 +21,6 @@ import {
   wireOf,
   type Wire,
 } from './harness/wire.ts';
-
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 
 async function stop(daemon: Daemon): Promise<void> {
   daemon.signal('SIGINT');

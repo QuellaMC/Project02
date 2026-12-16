@@ -1,11 +1,11 @@
 import {readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
-import {type AddressInfo, createServer} from 'node:net';
 import {join} from 'node:path';
 
-import {expect, it, onTestFinished} from 'vitest';
+import {expect, it} from 'vitest';
 
 import {
   connector,
+  fixedReplies,
   inspect,
   serve,
   startDaemon,
@@ -20,10 +20,9 @@ import {
 import {characterJson, configJson, createHome} from './harness/home.ts';
 import {exchange, jsonFrom} from './harness/http.ts';
 import {reply, startModelServer} from './harness/model-server.ts';
+import {served} from './harness/server.ts';
 import {within} from './harness/wait.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
-
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 
 function record(home: string): unknown {
   return JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8'));
@@ -72,26 +71,6 @@ function statesOf(events: Events, characterId: string): string[] {
   });
 }
 
-/** A port another program listens on until the test ends. */
-async function occupiedPort(): Promise<number> {
-  const server = createServer();
-
-  onTestFinished(
-    () =>
-      new Promise<void>(resolve => {
-        server.close(() => {
-          resolve();
-        });
-      }),
-  );
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-
-  return (server.address() as AddressInfo).port;
-}
-
 it('lifecycle.address-line: serve prints its address as its first stdout line once it answers there', async () => {
   const home = createHome();
   const daemon = await startDaemon(home);
@@ -136,7 +115,7 @@ it('lifecycle.daemon-record: while serving, daemon.json at mode 0600 holds the p
 });
 
 it("lifecycle.port-default-and-fallback: when another program holds the home's port, serve says so before its address line, binds a free port and records it for the next run", async () => {
-  const port = await occupiedPort();
+  const {port} = await served(() => undefined);
   const home = createHome({
     'daemon.json': JSON.stringify({protocolVersion: 23, token: 'kept', port}),
   });

@@ -13,7 +13,13 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {inspect, serve, startDaemon, type Daemon} from './harness/daemon.ts';
+import {
+  fixedReplies,
+  inspect,
+  serve,
+  startDaemon,
+  type Daemon,
+} from './harness/daemon.ts';
 import {startEngineServer} from './harness/engine-server.ts';
 import {frameOf, openEvents} from './harness/events.ts';
 import {
@@ -38,7 +44,6 @@ import {
   type Wire,
 } from './harness/wire.ts';
 
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 // A window this small rotates the segment after every turn.
 const rotatingEveryTurn = configJson({project02: {contextWindowTokens: 1}});
 // A committed record no reader can take: whole JSON, but no record.

@@ -2,7 +2,7 @@ import {join} from 'node:path';
 
 import {expect, it} from 'vitest';
 
-import {startDaemon} from './harness/daemon.ts';
+import {fixedReplies, startDaemon} from './harness/daemon.ts';
 import {type Frame, frameOf, openEvents} from './harness/events.ts';
 import {chmod, configJson, createHome} from './harness/home.ts';
 import {
@@ -19,7 +19,6 @@ import {
 import {bearer, exchange} from './harness/http.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 
-const fixedReplies = {PROJECT02_TEST_PROVIDER: 'deterministic'};
 const mira = {scope: 'character', characterId: 'mira'} as const;
 const herChat = (id: string) => [
   {kind: 'character', id},

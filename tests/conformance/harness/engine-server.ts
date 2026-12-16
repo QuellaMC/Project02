@@ -1,7 +1,6 @@
-import {createServer} from 'node:http';
 import {text} from 'node:stream/consumers';
 
-import {servedOnLoopback} from './server.ts';
+import {served} from './server.ts';
 import {observed} from './wait.ts';
 
 /**
@@ -11,39 +10,37 @@ import {observed} from './wait.ts';
  */
 export async function startEngineServer(memory: string) {
   const paths = observed<string>();
-  const server = createServer((request, response) => {
-    void text(request).then(body => {
-      const path = request.url ?? '';
-      const answer = path.endsWith('/embeddings')
-        ? {
-            data: [
-              {
-                embedding: letterCounts(
-                  (JSON.parse(body) as {readonly input: string}).input,
-                ),
+  const {port} = await served(async (request, response) => {
+    const body = await text(request);
+    const path = request.url ?? '';
+    const answer = path.endsWith('/embeddings')
+      ? {
+          data: [
+            {
+              embedding: letterCounts(
+                (JSON.parse(body) as {readonly input: string}).input,
+              ),
+            },
+          ],
+        }
+      : {
+          choices: [
+            {
+              index: 0,
+              finish_reason: 'stop',
+              message: {
+                role: 'assistant',
+                content: JSON.stringify({memory: [{id: '0', text: memory}]}),
               },
-            ],
-          }
-        : {
-            choices: [
-              {
-                index: 0,
-                finish_reason: 'stop',
-                message: {
-                  role: 'assistant',
-                  content: JSON.stringify({memory: [{id: '0', text: memory}]}),
-                },
-              },
-            ],
-          };
+            },
+          ],
+        };
 
-      paths.add(path);
-      response
-        .writeHead(200, {'content-type': 'application/json'})
-        .end(JSON.stringify(answer));
-    });
+    paths.add(path);
+    response
+      .writeHead(200, {'content-type': 'application/json'})
+      .end(JSON.stringify(answer));
   });
-  const port = await servedOnLoopback(server);
 
   return {
     baseUrl: `http://127.0.0.1:${String(port)}`,
