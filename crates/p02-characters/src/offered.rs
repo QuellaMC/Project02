@@ -1,10 +1,3 @@
-//! A package a person offers from a file: her folder zipped, which is the
-//! third holder of a package's files, or her descriptor alone. It is judged
-//! in memory as a folder of the home is, and kept as it was judged, to be
-//! written to her folder; a zip may bring the world she lives in beside
-//! it, with its plugins and its lore, judged as a world's package is and
-//! kept as it was judged, to be written among the home's.
-
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Cursor, Read as _};
@@ -19,42 +12,24 @@ use crate::discovery::{PackageKind, PackageProblem};
 use crate::package::{MAX_PORTRAIT_BYTES, PACKAGE_DESCRIPTOR, PackageFiles, Picture, judge};
 use crate::world::{WORLD_DESCRIPTOR, judge_world};
 
-/// How a zip begins: the signature of its first entry.
 const ZIP_SIGNATURE: &[u8] = b"PK\x03\x04";
 
-/// The folder beside her descriptor that holds the world she comes with.
 const WORLD_FOLDER: &str = "world";
 
-/// A package a person's file holds, judged as a folder of the home is, with
-/// each of its files as it was judged: what adding her writes to her
-/// folder; and the world it brings, when it brings one.
 #[derive(Debug)]
 pub struct OfferedPackage {
     pub character: CharacterDefinition,
-    /// The world she lives in, when her file brings it: never one of her
-    /// package's files.
     pub world: Option<OfferedWorld>,
-    /// Her package's files, each by its path in her folder.
     files: BTreeMap<String, Vec<u8>>,
 }
 
-/// A world a character file brings: what its package says, and its files
-/// as they were judged, its descriptor, its plugins and its passages, which
-/// are what adding her writes.
 #[derive(Debug)]
 pub struct OfferedWorld {
     pub definition: WorldDefinition,
-    /// Its package's files, each by its path in the world's folder.
     files: BTreeMap<String, Vec<u8>>,
 }
 
 impl OfferedPackage {
-    /// The package the file `file` holds. A file that begins as a zip is
-    /// her folder zipped: her package is at the archive's root when her
-    /// descriptor is there, or else in the one folder at its root that
-    /// holds one. Any other file is her descriptor alone. Of a zip only her
-    /// package's files and her world's descriptor, plugins and passages are
-    /// read, each within its own bound, and nothing is written anywhere.
     pub fn read(file: &[u8]) -> Result<Self, OfferedPackageError> {
         if file.starts_with(ZIP_SIGNATURE) {
             Self::judged(&Zip::open(file).map_err(OfferedPackageError::Zip)?)
@@ -63,8 +38,6 @@ impl OfferedPackage {
         }
     }
 
-    /// The package `files` hold, judged, with the files read to judge it and
-    /// her portrait, read within its bound; and the world they bring.
     fn judged(files: &impl PackageFiles) -> Result<Self, OfferedPackageError> {
         let kept = Kept {
             holder: files,
@@ -91,16 +64,12 @@ impl OfferedPackage {
         })
     }
 
-    /// Her package's files, each by its path in her folder with `/` between
-    /// a folder and what it holds.
     pub fn files(&self) -> impl Iterator<Item = (&str, &[u8])> {
         self.files
             .iter()
             .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
     }
 
-    /// Her portrait, when her package has one that is a PNG, a JPEG or a
-    /// WebP.
     #[must_use]
     pub fn portrait(&self) -> Option<Picture> {
         Picture::of(self.files.get(self.character.portrait?)?.clone())
@@ -108,9 +77,6 @@ impl OfferedPackage {
 }
 
 impl OfferedWorld {
-    /// Its package's files, its descriptor, its plugins and its passages,
-    /// each by its path in the world's folder with `/` between a folder and
-    /// what it holds.
     pub fn files(&self) -> impl Iterator<Item = (&str, &[u8])> {
         self.files
             .iter()
@@ -118,10 +84,6 @@ impl OfferedWorld {
     }
 }
 
-/// The world `files` bring beside her descriptor, in `world/`, judged as a
-/// world's package is, with the files read to judge it: none when they
-/// bring none, and refused when it is not `hers`, the world her descriptor
-/// names.
 fn brought(
     files: &impl PackageFiles,
     hers: Option<&Identifier>,
@@ -155,8 +117,6 @@ fn brought(
     Ok(Some(OfferedWorld { definition, files }))
 }
 
-/// Why a person's file holds no package that can be added: the first fault
-/// found in it.
 #[derive(Debug, thiserror::Error)]
 pub enum OfferedPackageError {
     #[error("character file is a zip that cannot be opened")]
@@ -172,8 +132,6 @@ pub enum OfferedPackageError {
 }
 
 impl OfferedPackageError {
-    /// The fault in plain words, for a person who chose the file rather
-    /// than wrote it.
     #[must_use]
     pub fn plainly(&self) -> String {
         match self {
@@ -200,7 +158,6 @@ impl OfferedPackageError {
             Self::Package(PackageProblem::UnreadableDescriptor(..)) => {
                 format!("This file's {PACKAGE_DESCRIPTOR} cannot be read.")
             }
-            // A zip without her descriptor at its root or in its one folder.
             Self::Package(_) => "This file is not a character file this app can read.".to_owned(),
             Self::UnreadablePortrait(file, _) => format!("This file's {file} cannot be read."),
             Self::PortraitTooLarge(file) => {
@@ -213,8 +170,7 @@ impl OfferedPackageError {
     }
 }
 
-/// A holder's files as they are read from it, each kept as it was read:
-/// what is written of a package is what was judged of it.
+/// What is written of a package is what was judged of it.
 struct Kept<'a, F> {
     holder: &'a F,
     files: RefCell<BTreeMap<String, Vec<u8>>>,
@@ -239,8 +195,6 @@ impl<F: PackageFiles> PackageFiles for Kept<'_, F> {
     }
 }
 
-/// A package of one file: her descriptor alone, as a file that is not a
-/// zip holds it.
 struct DescriptorAlone<'a>(&'a [u8]);
 
 impl PackageFiles for DescriptorAlone<'_> {
@@ -265,32 +219,25 @@ impl PackageFiles for DescriptorAlone<'_> {
     }
 }
 
-/// A package in a zip held in memory, her folder at the archive's root or
-/// in one folder of it. A name is read with `\` as `/`, as some Windows
-/// tools write it.
 struct Zip<'a> {
     archive: RefCell<ZipArchive<Cursor<&'a [u8]>>>,
-    /// What her folder holds, each by its path there.
     entries: BTreeMap<String, ZipEntry>,
 }
 
-/// An entry of her folder in a zip.
 #[derive(Clone, Copy)]
 enum ZipEntry {
-    /// A file, by its index in the archive.
     File(usize),
     Link,
     Folder,
 }
 
 impl<'a> Zip<'a> {
-    /// The zip `file` is, with her folder found in it: its entries are
-    /// named, and none is read.
     fn open(file: &'a [u8]) -> ZipResult<Self> {
         let archive = ZipArchive::new(Cursor::new(file))?;
         let named: Vec<(String, ZipEntry)> = (0..archive.len())
             .filter_map(|index| {
                 let entry = archive.by_index_data(index).ok()?;
+                // Some Windows tools write `\` between folders.
                 let name = entry.name().ok()?.replace('\\', "/");
                 let kind = if name.ends_with('/') {
                     ZipEntry::Folder
@@ -331,9 +278,6 @@ impl<'a> Zip<'a> {
     }
 }
 
-/// Where her folder is in a zip of entries `names`: the archive's root when
-/// her descriptor is there, or else the one folder at its root that holds
-/// one; when none does, or several do, the root, which holds none.
 fn folder_of<'n>(names: impl Iterator<Item = &'n str>) -> String {
     let mut holders = names
         .filter_map(|name| name.strip_suffix(PACKAGE_DESCRIPTOR))
@@ -411,7 +355,6 @@ mod tests {
 
     const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n-png";
 
-    /// Nova's descriptor, whose persona is one section.
     fn descriptor() -> Vec<u8> {
         json!({
             "format": "project02.character.v1",
@@ -423,8 +366,6 @@ mod tests {
         .into_bytes()
     }
 
-    /// A zip of `files` made as a file manager makes one: a name ending in
-    /// `/` is a folder's own entry, and each file is deflated.
     fn zipped<'a, S: AsRef<str>>(files: impl IntoIterator<Item = (S, &'a [u8])>) -> Vec<u8> {
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);

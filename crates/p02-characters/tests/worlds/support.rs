@@ -1,8 +1,3 @@
-//! Sevenlock as a test has it: its package as the app comes with it, the
-//! files of its living world in memory, Wren and Mira living there, and
-//! each moment the one her clock reads in the person's time zone, whatever
-//! zone the machine is in.
-
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -14,8 +9,6 @@ use p02_shared::Identifier;
 use p02_world::{LivingWorld, Thing, WorldDefinition, next_wake};
 use serde_json::Value;
 
-/// Sevenlock as the app comes with it, found as the daemon finds it in a
-/// home of no worlds of its own.
 static SEVENLOCK: LazyLock<WorldDefinition> = LazyLock::new(|| {
     let home = tempfile::tempdir().unwrap();
 
@@ -25,8 +18,6 @@ static SEVENLOCK: LazyLock<WorldDefinition> = LazyLock::new(|| {
         .clone()
 });
 
-/// The files of a living world, in memory: each document a value, and each
-/// log its lines.
 #[derive(Debug, Default)]
 pub(crate) struct Files {
     documents: BTreeMap<String, Value>,
@@ -80,25 +71,19 @@ pub(crate) fn mira() -> Identifier {
     Identifier::new("mira").unwrap()
 }
 
-/// The moment her clock in Sevenlock reads `hers`, where the person is: in
-/// the calendar its first read sets, on Saturday, 7 March 2026, which is
-/// then its first day, Saturday, 21 March 212.
 pub(crate) fn at(hers: DateTime) -> Timestamp {
+    // Sevenlock keeps the calendar of its first read, which every test
+    // makes on its first day.
     let calendar = Calendar::begun(Begins::new(3, 21, Some(212)).unwrap(), date(2026, 3, 7));
     let theirs = calendar.theirs(hers).to_zoned(where_they_are()).unwrap();
 
     Timestamp::from_unix_millis(theirs.timestamp().as_millisecond()).unwrap()
 }
 
-/// Nine in the morning of Sevenlock's first day, when each test first reads
-/// it.
 pub(crate) fn first_morning() -> Timestamp {
     at(date(212, 3, 21).at(9, 0, 0, 0))
 }
 
-/// Sevenlock as `files` keep it, read for `her` at `now`, Wren and Mira
-/// living there: each of its plugins that has not begun begins, and each
-/// ring due by then rings, none of them failing.
 pub(crate) fn read(files: &mut Files, her: &Identifier, now: &Timestamp) -> LivingWorld {
     let world =
         LivingWorld::read(files, Some(&SEVENLOCK), her, None, &[wren(), mira()], now).unwrap();
@@ -107,8 +92,6 @@ pub(crate) fn read(files: &mut Files, her: &Identifier, now: &Timestamp) -> Livi
     world
 }
 
-/// What Sevenlock's plugin of id `plugin` tells `her` at `now`: nothing when
-/// it tells her nothing.
 pub(crate) fn told(
     files: &mut Files,
     her: &Identifier,
@@ -125,8 +108,6 @@ pub(crate) fn told(
         .unwrap_or_default()
 }
 
-/// `her` goes to the quay at `now` and uses the thing called `thing` there:
-/// what the plugin that put it answers her, if anything.
 pub(crate) fn use_at_the_quay(
     files: &mut Files,
     her: &Identifier,
@@ -143,8 +124,6 @@ pub(crate) fn use_at_the_quay(
     used.then
 }
 
-/// What is at the quay at `now`, as the person's look finds it, in the
-/// order it came.
 pub(crate) fn at_the_quay(files: &mut Files, now: &Timestamp) -> Vec<Thing> {
     let view = read(files, &wren(), now).view(files, None, now).unwrap();
 
@@ -155,7 +134,6 @@ pub(crate) fn at_the_quay(files: &mut Files, now: &Timestamp) -> Vec<Thing> {
         .1
 }
 
-/// When a plugin of Sevenlock next wakes `her`, as `files` keep it.
 pub(crate) fn wakes(files: &Files, her: &Identifier) -> Option<Timestamp> {
     next_wake(files, Some(&SEVENLOCK), her).unwrap()
 }

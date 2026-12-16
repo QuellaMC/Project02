@@ -1,8 +1,3 @@
-//! A package's folders of text files, each file one part of it: her
-//! description's sections, a world's plugins and the passages of its lore.
-//! One reader reads any of them by its folder's rule, and one fault says
-//! what is wrong with one, in the words that rule gives.
-
 use std::path::Path;
 use std::{error, fmt, io};
 
@@ -11,28 +6,18 @@ use p02_shared::PathEntry;
 use crate::discovery::PackageKind;
 use crate::package::PackageFiles;
 
-/// The longest name of a file in a package's folder of text files.
 const MAX_NAME: usize = 64;
 
-/// The rule of a package's folder of text files: the kind of package it is
-/// in, what its files' names end in, the most files it holds and the most
-/// bytes of one, and the words its faults are said in.
 #[derive(Debug)]
 pub(crate) struct FolderRule {
     pub(crate) kind: PackageKind,
-    /// What its files' names end in, after their last dot, in any case.
     pub(crate) ending: &'static str,
     pub(crate) most: usize,
     pub(crate) most_bytes: usize,
-    /// What one of its files is called, as in "a plugin file".
     pub(crate) called: &'static str,
-    /// What a file of it that is too large is too large to be, as in "too
-    /// large to be a plugin".
     pub(crate) too_large_to_be: &'static str,
 }
 
-/// A file of a package's folder of text files: its name there, its path in
-/// the package, and its text.
 #[derive(Debug)]
 pub(crate) struct FolderFile {
     pub(crate) name: String,
@@ -40,9 +25,6 @@ pub(crate) struct FolderFile {
     pub(crate) text: String,
 }
 
-/// The first rule a package's folder of text files breaks: the entry at
-/// fault, the folder or a file in it, by its path in the package, and what
-/// is wrong with it.
 #[derive(Debug)]
 pub struct FolderError {
     rule: &'static FolderRule,
@@ -50,7 +32,6 @@ pub struct FolderError {
     fault: Fault,
 }
 
-/// What is wrong with an entry of a package's folder of text files.
 #[derive(Debug)]
 enum Fault {
     NotAFolder,
@@ -61,9 +42,6 @@ enum Fault {
     NotText,
 }
 
-/// The files of `folder` among `files`, a package's folder of text files by
-/// `rule`, in the order of their names by their bytes, each read when it is
-/// reached; none when there is no such folder.
 pub(crate) fn folder_files(
     files: &impl PackageFiles,
     folder: &str,
@@ -110,16 +88,11 @@ pub(crate) fn folder_files(
         .map(move |(name, path)| folder_file(files, rule, name, path)))
 }
 
-/// Whether `name`, an entry of a package's folder of files, is passed over:
-/// a name beginning with a dot, which a file manager leaves in a folder a
-/// person opens.
+/// A file manager leaves dot files in a folder a person opens.
 pub(crate) fn is_passed_over(name: &str) -> bool {
     name.starts_with('.')
 }
 
-/// Whether `name` may name a file of a folder whose files' names end in
-/// `ending`: at most 64 of the ASCII letters, digits, `-`, `_` and `.`,
-/// ending in `.{ending}` in any case.
 fn is_file_name(name: &str, ending: &str) -> bool {
     name.len() <= MAX_NAME
         && Path::new(name)
@@ -130,8 +103,6 @@ fn is_file_name(name: &str, ending: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
-/// The file at `path`, named `name` in its folder: read only far enough to
-/// tell it is too large for `rule`, and UTF-8.
 fn folder_file(
     files: &impl PackageFiles,
     rule: &'static FolderRule,
@@ -155,14 +126,10 @@ fn folder_file(
 }
 
 impl FolderError {
-    /// The entry at fault, the folder or a file in it, by its path in the
-    /// package.
     pub(crate) fn entry(&self) -> &str {
         &self.entry
     }
 
-    /// What is wrong, in plain words naming the entry at fault, for a person
-    /// who chose the file rather than wrote it.
     pub(crate) fn plainly(&self) -> String {
         let Self { rule, entry, fault } = self;
 

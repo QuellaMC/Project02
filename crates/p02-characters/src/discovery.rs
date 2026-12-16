@@ -13,68 +13,49 @@ use crate::folder::FolderError;
 use crate::package::{PACKAGE_DESCRIPTOR, PackageFiles, Picture, judge, picture};
 use crate::world::{ParseWorldError, WORLD_DESCRIPTOR, judge_world};
 
-/// The character packages compiled into the daemon: the whole of
-/// `packages/`, each in the folder it was authored in.
 #[derive(RustEmbed)]
 #[folder = "packages/"]
 pub(crate) struct Bundled;
 
-/// The world packages compiled into the daemon: the whole of `worlds/`,
-/// each in the folder it was authored in.
 #[derive(RustEmbed)]
 #[folder = "worlds/"]
 pub(crate) struct BundledWorlds;
 
-/// Where a home keeps the character packages its person added, a folder
-/// each.
 pub const HOME_PACKAGES: &str = "characters";
 
-/// Where a home keeps the world packages its person added, or a character
-/// file brought, a folder each.
 pub const HOME_WORLDS: &str = "worlds";
 
-/// What discovery found: the characters it published, in id order, and a
-/// diagnostic for each package it could not publish.
 #[derive(Debug)]
 pub struct Discovery {
     pub characters: Vec<CharacterDefinition>,
     pub diagnostics: Vec<PackageDiagnostic>,
 }
 
-/// What discovery found of worlds: the world packages it published, in id
-/// order, and a diagnostic for each it could not publish.
 #[derive(Debug)]
 pub struct WorldPackages {
     pub worlds: Vec<WorldDefinition>,
     pub diagnostics: Vec<PackageDiagnostic>,
 }
 
-/// A package discovery could not publish, and why.
 #[derive(Debug)]
 pub struct PackageDiagnostic {
     pub location: PackageLocation,
-    /// The folder the package was found in, which names what it was meant
-    /// to be; none for a home's folder of packages that cannot be listed.
     pub folder: Option<String>,
     pub problem: PackageProblem,
 }
 
-/// Which kind of package a problem is of.
 #[derive(Clone, Copy, Debug)]
 pub enum PackageKind {
     Character,
     World,
 }
 
-/// Where a problem lies: in a package compiled into the daemon, or at a
-/// path in the home.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PackageLocation {
     Bundled,
     Home(PathBuf),
 }
 
-/// Why a package was not published.
 #[derive(Debug, thiserror::Error)]
 pub enum PackageProblem {
     #[error("{0} package source is unavailable")]
@@ -91,15 +72,10 @@ pub enum PackageProblem {
     Descriptor(#[from] ParseDescriptorError),
     #[error(transparent)]
     World(#[from] ParseWorldError),
-    /// One of its folders of text files, or a file in one, that breaks
-    /// that folder's rule: her description's, a world's plugins' or its
-    /// lore's.
     #[error(transparent)]
     Folder(#[from] FolderError),
     #[error("character package {0} must not be blank")]
     BlankSection(String),
-    /// A file that makes no plugin, in the words of the first rule it
-    /// breaks.
     #[error("world package {0} is not a plugin: {1}")]
     NotAPlugin(String, String),
     #[error("world package {file} is a second plugin \"{id}\"")]
@@ -111,8 +87,6 @@ pub enum PackageProblem {
         kind: PackageKind,
         claimed: Identifier,
     },
-    /// Another package of its kind already has its id, or one differing
-    /// from it only by case: the two would share one folder of data.
     #[error(
         "another {kind} package, \"{taken}\", already has this id or one differing from it only \
          by case; rename or remove this package"
@@ -124,7 +98,6 @@ pub enum PackageProblem {
 }
 
 impl PackageKind {
-    /// The member of its descriptor that gives its id.
     fn id_member(self) -> &'static str {
         match self {
             Self::Character => "identity.id",
@@ -142,24 +115,14 @@ impl fmt::Display for PackageKind {
     }
 }
 
-/// Where a character offered to a home would stand once her package is
-/// written in her folder there, against the packages published now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
-    /// No package of the home is her.
     New,
-    /// Her package is published in this very version.
     Same,
-    /// Her package is published in another version.
     OtherVersion,
-    /// She comes with the app, so no package of the home can be her.
     BuiltIn,
 }
 
-/// Why a character offered to a home would not be published from her
-/// folder there: a folder of its packages is named by an id differing from
-/// hers only by case, and the two would share one data directory, and on a
-/// disk that ignores case one folder.
 #[derive(Debug, thiserror::Error)]
 #[error(
     "another character here, \"{taken}\", differs from \"{id}\" only in capital letters, and the \
@@ -170,18 +133,13 @@ pub struct IdTaken {
     pub taken: Identifier,
 }
 
-/// Why no published character answers to an id.
 #[derive(Debug, thiserror::Error)]
 pub enum FindCharacterError<'a> {
-    /// No package was meant to be her.
     #[error("character \"{id}\" was not found; the characters are {}", listed(.published))]
     NotFound {
         id: String,
-        /// Every character published, in id order.
         published: Vec<&'a Identifier>,
     },
-    /// A package meant to be her was not published, or the folder that
-    /// might hold her could not be read.
     #[error("character \"{id}\" cannot be used: {}", described(.problems))]
     Unpublished {
         id: String,
@@ -216,7 +174,6 @@ fn described(problems: &[&PackageDiagnostic]) -> String {
 }
 
 impl Discovery {
-    /// The character published as `id`, or why there is none.
     pub fn find(&self, id: &str) -> Result<&CharacterDefinition, FindCharacterError<'_>> {
         if let Some(character) = self
             .characters
@@ -249,13 +206,6 @@ impl Discovery {
         })
     }
 
-    /// Where `character` would stand once her package is written in her
-    /// folder of the home this discovery read, judged by the rule it
-    /// publishes by, the bundled packages first and no id twice even by
-    /// case: built in when she comes with the app; refused when a folder of
-    /// the home's packages, published or not, has her id in other capital
-    /// letters, since one of the two would be left unpublished; installed
-    /// when a package of her very id is published; new otherwise.
     pub fn standing(&self, character: &CharacterDefinition) -> Result<Standing, IdTaken> {
         let id = &character.profile.id;
 
@@ -295,25 +245,16 @@ impl Discovery {
     }
 }
 
-/// Whether `id` is a character that comes with the app, or differs from
-/// one only by case: no package of a home can be her, since the bundled
-/// packages are published first.
 #[must_use]
 pub fn is_bundled(id: &Identifier) -> bool {
     compiled_in::<Bundled>(id)
 }
 
-/// Whether `id` is a world that comes with the app, or differs from one
-/// only by case: no package of a home can be it, since the bundled packages
-/// are published first.
 #[must_use]
 pub fn is_bundled_world(id: &Identifier) -> bool {
     compiled_in::<BundledWorlds>(id)
 }
 
-/// Her portrait, read now from the package of hers discovery published,
-/// which is the compiled-in one when she comes with the app: none when it
-/// has none, or none a portrait may be.
 #[must_use]
 pub fn portrait(home: &Path, character: &CharacterDefinition) -> Option<Picture> {
     let name = character.portrait?;
@@ -327,7 +268,6 @@ pub fn portrait(home: &Path, character: &CharacterDefinition) -> Option<Picture>
 }
 
 impl WorldPackages {
-    /// The world published as `id`.
     #[must_use]
     pub fn find(&self, id: &Identifier) -> Option<&WorldDefinition> {
         self.worlds.iter().find(|world| world.id() == id)
@@ -335,9 +275,6 @@ impl WorldPackages {
 }
 
 impl PackageDiagnostic {
-    /// Whether the diagnostic may say why character `id` is missing: her
-    /// folder's, a package claiming her id from another folder, or a home
-    /// packages folder that could not be listed.
     fn concerns(&self, id: &str) -> bool {
         self.folder.is_none()
             || self.folder.as_deref() == Some(id)
@@ -345,9 +282,6 @@ impl PackageDiagnostic {
     }
 }
 
-/// The character packages of `home`: those compiled into the daemon, and
-/// those the person put in folders under `<home>/characters/`, found by
-/// the rule [`found`] finds every package by.
 #[must_use]
 pub fn discover(home: &Path) -> Discovery {
     let (characters, diagnostics) = found(home);
@@ -358,9 +292,6 @@ pub fn discover(home: &Path) -> Discovery {
     }
 }
 
-/// The world packages of `home`: those compiled into the daemon, and those
-/// in folders under `<home>/worlds/`, found by the rule [`found`] finds
-/// every package by.
 #[must_use]
 pub fn discover_worlds(home: &Path) -> WorldPackages {
     let (worlds, diagnostics) = found(home);
@@ -371,22 +302,14 @@ pub fn discover_worlds(home: &Path) -> WorldPackages {
     }
 }
 
-/// What a package is of, for the one walk that finds both kinds: where
-/// the home keeps them and which are compiled in, the file that says what
-/// one is, and how its files are judged.
 pub(crate) trait Packaged: Sized {
     const KIND: PackageKind;
-    /// The home's folder of them.
     const FOLDER: &'static str;
-    /// The file of a package that says what it is.
     const DESCRIPTOR: &'static str;
-    /// Those compiled into the daemon.
     type Compiled: RustEmbed;
 
-    /// What a package's files make, or the first rule they break.
     fn judged(files: &impl PackageFiles) -> Result<Self, PackageProblem>;
 
-    /// Its id, which names its folder.
     fn id(&self) -> &Identifier;
 }
 
@@ -420,11 +343,6 @@ impl Packaged for WorldDefinition {
     }
 }
 
-/// The packages of kind `P` that `home` has, in id order, and a diagnostic
-/// for each it could not publish. A package is published when its files
-/// read, its folder is named by its id, and no package before it, the
-/// compiled-in ones first and then the home's in name order, has its id or
-/// one differing from it only by case.
 fn found<P: Packaged>(home: &Path) -> (Vec<P>, Vec<PackageDiagnostic>) {
     let mut diagnostics = Vec::new();
     let mut candidates = Vec::new();
@@ -453,18 +371,11 @@ fn found<P: Packaged>(home: &Path) -> (Vec<P>, Vec<PackageDiagnostic>) {
     (published, diagnostics)
 }
 
-/// A package that read whole, from the folder its id names.
 struct Candidate<P> {
     location: PackageLocation,
     package: P,
 }
 
-/// The entries of the home's folder of packages of kind `P` that could be
-/// packages, in name order: each folder is read, a link or an entry that
-/// cannot be told apart is refused, and anything else is ignored. The
-/// folder may itself be a link. When nothing is there the home has no
-/// packages of its own, and anything there that does not list, a link
-/// leading nowhere among them, leaves the source unavailable.
 fn home_packages<P: Packaged>(home: &Path) -> Vec<Result<Candidate<P>, PackageDiagnostic>> {
     let root = home.join(P::FOLDER);
 
@@ -509,10 +420,6 @@ fn home_packages<P: Packaged>(home: &Path) -> Vec<Result<Candidate<P>, PackageDi
         .collect()
 }
 
-/// The package `files` hold, from the folder `folder`, which must be named
-/// by its id; or why it is not published, at the entry at fault, which
-/// `located` places: one of its folders of text files or a file in one, or
-/// else its descriptor.
 fn candidate<P: Packaged>(
     files: &impl PackageFiles,
     folder: &str,
@@ -547,24 +454,18 @@ fn candidate<P: Packaged>(
     })
 }
 
-/// Whether `id` is the folder of a package `E` compiled in, or differs
-/// from one only by case.
 fn compiled_in<E: RustEmbed>(id: &Identifier) -> bool {
     bundled_folders::<E>().iter().any(|folder| {
         Identifier::new(folder).is_ok_and(|bundled| bundled.collision_key() == id.collision_key())
     })
 }
 
-/// The folders of the packages `E` compiles into the daemon, in name
-/// order.
 fn bundled_folders<E: RustEmbed>() -> BTreeSet<String> {
     E::iter()
         .filter_map(|file| Some(file.split_once('/')?.0.to_owned()))
         .collect()
 }
 
-/// A package compiled into the daemon among those `E` holds, by the folder
-/// it was authored in.
 struct Compiled<'a, E> {
     folder: &'a str,
     embedded: PhantomData<E>,
@@ -622,7 +523,6 @@ impl<E: RustEmbed> PackageFiles for Compiled<'_, E> {
     }
 }
 
-/// A package in a folder of the home, read through the fs seam.
 struct Folder<'a>(&'a Path);
 
 impl PackageFiles for Folder<'_> {
@@ -642,15 +542,11 @@ impl PackageFiles for Folder<'_> {
     }
 }
 
-/// Where `name`, a path in a package's folder with `/` between a folder
-/// and what it holds, is in `directory`.
 fn within(directory: &Path, name: &str) -> PathBuf {
     name.split('/')
         .fold(directory.to_path_buf(), |path, part| path.join(part))
 }
 
-/// The first candidate of each id, ids differing only by case being one,
-/// in id order; each later one is diagnosed.
 fn publish<P: Packaged>(
     candidates: Vec<Candidate<P>>,
     diagnostics: &mut Vec<PackageDiagnostic>,
@@ -688,8 +584,8 @@ mod tests {
     use super::*;
     use crate::descriptor::MAX_DESCRIPTOR_BYTES;
 
-    /// A home spelled canonically: macOS reaches its temporary directory
-    /// through a link, and Windows through short names.
+    /// macOS reaches its temporary directory through a link, and Windows
+    /// through short names.
     struct Home {
         _directory: TempDir,
         root: PathBuf,
@@ -797,7 +693,6 @@ mod tests {
             .collect()
     }
 
-    /// A descriptor of hers that gives no persona.
     fn without_persona(id: &str) -> Vec<u8> {
         json!({
             "format": "project02.character.v1",
@@ -1158,7 +1053,6 @@ mod tests {
         }
     }
 
-    /// A world's descriptor of id `id`, with one place.
     fn world_descriptor(id: &str) -> Vec<u8> {
         json!({
             "format": "project02.world.v1",
@@ -1170,7 +1064,6 @@ mod tests {
         .into_bytes()
     }
 
-    /// The file of a plugin of id `id` that tells her nothing.
     fn plugin_file(id: &str) -> Vec<u8> {
         let manifest = json!({
             "format": "project02.world-plugin.v1",
@@ -1279,7 +1172,6 @@ mod tests {
         }
     }
 
-    /// The file of a passage titled `title`, which its title brings to mind.
     fn passage_file(title: &str) -> Vec<u8> {
         format!(
             "# {title}\n{}\n\nWhat is known of {title}.\n",
