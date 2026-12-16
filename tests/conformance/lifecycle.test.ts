@@ -447,19 +447,20 @@ it('lifecycle.second-signal-exits: a second stop signal during a stop ends the p
   expect(await turn).toBe('cut off');
 });
 
-it('lifecycle.store-consent-prompt: serve makes a store only with consent: on a terminal a yes makes it and serves and a no exits 1, and with no terminal to ask it exits 1 naming the directory and --init, writing nothing unless told yes', async () => {
+it("lifecycle.store-consent-prompt: serve makes a store only with consent, in a folder that is empty or holds only what another program leaves there, such as Finder's metadata, which stays as it was: on a terminal a yes makes it and serves and a no exits 1, and with no terminal to ask it exits 1 naming the directory and --init, writing nothing unless told yes", async () => {
   const question = (home: string) =>
     `No Project02 store at "${home}". Create one there? [y/N]`;
-  const accepted = createHome();
+  const accepted = createHome({'.DS_Store': 'Finder'});
   const yes = terminal(['--store', accepted]);
 
   // Asked before anything is made.
   await yes.shows(question(accepted));
-  expect(readdirSync(accepted)).toEqual([]);
+  expect(readdirSync(accepted)).toEqual(['.DS_Store']);
   yes.type('y\n');
   await expect(wireOf(await yes.address()).health()).resolves.toMatchObject({
     homeRoot: accepted,
   });
+  expect(readFileSync(join(accepted, '.DS_Store'), 'utf8')).toBe('Finder');
 
   const declined = createHome();
   const no = terminal(['--store', declined]);

@@ -1,7 +1,7 @@
 //! The one daemon's lease on its home, and the record it keeps there for
 //! its clients, `daemon.json`, which nothing else writes.
 
-use p02_shared::{DAEMON_RECORD_FILE, DaemonRecord, write_file_atomically};
+use p02_shared::{DAEMON_RECORD_FILE, DaemonRecord, json_document, write_file_atomically};
 
 use crate::error::StorageError;
 use crate::home::Home;
@@ -21,25 +21,10 @@ impl DaemonLease {
         Self { home, lease }
     }
 
-    /// Replaces the home's record with `record`, pretty-printed with a
-    /// trailing newline, owner-only and whole. A temporary a writer that
-    /// died left beside it goes first.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::Write`] when the write fails, which leaves the record
-    /// as it was.
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "a record of plain fields always serializes"
-    )]
     pub fn write_record(&self, record: &DaemonRecord) -> Result<(), StorageError> {
         let path = self.home.root().join(DAEMON_RECORD_FILE);
-        let mut content =
-            serde_json::to_vec_pretty(record).expect("a record of plain fields always serializes");
 
-        content.push(b'\n');
-        write_file_atomically(&path, &content).map_err(StorageError::write(&path))
+        write_file_atomically(&path, &json_document(record)).map_err(StorageError::write(&path))
     }
 
     /// Releases the home.

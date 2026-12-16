@@ -7,7 +7,9 @@ use std::path::Path;
 
 use p02_characters::CharacterVersion;
 use p02_core::Timestamp;
-use p02_shared::{Identifier, PathEntry, describe_entry, read_file, write_file_atomically};
+use p02_shared::{
+    Identifier, PathEntry, describe_entry, json_document, read_file, write_file_atomically,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -108,11 +110,8 @@ impl Marker {
                 materialized_character_package_version: package_version,
             },
         };
-        let mut bytes =
-            serde_json::to_vec(&wire).expect("a marker of plain fields always serializes");
 
-        bytes.push(b'\n');
-        bytes
+        json_document(&wire)
     }
 
     /// The version is read first, so a marker a newer build wrote is

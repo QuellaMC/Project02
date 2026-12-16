@@ -7,15 +7,17 @@
 use std::path::PathBuf;
 
 use p02_core::SessionId;
-use p02_shared::{PathEntry, append_line, describe_entry};
+use p02_shared::append_line;
 
 use crate::character_data::CharacterData;
 use crate::error::StorageError;
-use crate::jsonl::{committed_lines, read_coherently, read_lines};
+use crate::home::check_real;
+use crate::jsonl::{committed_lines, read_coherently, read_if_present};
 use crate::layout::{EntryKind, RAW_EVENTS_FILE};
 use crate::lock::{Lease, Resource, acquire};
 use crate::record::LogRecord;
 use crate::replay::SessionReplay;
+use crate::sessions::check_session_directory;
 
 /// One session of a character's turn log: each of its messages is said by
 /// her or by the person.
@@ -114,54 +116,26 @@ impl SessionLog {
     }
 
     fn load(&self) -> Result<ReadLog, StorageError> {
-        let directory = self.directory();
-
-        match describe_entry(&directory) {
-            PathEntry::Directory => {}
-            PathEntry::Absent => {
-                return Err(StorageError::MissingSessionDirectory { path: directory });
-            }
-            PathEntry::Unreadable(source) => {
-                return Err(StorageError::Read {
-                    path: directory,
-                    source,
-                });
-            }
-            PathEntry::File | PathEntry::Link | PathEntry::Other => {
-                return Err(StorageError::NotReal {
-                    path: directory,
-                    expected: EntryKind::Directory,
-                });
-            }
-        }
-
         let path = self.path();
 
-        match describe_entry(&path) {
-            PathEntry::File => {}
+        check_session_directory(&self.directory())?;
+        check_real(&path, EntryKind::File)?;
+
+        let Some(content) = read_coherently(&path, || read_if_present(&path))? else {
             // A log is made by its first record, so only the newest session
             // is without one: a session a later one continues took records,
             // and one whose log is gone lost them.
-            PathEntry::Absent => {
-                let newest = self
-                    .data
-                    .latest_segment()?
-                    .is_none_or(|entry| *entry.session_id() == self.session);
+            let newest = self
+                .data
+                .latest_segment()?
+                .is_none_or(|entry| *entry.session_id() == self.session);
 
-                if !newest {
-                    return Err(StorageError::MissingLog { path });
-                }
-            }
-            PathEntry::Unreadable(source) => return Err(StorageError::Read { path, source }),
-            PathEntry::Directory | PathEntry::Link | PathEntry::Other => {
-                return Err(StorageError::NotReal {
-                    path,
-                    expected: EntryKind::File,
-                });
-            }
-        }
-
-        let content = read_coherently(&path, || read_lines(&path))?;
+            return if newest {
+                Ok(ReadLog::of(&[]))
+            } else {
+                Err(StorageError::MissingLog { path })
+            };
+        };
 
         Ok(ReadLog::of(&content))
     }

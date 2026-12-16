@@ -2,11 +2,9 @@
 //! only when it is the file the catalog lists, and what an app may do said
 //! from what it asks for.
 
-use std::fmt::Write as _;
-
 use p02_phone::{App, Catalog, CatalogError, Phone, it_may};
+use p02_shared::sha256_hex;
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 
 use crate::support::{manifest, text};
 
@@ -37,11 +35,7 @@ fn entry(version: &str, file: &str, fields: &Value) -> Value {
         "version": version,
         "changes": "The first version.",
         "wakes": false,
-        "sha256": Sha256::digest(file).iter().fold(String::new(), |mut hex, byte| {
-            // Writing to a String cannot fail.
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        }),
+        "sha256": sha256_hex(file.as_bytes()),
     });
 
     for (field, value) in fields.as_object().unwrap() {

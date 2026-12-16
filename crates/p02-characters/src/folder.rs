@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::{error, fmt, io};
 
-use p02_shared::PathEntry;
+use p02_shared::{PathEntry, left_by_another_program};
 
 use crate::discovery::PackageKind;
 use crate::package::PackageFiles;
@@ -63,7 +63,7 @@ pub(crate) fn folder_files(
         }
     };
 
-    entries.retain(|(name, _)| !is_passed_over(name));
+    entries.retain(|(name, _)| !left_by_another_program(name.as_ref()));
     entries.sort_by(|(left, _), (right, _)| left.cmp(right));
 
     let named = entries
@@ -86,11 +86,6 @@ pub(crate) fn folder_files(
     Ok(named
         .into_iter()
         .map(move |(name, path)| folder_file(files, rule, name, path)))
-}
-
-/// A file manager leaves dot files in a folder a person opens.
-pub(crate) fn is_passed_over(name: &str) -> bool {
-    name.starts_with('.')
 }
 
 fn is_file_name(name: &str, ending: &str) -> bool {

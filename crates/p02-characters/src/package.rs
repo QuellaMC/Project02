@@ -1,10 +1,10 @@
 use std::io;
 
-use p02_shared::PathEntry;
+use p02_shared::{PathEntry, left_by_another_program};
 
 use crate::descriptor::{CharacterDefinition, MAX_DESCRIPTOR_BYTES};
 use crate::discovery::{PackageKind, PackageProblem};
-use crate::folder::{FolderFile, FolderRule, folder_files, is_passed_over};
+use crate::folder::{FolderFile, FolderRule, folder_files};
 
 pub const PACKAGE_DESCRIPTOR: &str = "project02.character.json";
 
@@ -28,7 +28,6 @@ static DESCRIPTION: FolderRule = FolderRule {
     too_large_to_be: "part of the character's description",
 };
 
-/// Anything else her folder holds is the person's.
 #[must_use]
 pub fn is_package_file(name: &str) -> bool {
     name == PACKAGE_DESCRIPTOR
@@ -36,7 +35,9 @@ pub fn is_package_file(name: &str) -> bool {
         || name
             .strip_prefix(DESCRIPTION_FOLDER)
             .and_then(|inside| inside.strip_prefix('/'))
-            .is_some_and(|file| !file.is_empty() && !file.contains('/') && !is_passed_over(file))
+            .is_some_and(|file| {
+                !file.is_empty() && !file.contains('/') && !left_by_another_program(file.as_ref())
+            })
 }
 
 pub(crate) trait PackageFiles {

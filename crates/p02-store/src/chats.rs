@@ -10,7 +10,6 @@
 //! not numbered one past the one before it, and a read that does not
 //! advance its reader's or points past the last message.
 
-use std::io;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -20,14 +19,13 @@ use p02_core::{
     VisibleMessage, VisibleText,
 };
 use p02_shared::{
-    PathEntry, append_line, create_directories, describe_entry, list_directory, read_file,
-    write_file_atomically,
+    PathEntry, append_line, create_directories, json_document, write_file_atomically,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::error::StorageError;
-use crate::home::Home;
-use crate::jsonl::{SkippedLines, committed_lines, read_lines};
+use crate::home::{Home, check_real, list_if_present};
+use crate::jsonl::{SkippedLines, committed_lines, read_if_present, read_lines};
 use crate::layout::{CHAT_FILE, CHAT_LOG_FILE, EntryKind};
 use crate::lock::{Lease, Resource, acquire, with_lock};
 
@@ -412,12 +410,9 @@ impl Home {
     fn write_chat(&self, chat: &Conversation) -> Result<(), StorageError> {
         let directory = self.chats_root().join(chat.id().as_str());
         let path = directory.join(CHAT_FILE);
-        let mut content =
-            serde_json::to_vec(chat).expect("a chat of plain fields always serializes");
 
-        content.push(b'\n');
         create_directories(&directory).map_err(StorageError::write(&directory))?;
-        write_file_atomically(&path, &content).map_err(StorageError::write(path))
+        write_file_atomically(&path, &json_document(chat)).map_err(StorageError::write(path))
     }
 
     /// The chat `id`.
@@ -437,25 +432,13 @@ impl Home {
     /// Every chat of the home whose record reads, oldest first: by when
     /// each was made, then by id, both in code-point order; and those left
     /// out, by the names of their directories.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError`] when the home is refused, or its chats cannot be
-    /// listed.
     pub fn chats(&self) -> Result<ChatCatalog, StorageError> {
         self.check()?;
 
         let root = self.chats_root();
-        let entries = match list_directory(&root) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok(ChatCatalog::default());
-            }
-            Err(source) => return Err(StorageError::Read { path: root, source }),
-        };
         let mut catalog = ChatCatalog::default();
 
-        for (name, entry) in entries {
+        for (name, entry) in list_if_present(&root)? {
             // Another program left it, as Finder leaves its metadata.
             if matches!(entry, PathEntry::File | PathEntry::Other) {
                 continue;
@@ -507,24 +490,10 @@ impl Home {
 
     /// The log of chat `id` as it reads now, taking no lease: none of it
     /// before its first line.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError`] when the log is not a real file or cannot be read.
     pub fn chat_log(&self, id: &ConversationId) -> Result<ChatState, StorageError> {
         let path = self.chat_log_path(id);
 
-        match describe_entry(&path) {
-            PathEntry::File | PathEntry::Absent => {}
-            PathEntry::Unreadable(source) => return Err(StorageError::Read { path, source }),
-            PathEntry::Directory | PathEntry::Link | PathEntry::Other => {
-                return Err(StorageError::NotReal {
-                    path,
-                    expected: EntryKind::File,
-                });
-            }
-        }
-
+        check_real(&path, EntryKind::File)?;
         Ok(ChatState::fold(&read_lines(&path)?))
     }
 
@@ -536,42 +505,15 @@ impl Home {
 /// The chat in `directory`, `None` when there is none or its record was
 /// never written.
 fn read_chat(directory: &Path) -> Result<Option<Conversation>, StorageError> {
-    match describe_entry(directory) {
-        PathEntry::Absent => return Ok(None),
-        PathEntry::Directory => {}
-        PathEntry::Unreadable(source) => {
-            return Err(StorageError::Read {
-                path: directory.to_path_buf(),
-                source,
-            });
-        }
-        PathEntry::File | PathEntry::Link | PathEntry::Other => {
-            return Err(StorageError::NotReal {
-                path: directory.to_path_buf(),
-                expected: EntryKind::Directory,
-            });
-        }
-    }
-
     let path = directory.join(CHAT_FILE);
 
-    match describe_entry(&path) {
-        PathEntry::Absent => return Ok(None),
-        PathEntry::File => {}
-        PathEntry::Unreadable(source) => return Err(StorageError::Read { path, source }),
-        PathEntry::Directory | PathEntry::Link | PathEntry::Other => {
-            return Err(StorageError::NotReal {
-                path,
-                expected: EntryKind::File,
-            });
-        }
-    }
+    check_real(directory, EntryKind::Directory)?;
+    check_real(&path, EntryKind::File)?;
 
-    let content = match read_file(&path) {
-        Ok(content) => content,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(StorageError::Read { path, source }),
+    let Some(content) = read_if_present(&path)? else {
+        return Ok(None);
     };
+
     serde_json::from_slice(&content)
         .map(Some)
         .map_err(|source| StorageError::MalformedChat { path, source })

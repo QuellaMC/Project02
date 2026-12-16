@@ -18,6 +18,18 @@ fn canonical_json(value: &Value) -> String {
     sorted.to_string()
 }
 
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hex = String::with_capacity(64);
+
+    for byte in Sha256::digest(bytes) {
+        // Writing to a String cannot fail.
+        let _ = write!(hex, "{byte:02x}");
+    }
+
+    hex
+}
+
 /// A value's identity, comparable without the value: `sha256:` and the
 /// lowercase hex SHA-256 of its [`canonical_json`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, TS)]
@@ -56,14 +68,11 @@ impl Fingerprint {
 
     #[must_use]
     pub fn new(value: &Value) -> Self {
-        let mut text = String::from(Self::PREFIX);
-
-        for byte in Sha256::digest(canonical_json(value)) {
-            // Writing to a String cannot fail.
-            let _ = write!(text, "{byte:02x}");
-        }
-
-        Self(text)
+        Self(format!(
+            "{}{}",
+            Self::PREFIX,
+            sha256_hex(canonical_json(value).as_bytes())
+        ))
     }
 
     #[must_use]

@@ -153,6 +153,24 @@ fn what_an_interrupted_operation_leaves_is_tolerated() {
     let left = sessions.join(empty.session_id().to_string());
 
     empty.discard().unwrap();
+    assert!(!left.exists());
+
+    let kept = world.data.continue_session(&world.segment(2)).unwrap();
+
+    std::fs::write(
+        world.path_of(kept.session_id()),
+        r#"{"eventId":"evt_torn","kin"#,
+    )
+    .unwrap();
+    std::fs::write(left.join(".DS_Store"), "Finder").unwrap();
+    kept.discard().unwrap();
+    assert_eq!(
+        std::fs::read_dir(&left)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>(),
+        [".DS_Store"]
+    );
     assert_eq!(
         world
             .data
@@ -161,7 +179,6 @@ fn what_an_interrupted_operation_leaves_is_tolerated() {
             .map(|e| e.session_id().clone()),
         Some(world.segment(2))
     );
-    assert!(!left.exists());
 }
 
 #[test]

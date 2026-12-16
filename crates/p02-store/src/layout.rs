@@ -20,10 +20,6 @@ pub(crate) const DATABASE_SUFFIX: &str = ".sqlite";
 pub(crate) const DATABASE_COMPANIONS: [&str; 2] = ["-wal", "-shm"];
 pub(crate) const SET_ASIDE: &str = ".set-aside-";
 
-/// What Finder leaves in every folder it shows: never evidence, and never
-/// in the way.
-pub(crate) const FINDER_METADATA: &str = ".DS_Store";
-
 /// What a control entry of a home must really be: a link there would carry
 /// the state it holds outside the directory its marker vouches for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

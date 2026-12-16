@@ -259,9 +259,7 @@ fn cut(text: &str, max_chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
-
-    use sha2::{Digest, Sha256};
+    use p02_shared::sha256_hex;
 
     use super::*;
     use crate::record::Role;
@@ -275,15 +273,9 @@ mod tests {
 
     #[test]
     fn the_system_prompt_is_mem0s_own_byte_for_byte() {
-        let mut digest = String::new();
-
-        for byte in Sha256::digest(SYSTEM_PROMPT.as_bytes()) {
-            write!(digest, "{byte:02x}").unwrap();
-        }
-
         assert_eq!(SYSTEM_PROMPT.chars().count(), 33_655);
         assert_eq!(
-            digest,
+            sha256_hex(SYSTEM_PROMPT.as_bytes()),
             "f7601d55bea65c561206224f3237689c63c06a5aafee54f415e764b0de6bff7e"
         );
     }

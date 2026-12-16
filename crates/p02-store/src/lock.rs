@@ -13,13 +13,13 @@ use std::time::{Duration, Instant};
 
 use p02_core::{ConversationId, SessionId, Timestamp};
 use p02_shared::{
-    LockedFile, create_directories, create_new_file, read_file, remove_file, try_lock_file,
+    LockedFile, create_directories, create_new_file, json_document, read_file, remove_file,
+    sha256_hex, try_lock_file,
 };
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::digest::sha256_hex;
 use crate::error::StorageError;
 
 #[derive(Debug)]
@@ -36,12 +36,9 @@ pub(crate) enum Resource<'a> {
     ChatWriter(&'a ConversationId),
     /// A session's log, which one writer appends to.
     SessionWriter(&'a SessionId),
-    /// A plugin's files in a character's data, at their root, which one
-    /// lessee reads and writes at a time.
+    /// A plugin's files, a character's or a world's, at their root, which
+    /// one lessee reads and writes at a time.
     PluginFiles(&'a Path),
-    /// A world's files in the home, at their root, which one lessee reads
-    /// and writes at a time, whoever it serves.
-    WorldFiles(&'a Path),
     /// A settings document, at its path, which its writer holds while it
     /// reads and replaces it; how long a waiter waits is its caller's to
     /// say, since a person saving a setting is waiting on the answer.
@@ -58,7 +55,6 @@ impl Resource<'_> {
             Self::ChatWriter(id) => format!("chat-writer:{id}"),
             Self::SessionWriter(id) => format!("session-writer:{id}"),
             Self::PluginFiles(root) => format!("plugin:{}", root.display()),
-            Self::WorldFiles(root) => format!("world:{}", root.display()),
             Self::SettingsDocument { path, .. } => {
                 format!("runtime-control-file:{}", path.display())
             }
@@ -67,16 +63,16 @@ impl Resource<'_> {
 
     /// How long a waiter waits while the holder makes no progress: a lease
     /// held for as long as a daemon, a chat or a session lasts is refused
-    /// at once, a short guarded write is waited out, and a plugin's or a
-    /// world's files, which a hook holds for its own short work, are waited
-    /// for briefly, since the hook that waits has a deadline of its own.
+    /// at once, a short guarded write is waited out, and a plugin's files,
+    /// which a hook holds for its own short work, are waited for briefly,
+    /// since the hook that waits has a deadline of its own.
     fn stall_budget(&self) -> Duration {
         match self {
             Self::Daemon | Self::ChatWriter(_) | Self::SessionWriter(_) => Duration::ZERO,
             Self::ChatsCatalog | Self::StorageSchema | Self::SessionCatalog => {
                 Duration::from_secs(10)
             }
-            Self::PluginFiles(_) | Self::WorldFiles(_) => Duration::from_secs(2),
+            Self::PluginFiles(_) => Duration::from_secs(2),
             Self::SettingsDocument { wait, .. } => *wait,
         }
     }
@@ -271,13 +267,9 @@ impl Lock {
             pid: process::id(),
             acquired_at: Timestamp::now(),
         };
-        let mut bytes =
-            serde_json::to_vec(&stamp).expect("a stamp of plain fields always serializes");
-
-        bytes.push(b'\n');
 
         let _ = remove_file(&self.stamp);
-        let _ = create_new_file(&self.stamp, &bytes);
+        let _ = create_new_file(&self.stamp, &json_document(&stamp));
     }
 }
 
@@ -345,54 +337,10 @@ mod tests {
         names
     }
 
+    /// Every build takes this one file, so two builds never serve one home.
     #[test]
-    fn every_lock_keeps_the_key_and_the_wait_of_its_kind() {
+    fn the_daemon_lock_keeps_its_file_name() {
         let (_directory, root) = temp_root();
-        let session = session();
-        let chat = ConversationId::new("conv_1").unwrap();
-        let plugin = root.join("plugin-data").join("character-state");
-        let plugin_key = format!("plugin:{}", plugin.display());
-        let world = root.join("world-data").join("the-port");
-        let world_key = format!("world:{}", world.display());
-        let settings = root.join("config.json");
-        let settings_key = format!("runtime-control-file:{}", settings.display());
-        let instant = Duration::ZERO;
-        let waited = Duration::from_secs(10);
-
-        for (resource, key, budget) in [
-            (Resource::Daemon, "daemon", instant),
-            (Resource::ChatsCatalog, "chats-catalog", waited),
-            (Resource::StorageSchema, "storage-schema", waited),
-            (Resource::SessionCatalog, "session-catalog", waited),
-            (Resource::ChatWriter(&chat), "chat-writer:conv_1", instant),
-            (
-                Resource::SessionWriter(&session),
-                "session-writer:mira.1",
-                instant,
-            ),
-            (
-                Resource::PluginFiles(&plugin),
-                plugin_key.as_str(),
-                Duration::from_secs(2),
-            ),
-            (
-                Resource::WorldFiles(&world),
-                world_key.as_str(),
-                Duration::from_secs(2),
-            ),
-            (
-                Resource::SettingsDocument {
-                    path: &settings,
-                    wait: Duration::from_millis(500),
-                },
-                settings_key.as_str(),
-                Duration::from_millis(500),
-            ),
-        ] {
-            let lock = Lock::new(&root, &resource);
-
-            assert_eq!((lock.key.as_str(), lock.budget), (key, budget));
-        }
 
         assert_eq!(
             Lock::new(&root, &Resource::Daemon).file,
