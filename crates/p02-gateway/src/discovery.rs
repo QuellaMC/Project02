@@ -39,10 +39,6 @@ impl Claim {
     /// the last run left: its token, kept, and its port, to bind again. A
     /// home without a record, or with one that cannot be read, is given a
     /// fresh token. Nothing is written until [`Claim::publish`].
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError`] when the store refuses the home.
     pub fn take(home: &Home) -> Result<ClaimOutcome, StorageError> {
         let lease = match home.daemon_lease() {
             Ok(lease) => lease,
@@ -84,11 +80,6 @@ impl Claim {
     /// temporary a dead writer left beside it removed first. Answers the
     /// port the record held when `port` is another: the home's port was
     /// taken, and the address moved.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError`] when the record cannot be written, which leaves it
-    /// as it was.
     pub fn publish(&mut self, port: NonZeroU16) -> Result<Option<NonZeroU16>, StorageError> {
         self.lease.write_record(&DaemonRecord {
             protocol_version: PROTOCOL_VERSION,

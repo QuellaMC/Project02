@@ -13,12 +13,6 @@ pub enum SelectCharacterError {
 /// of the `enabled` characters, given in roster order. A character the
 /// person names is theirs whatever this would say, and whoever starts her
 /// judges the name.
-///
-/// # Errors
-///
-/// [`SelectCharacterError::NoneEnabled`] when `enabled` is empty, and
-/// [`SelectCharacterError::SeveralEnabled`], naming them in order, when it
-/// holds more than one.
 pub fn select_character(
     enabled: impl IntoIterator<Item = Identifier>,
 ) -> Result<Identifier, SelectCharacterError> {

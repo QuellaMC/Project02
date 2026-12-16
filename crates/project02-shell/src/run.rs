@@ -55,10 +55,7 @@ struct Service {
 /// already holding the home, on a channel that disconnects without one when
 /// the daemon ends before it serves.
 ///
-/// # Errors
-///
-/// The `io::Error` a thread or the connector's runtime could not be made
-/// with; a daemon already started is stopped before the error is answered.
+/// A daemon already started is stopped before an error is answered.
 pub fn start(home: PathBuf, logs: &Path) -> io::Result<(Running, Receiver<String>)> {
     let daemon_log = Log::begin(logs.join(DAEMON_LOG));
     let connector_log = Log::begin(logs.join(CONNECTOR_LOG));

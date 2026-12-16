@@ -93,10 +93,6 @@ impl fmt::Display for Failure {
 
 /// What `script` exports, once it ran, its host's global working on
 /// `host`.
-///
-/// # Errors
-///
-/// [`Failure`] when the script does not run.
 pub fn exports<H: Host>(script: &str, host: &Rc<H>) -> Result<Exports, Failure> {
     run(script, host, |ctx, exports, _| {
         let manifest: Value<'_> = exports.get("manifest")?;
@@ -191,10 +187,6 @@ fn is_plain<'js>(ctx: &Ctx<'js>, object: &Object<'js>) -> rquickjs::Result<bool>
 
 /// What `script`'s exported `function` answers `argument`, its host's
 /// global working on `host`.
-///
-/// # Errors
-///
-/// [`Failure`] when the script does not run, or the call gives no answer.
 pub fn call<H: Host>(
     script: &str,
     host: &Rc<H>,

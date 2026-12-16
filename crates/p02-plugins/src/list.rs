@@ -107,11 +107,6 @@ pub enum BundledManifestError {
 /// packages in id order, each with its check and its factory: what a
 /// home's settings are judged against, and what a character's plugins are
 /// built from.
-///
-/// # Errors
-///
-/// [`BundledManifestError`] for the first plugin whose manifest does not
-/// parse, at every call, so a build holding one fails at its first use.
 pub fn plugins()
 -> Result<&'static [(Manifest, SetupCheck, PluginFactory)], &'static BundledManifestError> {
     LISTED.as_deref()

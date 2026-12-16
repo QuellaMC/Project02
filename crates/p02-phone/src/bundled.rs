@@ -35,11 +35,6 @@ impl Phone {
     /// The phone every character has: it comes with the apps compiled into
     /// the daemon, made once, and what is installed on it is hers, in the
     /// files each call is given.
-    ///
-    /// # Errors
-    ///
-    /// [`BundledAppError`] for the first app it comes with that is refused,
-    /// at every call, so a build holding one fails at its first use.
     pub fn bundled() -> Result<&'static Self, &'static BundledAppError> {
         BUNDLED_PHONE.as_ref()
     }

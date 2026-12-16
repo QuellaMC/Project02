@@ -204,10 +204,6 @@ pub enum RegistrationError {
 }
 
 impl Registration {
-    /// # Errors
-    ///
-    /// [`RegistrationError`] when the plugin's tools contradict its
-    /// manifest.
     pub fn new(
         manifest: Manifest,
         plugin: Arc<dyn RuntimePlugin>,

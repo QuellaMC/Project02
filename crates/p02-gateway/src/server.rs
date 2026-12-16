@@ -73,10 +73,6 @@ impl Server {
     /// request presents: on `port`, the port the home's record held, or on
     /// a free port when that one is taken by another program or there is
     /// none.
-    ///
-    /// # Errors
-    ///
-    /// [`BindServerError`] when no loopback port can be bound.
     pub async fn bind(
         daemon: Daemon,
         token: &DaemonToken,

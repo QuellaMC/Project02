@@ -114,12 +114,6 @@ impl Plugin {
     /// the words of the first rule it breaks: made once for each text, and
     /// kept. The script runs once, on an empty world that only reads, at
     /// the epoch, and its manifest is what it exports as `manifest`.
-    ///
-    /// # Errors
-    ///
-    /// The first rule it breaks: a script that does not run, exports no
-    /// manifest of plain data or a function a world does not call, or a
-    /// manifest that breaks a rule of its own.
     pub fn made(text: &str) -> Result<Arc<Self>, String> {
         let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
 
@@ -235,11 +229,6 @@ impl Plugin {
     }
 
     /// What its `function` answers `argument`, called on `host`.
-    ///
-    /// # Errors
-    ///
-    /// Why the call failed, as [`Plugin::failed`] says it: it threw,
-    /// refused, took too long or ran out of memory.
     pub(crate) fn call(
         &self,
         function: &str,
@@ -259,12 +248,6 @@ impl Plugin {
     /// What its `tells` tells her, called on `host` with `argument`: up to
     /// three lines, each one line that is not blank, of 200 characters at
     /// most; none when it answers `undefined`, `null` or `[]`.
-    ///
-    /// # Errors
-    ///
-    /// Why the call failed, in a sentence naming the plugin and the call:
-    /// it threw, refused, took too long or ran out of memory, or answered
-    /// anything else.
     pub(crate) fn tells(&self, host: &Rc<Host>, argument: &Value) -> Result<Vec<String>, String> {
         self.call(TELLS, host, argument)?
             .ok()
@@ -275,12 +258,6 @@ impl Plugin {
     /// What its `used` answers her use of a thing of its, called on `host`
     /// with `argument`: a line that is not blank, of 200 characters at
     /// most; none when it answers `undefined` or `null`.
-    ///
-    /// # Errors
-    ///
-    /// Why the call failed, in a sentence naming the plugin and the call:
-    /// it threw, refused, took too long or ran out of memory, or answered
-    /// anything else.
     pub(crate) fn used(&self, host: &Rc<Host>, argument: &Value) -> Result<Option<String>, String> {
         self.call(USED, host, argument)?
             .ok()

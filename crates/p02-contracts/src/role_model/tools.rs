@@ -273,9 +273,6 @@ pub struct DuplicateToolError {
 }
 
 impl PluginToolDefinitions {
-    /// # Errors
-    ///
-    /// [`DuplicateToolError`] for the first name offered twice.
     pub fn new(definitions: Vec<PluginToolDefinition>) -> Result<Self, DuplicateToolError> {
         for (index, definition) in definitions.iter().enumerate() {
             if let Some(earlier) = definitions[..index]

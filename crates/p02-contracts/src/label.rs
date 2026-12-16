@@ -14,9 +14,6 @@ pub struct RedactionLabel(String);
 pub struct ParseRedactionLabelError;
 
 impl RedactionLabel {
-    /// # Errors
-    ///
-    /// [`ParseRedactionLabelError`] when `value` is blank.
     pub fn new(value: &str) -> Result<Self, ParseRedactionLabelError> {
         if value.trim().is_empty() {
             Err(ParseRedactionLabelError)

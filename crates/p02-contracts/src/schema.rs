@@ -34,11 +34,6 @@ pub enum InputContractError {
 
 impl ToolInputContract {
     /// Admits a contract and compiles it.
-    ///
-    /// # Errors
-    ///
-    /// [`InputContractError`] when the schema is not an object of root type
-    /// `object` within the JSON limits, or is no draft 7 schema.
     pub fn new(schema: Value) -> Result<Self, InputContractError> {
         let schema = bound_json_object(
             schema,
@@ -66,11 +61,6 @@ impl ToolInputContract {
     }
 
     /// Judges a proposed input against the contract.
-    ///
-    /// # Errors
-    ///
-    /// [`ToolInputRejection`] naming the field and the rule it breaks,
-    /// which the model is told.
     pub fn validate(
         &self,
         tool: &Identifier,

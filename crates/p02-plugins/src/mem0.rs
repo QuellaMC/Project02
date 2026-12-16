@@ -40,12 +40,6 @@ static MEMORY_LABEL: LazyLock<RedactionLabel> =
     LazyLock::new(|| RedactionLabel::new("memory").expect("memory is a redaction label"));
 
 /// The package's factory.
-///
-/// # Errors
-///
-/// [`PluginError`] for settings that leave the plugin without a backend,
-/// which [`check_setup`] says before anything is built, or when a tool of
-/// the package is refused, which no build of the daemon ships.
 pub fn create(input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, PluginError> {
     Ok(Arc::new(Mem0Plugin {
         tools: tools::provided()?,
@@ -57,10 +51,6 @@ pub fn create(input: &FactoryInput<'_>) -> Result<Arc<dyn RuntimePlugin>, Plugin
 /// Whether `config` is enough to build the plugin, judged by what its
 /// factory builds it with: whose memories they are, and a backend that
 /// can reach them.
-///
-/// # Errors
-///
-/// The sentence naming what to fill in, in the words of the settings page.
 pub fn check_setup(config: &ResolvedConfig) -> Result<(), String> {
     settings::configured(config).map(drop)
 }

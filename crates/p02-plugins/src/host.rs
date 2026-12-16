@@ -265,12 +265,6 @@ impl PluginHostBuilder {
     /// instance per plugin, each matching its manifest and with labels its
     /// records can carry, and each tool name offered to the model by one
     /// plugin alone.
-    ///
-    /// # Errors
-    ///
-    /// [`ActivationError`] for the first plugin enabled twice, with more
-    /// labels than a record has room for, or that cannot be built, or the
-    /// first tool name two plugins provide.
     pub fn activate(self) -> Result<PluginHost, ActivationError> {
         let host = HostLink::default();
         let mut slots: Vec<Slot> = Vec::with_capacity(self.plugins.len());

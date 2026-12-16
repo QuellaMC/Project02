@@ -55,10 +55,6 @@ impl OfferedPackage {
     /// holds one. Any other file is her descriptor alone. Of a zip only her
     /// package's files and her world's descriptor, plugins and passages are
     /// read, each within its own bound, and nothing is written anywhere.
-    ///
-    /// # Errors
-    ///
-    /// [`OfferedPackageError`] naming the first fault of the file.
     pub fn read(file: &[u8]) -> Result<Self, OfferedPackageError> {
         if file.starts_with(ZIP_SIGNATURE) {
             Self::judged(&Zip::open(file).map_err(OfferedPackageError::Zip)?)

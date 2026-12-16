@@ -23,10 +23,6 @@ impl Phone {
     /// when it keeps none, by the action she sets them with, at `now`: as
     /// nobody's deed, so what she has in front and what she last did stay
     /// as they were. Times it keeps are hers, and stay.
-    ///
-    /// # Errors
-    ///
-    /// [`PhoneError`] when the Clock fails to take them or the store fails.
     pub fn take_sleep(
         &self,
         files: &mut dyn LeasedFiles,

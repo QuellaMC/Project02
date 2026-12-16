@@ -25,10 +25,6 @@ pub fn per_user(data: &Path) -> PathBuf {
 /// The home the shell's own command line names, `--store <dir>`, which
 /// takes the per-user home's place; none when the line is empty, as when a
 /// person opens the app.
-///
-/// # Errors
-///
-/// The sentence to say when the line holds anything else.
 pub fn named(args: &[OsString]) -> Result<Option<PathBuf>, &'static str> {
     match args {
         [] => Ok(None),

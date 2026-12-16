@@ -18,10 +18,6 @@ const CALENDAR: &str = "calendar.json";
 /// made from that and `today`, the person's date, kept from then on; else
 /// the person's own, and nothing is kept, so that a package that says the
 /// date later sets it then. A file that does not read is taken as absent.
-///
-/// # Errors
-///
-/// The store's, when it fails.
 pub fn calendar(
     files: &mut dyn LeasedFiles,
     package: Option<&WorldDefinition>,

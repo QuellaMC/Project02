@@ -49,11 +49,6 @@ pub enum ServiceSettings {
 /// names, whatever the settings choose; else the service the settings
 /// chose, its silence bound shortened when the harness shortened it; else
 /// none, until a service is chosen.
-///
-/// # Errors
-///
-/// [`BuildAdapterError`] when the chosen service's settings cannot make an
-/// adapter.
 pub fn select_adapter(
     test_provider: Option<TestProvider>,
     service: Option<&ServiceSettings>,

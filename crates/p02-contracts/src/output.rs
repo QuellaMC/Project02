@@ -190,10 +190,6 @@ pub enum ContextItemError {
 impl PluginContextItem {
     /// Attributes an item to its plugin once it keeps to the item rules and
     /// the JSON limits as a whole.
-    ///
-    /// # Errors
-    ///
-    /// [`ContextItemError`] for the first rule the item breaks.
     pub fn new(plugin_id: Identifier, item: ContextItem) -> Result<Self, ContextItemError> {
         let record = Self { plugin_id, item };
 
@@ -231,17 +227,6 @@ impl PluginContextItem {
 /// Whether `record`, serialized, keeps to the default JSON limits, which
 /// bound every string a plugin hands the host and their sum: the one judge
 /// of a plugin's records, each alone and a hook's whole answer together.
-///
-/// # Errors
-///
-/// [`BoundJsonError`] for the first limit the record breaks, named from
-/// `name`.
-///
-/// # Panics
-///
-/// When `record` does not serialize, which plain data always does: only a
-/// map with keys that are not strings, or a `Serialize` that fails by
-/// itself, could.
 pub fn within_limits<T: Serialize>(record: &T, name: &str) -> Result<(), BoundJsonError> {
     let value = serde_json::to_value(record).expect("a record of plain data always serializes");
 
@@ -348,10 +333,6 @@ pub enum CuratedSectionError {
 impl PluginCuratedSection {
     /// Attributes a section to its plugin once it keeps to the frame's
     /// rules, making `\r\n` and `\r` in its text `\n`.
-    ///
-    /// # Errors
-    ///
-    /// [`CuratedSectionError`] for the first rule the section breaks.
     pub fn new(
         plugin_id: Identifier,
         section: CuratedSection,
