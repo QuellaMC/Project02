@@ -8,8 +8,8 @@ use std::time::Duration;
 use p02_characters::{HOME_PACKAGES, HOME_WORLDS};
 use p02_core::Timestamp;
 use p02_shared::{
-    DAEMON_RECORD_FILE, Identifier, PathEntry, create_directories, describe_entry, list_directory,
-    temporary_target,
+    DAEMON_RECORD_FILE, Identifier, PathEntry, create_directories, describe_entry,
+    left_by_another_program, list_directory,
 };
 
 use crate::daemon::DaemonLease;
@@ -122,21 +122,8 @@ impl Home {
     /// holds one, else by what lies there, so a marker written as the
     /// folder is judged, by a character's first data, never reads as a
     /// foreign file.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError`] naming the first refusal.
     pub fn check(&self) -> Result<(), StorageError> {
-        let entries = match list_directory(&self.root) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(source) => {
-                return Err(StorageError::Read {
-                    path: self.root.clone(),
-                    source,
-                });
-            }
-        };
+        let entries = list_if_present(&self.root)?;
 
         if entries
             .iter()
@@ -234,7 +221,7 @@ impl Home {
 /// characters' data, each of whose directories is vouched for by a marker
 /// of its own and judged when she is reached, so that damage there fails
 /// her alone, the files of the worlds they live in, judged as each is
-/// leased, and what a writer of a control file left when it died.
+/// leased, and what another program, or a writer that died, left.
 fn belongs_before_its_marker(name: &OsStr, entry: &PathEntry) -> bool {
     let Some(name) = name.to_str() else {
         return false;
@@ -246,12 +233,20 @@ fn belongs_before_its_marker(name: &OsStr, entry: &PathEntry) -> bool {
         }
         HOME_PACKAGES | HOME_WORLDS => matches!(entry, PathEntry::Directory | PathEntry::Link),
         CONFIG_FILE | DAEMON_RECORD_FILE => matches!(entry, PathEntry::File),
-        _ => {
-            matches!(entry, PathEntry::File)
-                && temporary_target(name.as_ref()).is_some_and(|target| {
-                    [SCHEMA_FILE, CONFIG_FILE, DAEMON_RECORD_FILE].contains(&target)
-                })
-        }
+        _ => left_by_another_program(name.as_ref()),
+    }
+}
+
+pub(crate) fn list_if_present(
+    directory: &Path,
+) -> Result<Vec<(OsString, PathEntry)>, StorageError> {
+    match list_directory(directory) {
+        Ok(entries) => Ok(entries),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(source) => Err(StorageError::Read {
+            path: directory.to_path_buf(),
+            source,
+        }),
     }
 }
 

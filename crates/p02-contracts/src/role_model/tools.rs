@@ -1,6 +1,6 @@
 use p02_core::{AppNames, VisibleText};
 use p02_shared::{
-    BoundJsonError, Credentials, Identifier, JsonLimits, bound_json_object,
+    BoundJsonError, Credentials, Identifier, JsonLimits, bound_json_object, joined,
     redact_object_credentials,
 };
 use serde::{Deserialize, Serialize};
@@ -94,10 +94,7 @@ fn app_description(apps: &AppNames) -> String {
         .ids()
         .map(|app| format!("{} (\"{app}\")", apps.name(app)))
         .collect();
-    let listed = match named.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-        _ => named.concat(),
-    };
+    let listed = joined(&named, "or").unwrap_or_default();
 
     format!(
         "The app to send it in: {listed}. Left out, it goes in the app the last message to you \

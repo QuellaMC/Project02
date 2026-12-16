@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use p02_contracts::TEXT_FILE_KIB;
 use p02_core::{ConversationId, ParseConversationError, SessionId};
-use p02_shared::BoundJsonError;
+use p02_shared::{BoundJsonError, joined};
 
 use crate::database::OpenDatabaseError;
 use crate::layout::EntryKind;
@@ -138,11 +138,8 @@ impl StorageError {
     }
 }
 
-/// `kinds` in words, as "document or text file".
 fn either(kinds: &[FileKind]) -> String {
-    kinds
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(" or ")
+    let words: Vec<String> = kinds.iter().map(ToString::to_string).collect();
+
+    joined(&words, "or").unwrap_or_default()
 }

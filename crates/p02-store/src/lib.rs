@@ -5,7 +5,6 @@ mod chatgpt;
 mod chats;
 mod daemon;
 mod database;
-mod digest;
 mod error;
 mod feed;
 mod history;

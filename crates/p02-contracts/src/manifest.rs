@@ -3,7 +3,7 @@ use std::fmt::Display;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
-use p02_shared::{BoundJsonError, Credentials, Identifier, JsonLimits, bound_json};
+use p02_shared::{BoundJsonError, Credentials, Identifier, JsonLimits, bound_json, joined};
 use p02_wire::{ConfigValueType, LayoutCard, LayoutRow, LayoutWhen, Placement, PluginPage};
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
@@ -146,10 +146,7 @@ fn subject(path: &str) -> String {
 fn spellings<T: Display>(values: &[T]) -> String {
     let quoted: Vec<String> = values.iter().map(|value| format!("\"{value}\"")).collect();
 
-    match quoted.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-        _ => quoted.concat(),
-    }
+    joined(&quoted, "or").unwrap_or_default()
 }
 
 impl Manifest {

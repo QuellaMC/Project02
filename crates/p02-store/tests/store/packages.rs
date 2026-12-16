@@ -96,9 +96,6 @@ fn writing_a_package_replaces_the_one_there_whole() {
     assert!(left["nova/project02.character.json"].contains("2.0.0"));
 }
 
-/// Finder's metadata and the temporary a writer that died left are no part
-/// of a package, and keep nothing behind; any other file in her folder is
-/// the person's, and stays.
 #[test]
 fn a_removal_takes_her_folder_unless_it_holds_something_of_the_persons() {
     for (extra, kept) in [

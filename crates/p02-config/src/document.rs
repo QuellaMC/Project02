@@ -128,13 +128,6 @@ impl Document {
     }
 }
 
-pub(crate) fn encode(document: &Map<String, Value>) -> Vec<u8> {
-    let mut bytes = serde_json::to_vec_pretty(document).expect("a JSON object always serializes");
-
-    bytes.push(b'\n');
-    bytes
-}
-
 pub(crate) fn ignored_key(name: &str, path: String) -> Diagnostic {
     Diagnostic::warning(
         Code::Ignored,

@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use p02_contracts::{
     AccessMap, ConfigField, ConfigScope, ConfigSection, Manifest, ResolvedConfig, SetupCheck,
 };
-use p02_shared::Identifier;
+use p02_shared::{Identifier, joined};
 use p02_wire::{ConfigValueType, Namespace, PluginPage, Source};
 use serde_json::{Map, Value, json};
 
@@ -105,10 +105,8 @@ pub(crate) fn expectation(field: &ConfigField) -> String {
     if let Some(allowed) = field.allowed_values() {
         let quoted: Vec<String> = allowed.iter().map(|value| format!("\"{value}\"")).collect();
 
-        return match quoted.split_last() {
-            Some((last, rest)) if !rest.is_empty() => {
-                format!("one of {} or {last}", rest.join(", "))
-            }
+        return match quoted.as_slice() {
+            [_, _, ..] => format!("one of {}", joined(&quoted, "or").unwrap_or_default()),
             _ => quoted.concat(),
         };
     }

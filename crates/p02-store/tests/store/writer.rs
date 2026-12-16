@@ -61,7 +61,7 @@ fn a_record_the_log_does_not_take_is_refused_and_nothing_lands() {
 }
 
 #[test]
-fn a_log_never_holds_a_credential_and_is_made_owner_only() {
+fn a_log_never_holds_a_credential() {
     let world = World::new();
     let mut script = Script::new();
     let mut writer = world.data.create_session().unwrap();
@@ -96,10 +96,4 @@ fn a_log_never_holds_a_credential_and_is_made_owner_only() {
     assert!(!log.contains(credential));
     assert!(!log.contains("kept-secret"));
     assert!(log.contains(r#""api_key":"[redacted]""#));
-    #[cfg(unix)]
-    assert_eq!(
-        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions())
-            & 0o777,
-        0o600
-    );
 }

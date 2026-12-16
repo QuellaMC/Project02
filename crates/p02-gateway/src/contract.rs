@@ -263,10 +263,9 @@ fn generated(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Writes `text` to `path` unless the file already holds it.
-fn write(path: &Path, text: &str) {
-    if p02_shared::read_file(path).ok().as_deref() != Some(text.as_bytes()) {
-        p02_shared::write_file_atomically(path, text.as_bytes()).unwrap();
+fn write(path: &Path, bytes: &[u8]) {
+    if p02_shared::read_file(path).ok().as_deref() != Some(bytes) {
+        p02_shared::write_file_atomically(path, bytes).unwrap();
     }
 }
 
@@ -277,11 +276,8 @@ fn writes_the_contract_from_the_wire_types() {
     let schema_file = generated("schema.json");
 
     p02_shared::create_directories(contract.parent().unwrap()).unwrap();
-    write(&contract, &declarations());
-    write(
-        &schema_file,
-        &format!("{}\n", serde_json::to_string_pretty(&schema()).unwrap()),
-    );
+    write(&contract, declarations().as_bytes());
+    write(&schema_file, &p02_shared::json_document(&schema()));
 }
 
 fn read_back<T: serde::Serialize + serde::de::DeserializeOwned>(name: &str, value: &T) {

@@ -2,7 +2,7 @@ use std::io::{self, BufRead as _, IsTerminal as _};
 use std::time::Duration;
 
 use p02_config::create_home_document;
-use p02_shared::list_directory;
+use p02_shared::{left_by_another_program, list_directory};
 use p02_store::{Home, StorageError};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
@@ -48,7 +48,9 @@ pub(crate) async fn ensure_store(
 
 fn holds_nothing(home: &Home) -> bool {
     match list_directory(home.root()) {
-        Ok(entries) => entries.is_empty(),
+        Ok(entries) => entries
+            .iter()
+            .all(|(name, _)| left_by_another_program(name)),
         Err(error) => error.kind() == io::ErrorKind::NotFound,
     }
 }

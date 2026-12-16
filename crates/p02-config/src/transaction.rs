@@ -1,11 +1,10 @@
 use std::path::Path;
 use std::time::Duration;
 
-use p02_shared::{Identifier, write_file_atomically};
+use p02_shared::{Identifier, json_document, write_file_atomically};
 use p02_store::{CharacterData, Home, SettingsDocument, StorageError};
 use serde_json::{Map, Value};
 
-use crate::document::encode;
 use crate::resolve::{Overlay, Written, WrittenOverlay};
 
 pub(crate) fn with_home<T>(
@@ -50,7 +49,7 @@ fn locked<T>(
 /// The caller holds the lock of the document at `path`, and for a
 /// character's overlay has made her data directory.
 pub(crate) fn write(path: &Path, document: &Map<String, Value>) -> Result<(), StorageError> {
-    write_file_atomically(path, &encode(document)).map_err(|source| StorageError::Write {
+    write_file_atomically(path, &json_document(document)).map_err(|source| StorageError::Write {
         path: path.to_path_buf(),
         source,
     })

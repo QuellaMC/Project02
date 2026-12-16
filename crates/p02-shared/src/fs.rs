@@ -13,6 +13,7 @@ use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
+use serde::Serialize;
 use uuid::Uuid;
 
 /// Reads the file at `path` as text, each invalid UTF-8 sequence becoming
@@ -83,6 +84,16 @@ pub fn write_file_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+/// For a person who opens the file.
+#[must_use]
+pub fn json_document(document: &impl Serialize) -> Vec<u8> {
+    let mut bytes =
+        serde_json::to_vec_pretty(document).expect("a document of plain data always serializes");
+
+    bytes.push(b'\n');
+    bytes
 }
 
 /// Appends `line` and a newline to the file at `path`, creating the file
@@ -369,6 +380,12 @@ pub fn list_directory(path: &Path) -> io::Result<Vec<(OsString, PathEntry)>> {
         .collect()
 }
 
+/// Finder and other programs leave dot files in any folder a person opens.
+#[must_use]
+pub fn left_by_another_program(name: &OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(b".")
+}
+
 fn entry_of(kind: FileType) -> PathEntry {
     if kind.is_symlink() {
         PathEntry::Link
@@ -450,8 +467,7 @@ fn temporary_name(target: &OsStr) -> OsString {
 
 /// The name of the file that [`write_file_atomically`] was replacing through
 /// a temporary named `entry`; `None` when `entry` is no such temporary.
-#[must_use]
-pub fn temporary_target(entry: &OsStr) -> Option<&str> {
+fn temporary_target(entry: &OsStr) -> Option<&str> {
     let inner = entry.to_str()?.strip_prefix('.')?.strip_suffix(".tmp")?;
     let (target, id) = inner.rsplit_once('.')?;
 

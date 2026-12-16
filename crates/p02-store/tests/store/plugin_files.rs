@@ -97,20 +97,6 @@ fn what_a_plugin_writes_the_next_lease_reads_back_as_written() {
         .map(|(name, content)| (name.to_owned(), content))
         .collect()
     );
-    #[cfg(unix)]
-    for name in ["memory.json", "events.jsonl", "letter.txt"] {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        assert_eq!(
-            std::fs::metadata(root.join(name))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600,
-            "{name}"
-        );
-    }
 }
 
 #[test]

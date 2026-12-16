@@ -7,8 +7,6 @@
 //! world is here, its own descriptor last, and never replaced or added to.
 
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,13 +15,13 @@ use p02_characters::{
     PACKAGE_DESCRIPTOR, WORLD_DESCRIPTOR, is_bundled_world, is_package_file,
 };
 use p02_shared::{
-    Identifier, PathEntry, create_directories, describe_entry, list_directory, remove_directory,
-    remove_file, temporary_target, write_file_atomically,
+    Identifier, PathEntry, create_directories, describe_entry, left_by_another_program,
+    list_directory, remove_directory, remove_file, write_file_atomically,
 };
 
 use crate::error::StorageError;
-use crate::home::{Home, SettingsDocument, check_real};
-use crate::layout::{EntryKind, FINDER_METADATA};
+use crate::home::{Home, SettingsDocument, check_real, list_if_present};
+use crate::layout::EntryKind;
 
 /// A character's package in the home while the locks of her settings are
 /// held: the one way to write or remove it.
@@ -258,13 +256,7 @@ fn folders_in<'f>(
 /// folder by `within`, the path of `folder` there, and its own name: a
 /// folder among them is the person's.
 fn package_files(folder: &Path, within: &str) -> Result<Vec<PathBuf>, StorageError> {
-    let entries = match list_directory(folder) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(StorageError::read(folder)(error)),
-    };
-
-    Ok(entries
+    Ok(list_if_present(folder)?
         .into_iter()
         .filter(|(name, entry)| {
             !matches!(entry, PathEntry::Directory)
@@ -276,12 +268,11 @@ fn package_files(folder: &Path, within: &str) -> Result<Vec<PathBuf>, StorageErr
         .collect())
 }
 
-/// Removes `folder` when nothing is left in it but what Finder, or a writer
-/// that died, left there; a folder that holds anything else, or cannot be
-/// taken, is left as it is.
 fn remove_if_left_over(folder: &Path) {
     if let Ok(entries) = list_directory(folder)
-        && entries.iter().all(|(name, entry)| leftover(name, entry))
+        && entries
+            .iter()
+            .all(|(name, entry)| matches!(entry, PathEntry::File) && left_by_another_program(name))
     {
         for (name, _) in entries {
             let _ = remove_file(&folder.join(name));
@@ -289,12 +280,4 @@ fn remove_if_left_over(folder: &Path) {
 
         let _ = remove_directory(folder);
     }
-}
-
-/// What a folder of her package may hold that is no one's: what Finder
-/// leaves in every folder it shows, and the temporary a writer that died
-/// left.
-fn leftover(name: &OsStr, entry: &PathEntry) -> bool {
-    matches!(entry, PathEntry::File)
-        && (name == FINDER_METADATA || temporary_target(name).is_some())
 }

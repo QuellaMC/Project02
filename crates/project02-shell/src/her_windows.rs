@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use p02_shared::{create_directories, read_file, write_file_atomically};
+use p02_shared::{create_directories, json_document, read_file, write_file_atomically};
 use serde::{Deserialize, Serialize};
 use tauri::Url;
 
@@ -159,7 +159,7 @@ impl Remembered {
             create_directories(folder)?;
         }
 
-        write_file_atomically(path, &serde_json::to_vec_pretty(self)?)
+        write_file_atomically(path, &json_document(self))
     }
 }
 

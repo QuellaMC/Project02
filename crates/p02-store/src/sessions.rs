@@ -12,15 +12,16 @@ use std::path::Path;
 
 use p02_core::{SessionId, Timestamp};
 use p02_shared::{
-    PathEntry, create_directories, create_directory, describe_entry, list_directory,
+    PathEntry, create_directories, create_directory, describe_entry, left_by_another_program,
     remove_directory, remove_file, write_file_atomically,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::character_data::CharacterData;
 use crate::error::StorageError;
+use crate::home::{check_real, list_if_present};
 use crate::jsonl::{SkippedLines, committed_lines, holds_a_line, read_coherently, read_lines};
-use crate::layout::{EntryKind, FINDER_METADATA, RAW_EVENTS_FILE};
+use crate::layout::{EntryKind, RAW_EVENTS_FILE};
 use crate::lock::{Resource, with_lock};
 use crate::log::{SessionLog, SessionWriter};
 
@@ -172,13 +173,14 @@ impl CharacterData {
 
             self.rewrite(catalog)?;
 
-            for leftover in [RAW_EVENTS_FILE, FINDER_METADATA] {
-                let path = directory.join(leftover);
+            let log = directory.join(RAW_EVENTS_FILE);
 
-                remove_file(&path).map_err(StorageError::write(&path))?;
+            remove_file(&log).map_err(StorageError::write(&log))?;
+
+            match remove_directory(&directory) {
+                Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
+                removed => removed.map_err(StorageError::write(&directory)),
             }
-
-            remove_directory(&directory).map_err(StorageError::write(&directory))
         })
     }
 
@@ -229,22 +231,8 @@ impl CharacterData {
         let rows = rows(path)?;
         let catalog = &rows.listed;
         let sessions_root = self.sessions_root();
-        let entries = match list_directory(&sessions_root) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(source) => {
-                return Err(StorageError::Read {
-                    path: sessions_root,
-                    source,
-                });
-            }
-        };
 
-        for (name, entry) in entries {
-            if name == FINDER_METADATA {
-                continue;
-            }
-
+        for (name, entry) in list_if_present(&sessions_root)? {
             let directory = sessions_root.join(&name);
             let listed = name
                 .to_str()
@@ -364,40 +352,22 @@ fn rows(path: &Path) -> Result<Rows, StorageError> {
     Ok(rows)
 }
 
-fn check_session_directory(directory: &Path) -> Result<(), StorageError> {
-    match describe_entry(directory) {
-        PathEntry::Directory => Ok(()),
-        PathEntry::Absent => Err(StorageError::MissingSessionDirectory {
+pub(crate) fn check_session_directory(directory: &Path) -> Result<(), StorageError> {
+    if matches!(describe_entry(directory), PathEntry::Absent) {
+        return Err(StorageError::MissingSessionDirectory {
             path: directory.to_path_buf(),
-        }),
-        PathEntry::Unreadable(source) => Err(StorageError::Read {
-            path: directory.to_path_buf(),
-            source,
-        }),
-        PathEntry::File | PathEntry::Link | PathEntry::Other => Err(StorageError::NotReal {
-            path: directory.to_path_buf(),
-            expected: EntryKind::Directory,
-        }),
+        });
     }
+
+    check_real(directory, EntryKind::Directory)
 }
 
 /// Whether a session directory holds what a session leaves: anything but
-/// Finder's metadata and a log that never committed a line, which is what
-/// a start or a discard a crash interrupted leaves.
+/// what another program left and a log that never committed a line, which
+/// is what a start or a discard a crash interrupted leaves.
 pub(crate) fn holds_evidence(directory: &Path) -> Result<bool, StorageError> {
-    let entries = match list_directory(directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(source) => {
-            return Err(StorageError::Read {
-                path: directory.to_path_buf(),
-                source,
-            });
-        }
-    };
-
-    for (name, entry) in entries {
-        if name == FINDER_METADATA {
+    for (name, entry) in list_if_present(directory)? {
+        if left_by_another_program(&name) {
             continue;
         }
 

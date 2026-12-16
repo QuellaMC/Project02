@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use p02_shared::joined;
 use serde::{Deserialize, Serialize};
 
 use crate::account::{Account, AccountKind};
@@ -106,13 +107,7 @@ pub fn it_may(asks: &Asks) -> Vec<String> {
         may.push("Wake her when something is due".to_owned());
     }
 
-    if let Some((last, rest)) = asks.reaches.split_last() {
-        let hosts = if rest.is_empty() {
-            last.clone()
-        } else {
-            format!("{} and {last}", rest.join(", "))
-        };
-
+    if let Some(hosts) = joined(&asks.reaches, "and") {
         may.push(format!("Reach the internet at {hosts}"));
     }
 

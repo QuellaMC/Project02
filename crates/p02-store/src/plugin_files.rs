@@ -7,21 +7,21 @@
 //! kinds.
 
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use p02_contracts::{FileStoreBackend, LeasedFiles, StoreError, TEXT_FILE_KIB};
 use p02_shared::{
     BoundJsonError, Credentials, Identifier, JsonLimits, PathEntry, append_line, bound_json,
-    create_directories, describe_entry, read_file, remove_file, write_file_atomically,
+    create_directories, describe_entry, remove_file, write_file_atomically,
 };
 use serde_json::Value;
 
 use crate::character_data::CharacterData;
 use crate::error::StorageError;
 use crate::home::{Home, check_real, check_root};
-use crate::jsonl::committed_lines;
+use crate::jsonl::{committed_lines, read_if_present, read_lines};
 use crate::layout::EntryKind;
 use crate::lock::{Lease, Resource, acquire_before};
 
@@ -66,21 +66,10 @@ pub enum ValueProblem {
     Limits(BoundJsonError),
 }
 
-/// A plugin store's files: where they are, where their lock is, and whose
-/// they are.
 #[derive(Clone, Debug)]
 pub(crate) struct PluginFiles {
     root: PathBuf,
     locks: PathBuf,
-    whose: Whose,
-}
-
-/// Whose a plugin store's files are, which says the lock they are leased
-/// by: one character's, among her locks, or a world's, among the home's.
-#[derive(Clone, Copy, Debug)]
-enum Whose {
-    Character,
-    World,
 }
 
 /// A plugin store's files while its lease is held. Dropping it releases the
@@ -97,7 +86,6 @@ impl PluginFiles {
         Self {
             root: data.plugin_root(plugin),
             locks: data.locks_root(),
-            whose: Whose::Character,
         }
     }
 
@@ -106,18 +94,13 @@ impl PluginFiles {
         Self {
             root: home.world_root(world),
             locks: home.locks_root(),
-            whose: Whose::World,
         }
     }
 
     /// The store under its lease, waited for until `deadline` at the latest,
     /// once its root is known to be no link.
     fn lease_before(&self, deadline: Instant) -> Result<LeasedPluginFiles, StorageError> {
-        let lock = match self.whose {
-            Whose::Character => Resource::PluginFiles(&self.root),
-            Whose::World => Resource::WorldFiles(&self.root),
-        };
-        let lease = acquire_before(&self.locks, &lock, deadline)?;
+        let lease = acquire_before(&self.locks, &Resource::PluginFiles(&self.root), deadline)?;
         let leased = LeasedPluginFiles {
             root: self.root.clone(),
             lease: Some(lease),
@@ -157,7 +140,7 @@ impl LeasedPluginFiles {
     fn read_document(&self, path: &str) -> Result<Option<Value>, StorageError> {
         let target = self.located(store_path(path, &[FileKind::Document])?)?;
 
-        read_entry(&target)?
+        read_if_present(&target)?
             .map(|bytes| {
                 value_of(&bytes, path).map_err(|source| StorageError::MalformedDocument {
                     path: target.clone(),
@@ -185,7 +168,7 @@ impl LeasedPluginFiles {
     /// The text file's text, once it is UTF-8 within the bound.
     fn read_text_file(&self, path: &str) -> Result<Option<String>, StorageError> {
         let target = self.located(store_path(path, &[FileKind::Text])?)?;
-        let Some(bytes) = read_entry(&target)? else {
+        let Some(bytes) = read_if_present(&target)? else {
             return Ok(None);
         };
 
@@ -237,9 +220,7 @@ impl LeasedPluginFiles {
     }
 
     fn log_bytes(&self, path: &str) -> Result<Vec<u8>, StorageError> {
-        let target = self.located(store_path(path, &[FileKind::Log])?)?;
-
-        Ok(read_entry(&target)?.unwrap_or_default())
+        read_lines(&self.located(store_path(path, &[FileKind::Log])?)?)
     }
 
     /// Where `path` is, once every entry on the way to it is a real
@@ -347,25 +328,6 @@ fn store_path<'a>(text: &'a str, kinds: &'static [FileKind]) -> Result<&'a str, 
 /// Whether `text` is within what a text file holds.
 fn fits(text: &str) -> bool {
     text.len() <= TEXT_FILE_KIB * 1_024
-}
-
-/// The bytes of the file at `target`, none when nothing is there; anything
-/// there but a file is refused.
-fn read_entry(target: &Path) -> Result<Option<Vec<u8>>, StorageError> {
-    match describe_entry(target) {
-        PathEntry::Absent => Ok(None),
-        PathEntry::File => read_file(target)
-            .map(Some)
-            .map_err(StorageError::read(target)),
-        PathEntry::Unreadable(source) => Err(StorageError::Read {
-            path: target.to_path_buf(),
-            source,
-        }),
-        PathEntry::Directory | PathEntry::Link | PathEntry::Other => Err(StorageError::NotReal {
-            path: target.to_path_buf(),
-            expected: EntryKind::File,
-        }),
-    }
 }
 
 /// The value `text` holds, once it is JSON within the limits.

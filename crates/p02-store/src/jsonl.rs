@@ -68,17 +68,21 @@ pub(crate) fn holds_a_line(bytes: &[u8]) -> bool {
     bytes.contains(&b'\n')
 }
 
-/// The bytes of the file of lines at `path`, none when no line was ever
-/// written to it.
-pub(crate) fn read_lines(path: &Path) -> Result<Vec<u8>, StorageError> {
+pub(crate) fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, StorageError> {
     match read_file(path) {
-        Ok(content) => Ok(content),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Ok(content) => Ok(Some(content)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(source) => Err(StorageError::Read {
             path: path.to_path_buf(),
             source,
         }),
     }
+}
+
+/// The bytes of the file of lines at `path`, none when no line was ever
+/// written to it.
+pub(crate) fn read_lines(path: &Path) -> Result<Vec<u8>, StorageError> {
+    Ok(read_if_present(path)?.unwrap_or_default())
 }
 
 /// What `read` makes of the file at `path`, and of what lies beside it, as
