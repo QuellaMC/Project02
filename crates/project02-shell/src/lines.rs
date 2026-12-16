@@ -51,8 +51,6 @@ impl Lines for Log {
     }
 }
 
-/// The daemon's console: both its streams cut into lines in `log`, and the
-/// address its out stream's first address line names sent on `address`.
 #[must_use]
 pub(crate) fn daemon_console(log: Log, address: Sender<String>) -> Console {
     Console::new(
@@ -61,9 +59,7 @@ pub(crate) fn daemon_console(log: Log, address: Sender<String>) -> Console {
     )
 }
 
-/// A stream cut into lines, each added to the log once its newline comes,
-/// since a write may end mid-line; the first line that says an address has
-/// it sent, once.
+/// An address line is never logged: it carries the token.
 struct LogStream {
     log: Log,
     pending: Vec<u8>,
@@ -88,13 +84,14 @@ impl Write for LogStream {
             let line: Vec<u8> = self.pending.drain(..=end).collect();
             let line = String::from_utf8_lossy(&line[..end]);
 
-            self.log.add(&line);
-
-            if let Some(url) = line.strip_prefix(ADDRESS_PREFIX)
-                && let Some(address) = self.address.take()
-            {
-                // The shell may have stopped waiting for it.
-                let _ = address.send(url.to_owned());
+            match line.strip_prefix(ADDRESS_PREFIX) {
+                Some(url) => {
+                    if let Some(address) = self.address.take() {
+                        // The shell may have stopped waiting for it.
+                        let _ = address.send(url.to_owned());
+                    }
+                }
+                None => self.log.add(&line),
             }
         }
 
@@ -115,7 +112,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_daemons_console_logs_each_line_whole_and_sends_the_first_address_once() {
+    fn the_daemons_console_logs_each_line_whole_but_no_address_and_sends_the_first_address_once() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("daemon.log");
         let (said, address) = mpsc::channel();
@@ -133,10 +130,7 @@ mod tests {
 
         assert_eq!(
             read_text_lossy(&path).unwrap(),
-            format!(
-                "Port 4310 was taken.\n{ADDRESS_PREFIX}http://127.0.0.1:4311/#token=abc\n\
-                 {ADDRESS_PREFIX}http://127.0.0.1:4312/#token=de\nStopping.\n"
-            )
+            "Port 4310 was taken.\nStopping.\n"
         );
         assert_eq!(
             address.try_iter().collect::<Vec<_>>(),

@@ -14,7 +14,6 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use p02_shared::{read_text_lossy, sentence};
-use project02::ADDRESS_PREFIX;
 use project02_shell::her_windows::{Area, HerWindow, Memory, Point, Remembered};
 use project02_shell::home;
 use project02_shell::run::{self, DAEMON_LOG, Running};
@@ -339,13 +338,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The last five lines of the log at `path`, where the daemon says why it
-/// ended. The address line is never why, and carries the token.
+/// ended.
 fn last_lines(path: &Path) -> String {
     let log = read_text_lossy(path).unwrap_or_default();
-    let lines: Vec<&str> = log
-        .lines()
-        .filter(|line| !line.starts_with(ADDRESS_PREFIX))
-        .collect();
+    let lines: Vec<&str> = log.lines().collect();
 
     lines[lines.len().saturating_sub(5)..].join("\n")
 }
@@ -516,12 +512,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_dialog_shows_the_logs_last_five_lines_and_never_the_address() {
+    fn the_dialog_shows_the_logs_last_five_lines() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join(DAEMON_LOG);
-        let address = format!("{ADDRESS_PREFIX}http://127.0.0.1:4310/#token=abc");
 
-        for line in ["one", "two", &address, "three", "four", "five", "six"] {
+        for line in ["one", "two", "three", "four", "five", "six"] {
             append_line(&path, line.as_bytes()).unwrap();
         }
 
