@@ -50,8 +50,14 @@ Everywhere else, the simplest thing that works:
   kind goes through one path; two paths doing one job are merged. The
   daemon keeps the hard parts, once: a client renders what it says and
   works nothing out.
-- **Code explains itself.** Names carry the _what_; a rare comment carries a
-  _why_ the code cannot show. No commented-out code, no type-level
+- **Code explains itself.** Names carry the _what_. A comment says only
+  what no reader could learn from the code: why it is this way and not the
+  obvious other, or an outside rule it obeys, in a sentence or two beside
+  its line. Never restate a name, type, signature or test title, narrate
+  steps, list a module's contents or tell its history, and write no
+  `# Errors` or `# Panics` sections. A change that makes a comment untrue
+  fixes or deletes it. An `#[expect]` reason says why in a few words, never
+  the text of the line below. No commented-out code, no type-level
   cleverness.
 - **No residue.** When something goes, its tests, fixtures and docs go with
   it.
