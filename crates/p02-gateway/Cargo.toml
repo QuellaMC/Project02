@@ -30,7 +30,6 @@ tower-service.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
-jsonschema.workspace = true
 p02-characters.workspace = true
 p02-plugins.workspace = true
 p02-role-model.workspace = true
