@@ -2,14 +2,13 @@
 //! when, written once under the catalog's lock as the chat is made; and
 //! `log.jsonl`, what happened in it, a line each in the order it happened,
 //! which only the writer holding its lease appends to. The directories are
-//! the catalog: one whose `chat.json` was never written is a make a crash
-//! interrupted, and no chat; a file there, or a directory whose record
-//! names another chat, a copy of that chat's directory, is none either; and
-//! a chat whose record cannot be used is left out, never followed. Reading
-//! a log folds its committed lines in order, skipping a line that is no
-//! line of a chat's, a message that is not numbered one past the one before
-//! it, and a read that does not advance its reader's or points past the
-//! last message.
+//! the catalog: one whose `chat.json` was never written is no chat; a file
+//! there, or a directory whose record names another chat, a copy of that
+//! chat's directory, is none either; and a chat whose record cannot be used
+//! is left out, never followed. Reading a log folds its committed lines in
+//! order, skipping a line that is no line of a chat's, a message that is
+//! not numbered one past the one before it, and a read that does not
+//! advance its reader's or points past the last message.
 
 use std::io;
 use std::num::NonZeroU64;
@@ -22,7 +21,7 @@ use p02_core::{
 };
 use p02_shared::{
     PathEntry, append_line, create_directories, describe_entry, list_directory, read_file,
-    remove_directory, write_file_atomically,
+    write_file_atomically,
 };
 use serde::{Deserialize, Serialize};
 
@@ -405,19 +404,12 @@ impl Home {
                 .map_err(StorageError::InvalidMembers)?;
 
             self.ensure()?;
-            self.write_chat(&chat, &write_file_atomically)?;
+            self.write_chat(&chat)?;
             Ok(chat)
         })
     }
 
-    /// Writes the record of `chat`, new, in a directory made for it, with
-    /// `write`; when the write fails the directory is taken back, so a make
-    /// that fails leaves nothing.
-    pub(crate) fn write_chat(
-        &self,
-        chat: &Conversation,
-        write: &dyn Fn(&Path, &[u8]) -> io::Result<()>,
-    ) -> Result<(), StorageError> {
+    fn write_chat(&self, chat: &Conversation) -> Result<(), StorageError> {
         let directory = self.chats_root().join(chat.id().as_str());
         let path = directory.join(CHAT_FILE);
         let mut content =
@@ -425,13 +417,7 @@ impl Home {
 
         content.push(b'\n');
         create_directories(&directory).map_err(StorageError::write(&directory))?;
-
-        if let Err(source) = write(&path, &content) {
-            remove_directory(&directory).map_err(StorageError::write(&directory))?;
-            return Err(StorageError::Write { path, source });
-        }
-
-        Ok(())
+        write_file_atomically(&path, &content).map_err(StorageError::write(path))
     }
 
     /// The chat `id`.

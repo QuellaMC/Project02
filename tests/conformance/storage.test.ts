@@ -269,7 +269,7 @@ it("storage.continuation: once its history outgrows the window the conversation 
   );
 });
 
-it('storage.continuation-writer-failure: a rotation whose new session cannot be given its writer leaves nothing of that session behind, neither its row nor its directory, so the thread stays where it was and the next completed turn rotates from there without a restart', async () => {
+it('storage.continuation-writer-failure: a rotation whose new session cannot be given its writer leaves no row of that session, so the thread stays where it was and the next completed turn rotates from there without a restart', async () => {
   const home = createHome({'config.json': rotatingEveryTurn});
   const daemon = await startDaemon(home, fixedReplies);
   const wire = wireOf(daemon);
@@ -302,10 +302,6 @@ it('storage.continuation-writer-failure: a rotation whose new session cannot be 
     basename(lockOf(locks, 'session-writer:mira.3').file),
   );
   expect(catalogOf(home, 'mira')).toEqual(segments(1, 2));
-  expect(readdirSync(join(data, 'turn-log')).sort()).toEqual([
-    ...segments(1, 2),
-    'sessions.jsonl',
-  ]);
   expect(await say('Three.', 'three')).toMatchObject({status: 'completed'});
   expect(catalogOf(home, 'mira')).toEqual(segments(1, 2, 3));
   expect(sessionLog(home, 'mira', 'mira.3')).toMatchObject([

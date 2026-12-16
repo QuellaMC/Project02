@@ -106,8 +106,8 @@ impl CharacterData {
 
     /// Makes the first session of her turn log, `<character>.1`, and hands
     /// back its writer: a session is listed and its writer taken under one
-    /// lock. When the writer cannot be taken, the row and the directory it
-    /// made are taken back before the error leaves.
+    /// lock. When the writer cannot be taken, the row is taken back before
+    /// the error leaves.
     ///
     /// # Errors
     ///
@@ -122,7 +122,7 @@ impl CharacterData {
                 return Err(StorageError::SessionExists(log.session_id().clone()));
             }
 
-            self.insert(catalog, log, &write_file_atomically)
+            self.insert(catalog, log)
         })
     }
 
@@ -130,8 +130,8 @@ impl CharacterData {
     /// log, and hands back its writer: the writer of `from` asks for it, so
     /// none comes after one still being written, and the number is chosen,
     /// the session listed and its writer taken under one lock. When the
-    /// writer cannot be taken, the row and the directory it made are taken
-    /// back before the error leaves.
+    /// writer cannot be taken, the row is taken back before the error
+    /// leaves.
     ///
     /// # Errors
     ///
@@ -147,7 +147,7 @@ impl CharacterData {
                 return Err(StorageError::NotLatestSegment(from.clone()));
             }
 
-            self.insert(catalog, log, &write_file_atomically)
+            self.insert(catalog, log)
         })
     }
 
@@ -170,7 +170,7 @@ impl CharacterData {
                 return Err(StorageError::SessionNotEmpty(id.clone()));
             }
 
-            self.rewrite(catalog, &write_file_atomically)?;
+            self.rewrite(catalog)?;
 
             for leftover in [RAW_EVENTS_FILE, FINDER_METADATA] {
                 let path = directory.join(leftover);
@@ -281,9 +281,9 @@ impl CharacterData {
     }
 
     /// Lists the session of `log` and makes its directory, or takes over one
-    /// an interrupted start left empty, then takes its writer. When the
-    /// rewrite fails, the directory it made is taken back; when the writer
-    /// cannot be taken, the row is taken back too, then that directory. No
+    /// an interrupted start left empty, then takes its writer. A listing
+    /// that fails leaves the directory it made, as an interrupted start
+    /// does; when the writer cannot be taken, the row is taken back, so no
     /// session is left listed that nobody writes, unless taking its row back
     /// fails as well, which leaves it listed and empty, as a crash before its
     /// first record would.
@@ -291,7 +291,6 @@ impl CharacterData {
         &self,
         catalog: &mut Catalog,
         log: SessionLog,
-        replace: &dyn Fn(&Path, &[u8]) -> io::Result<()>,
     ) -> Result<SessionWriter, StorageError> {
         let id = log.session_id().clone();
         let sessions_root = self.sessions_root();
@@ -303,50 +302,29 @@ impl CharacterData {
 
         create_directories(&sessions_root).map_err(StorageError::write(&sessions_root))?;
 
-        let made = match create_directory(&directory) {
-            Ok(()) => true,
+        match create_directory(&directory) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 check_session_directory(&directory)?;
-                false
             }
-            Err(source) => {
-                return Err(StorageError::Write {
-                    path: directory,
-                    source,
-                });
-            }
-        };
+            made => made.map_err(StorageError::write(&directory))?,
+        }
+
         let entry = SessionEntry {
             session_id: id.clone(),
             created_at: Timestamp::now(),
         };
 
         catalog.insert(id.clone(), entry);
+        self.rewrite(catalog)?;
 
-        let failure = match self.rewrite(catalog, replace) {
-            Err(error) => error,
-            Ok(()) => match log.writer() {
-                Ok(writer) => return Ok(writer),
-                Err(error) => {
-                    catalog.remove(&id);
-                    self.rewrite(catalog, replace)?;
-                    error
-                }
-            },
-        };
-
-        if made {
-            remove_directory(&directory).map_err(StorageError::write(&directory))?;
-        }
-
-        Err(failure)
+        log.writer().or_else(|error| {
+            catalog.remove(&id);
+            self.rewrite(catalog)?;
+            Err(error)
+        })
     }
 
-    fn rewrite(
-        &self,
-        catalog: &Catalog,
-        replace: &dyn Fn(&Path, &[u8]) -> io::Result<()>,
-    ) -> Result<(), StorageError> {
+    fn rewrite(&self, catalog: &Catalog) -> Result<(), StorageError> {
         let mut content = Vec::new();
 
         for row in catalog.values() {
@@ -357,7 +335,7 @@ impl CharacterData {
 
         let path = self.catalog_path();
 
-        replace(&path, &content).map_err(StorageError::write(&path))
+        write_file_atomically(&path, &content).map_err(StorageError::write(path))
     }
 }
 
@@ -433,120 +411,4 @@ pub(crate) fn holds_evidence(directory: &Path) -> Result<bool, StorageError> {
     }
 
     Ok(false)
-}
-
-#[cfg(test)]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test reads the files the store wrote, and puts a directory where one must fail"
-)]
-mod tests {
-    use p02_core::{Conversation, ConversationId, Member};
-    use p02_shared::{DanglingLinks, Identifier, canonical_path, temporary_target};
-
-    use super::*;
-    use crate::home::Home;
-
-    fn names_in(directory: &Path) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(directory)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-
-        names.sort();
-        names
-    }
-
-    #[cfg(unix)]
-    fn mode_of(path: &Path) -> u32 {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
-    }
-
-    /// No temporary is left beside a replaced file, also when its write
-    /// fails, and a failed catalog rewrite takes back the directory it made,
-    /// as a chat's failed make does.
-    #[test]
-    fn replaced_files_appear_whole_owner_only_and_a_failed_make_takes_its_directory_back() {
-        let directory = tempfile::tempdir().unwrap();
-        let home = Home::new(canonical_path(directory.path(), DanglingLinks::Keep).unwrap());
-        let mira = Identifier::new("mira").unwrap();
-        let data = CharacterData::ensure(&home, &mira).unwrap();
-        let members = vec![Member::character(mira), Member::local_user()];
-        let chat = home.ensure_chat(members.clone()).unwrap();
-        let first = data.create_session().unwrap();
-        let turn_log = data.sessions_root();
-        let chat_directory = home.chats_root().join(chat.id().as_str());
-        let replaced = [
-            home.root().join("schema.json"),
-            data.root().join("schema.json"),
-            data.catalog_path(),
-            chat_directory.join("chat.json"),
-        ];
-
-        assert_eq!(
-            std::fs::read_to_string(data.catalog_path()).unwrap(),
-            format!(
-                "{}\n",
-                serde_json::to_string(&data.session(first.session_id()).unwrap()).unwrap()
-            )
-        );
-        for path in &replaced {
-            assert!(
-                std::fs::read(path).unwrap().ends_with(b"}\n"),
-                "{}",
-                path.display()
-            );
-            #[cfg(unix)]
-            assert_eq!(mode_of(path), 0o600, "{}", path.display());
-        }
-        for directory in [home.root(), data.root(), &turn_log, &chat_directory] {
-            assert!(
-                names_in(directory)
-                    .iter()
-                    .all(|name| temporary_target(name.as_ref()).is_none()),
-                "{}",
-                directory.display()
-            );
-        }
-
-        let catalog = std::fs::read(data.catalog_path()).unwrap();
-        let next = data.session_log(&SessionId::new(
-            data.character().clone(),
-            NonZeroU64::new(2).unwrap(),
-        ));
-        let failed = data.with_catalog(|catalog| {
-            data.insert(catalog, next, &|_, _| {
-                Err(io::Error::new(
-                    io::ErrorKind::StorageFull,
-                    "the disk is full",
-                ))
-            })
-        });
-
-        assert_eq!(failed.unwrap_err().code(), "write_failed");
-        assert_eq!(std::fs::read(data.catalog_path()).unwrap(), catalog);
-        assert_eq!(
-            names_in(&turn_log),
-            [first.session_id().to_string(), "sessions.jsonl".to_owned()]
-        );
-
-        let unmade = Conversation::new(
-            ConversationId::new("conv_unmade").unwrap(),
-            members,
-            Timestamp::now(),
-        )
-        .unwrap();
-        let refused = home.write_chat(&unmade, &|_, _| {
-            Err(io::Error::new(
-                io::ErrorKind::StorageFull,
-                "the disk is full",
-            ))
-        });
-
-        assert_eq!(refused.unwrap_err().code(), "write_failed");
-        assert_eq!(names_in(&home.chats_root()), [chat.id().to_string()]);
-        first.release();
-    }
 }
