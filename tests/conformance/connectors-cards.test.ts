@@ -8,7 +8,13 @@ import {dataOf, frameOf, openEvents, type Events} from './harness/events.ts';
 import {configJson, createHome} from './harness/home.ts';
 import {asksForTone, reply, startModelServer} from './harness/model-server.ts';
 import {
+  alice,
+  bob,
+  homeBot,
   messageFrom,
+  miraAnswers,
+  miraBot,
+  pairedUsers,
   pressOn,
   startTelegramServer,
   type Account,
@@ -18,10 +24,6 @@ import {
 } from './harness/telegram-server.ts';
 import {converse, wireOf} from './harness/wire.ts';
 
-const homeBot = {token: '123456:home', id: 123456, username: 'home_bot'};
-const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
-const alice = {id: 4242, first_name: 'Alice'};
-const bob = {id: 5151, first_name: 'Bob', username: 'bob'};
 /** The stamp of a bot this connector does not run, which a pairing request may name. */
 const otherBot = 'telegram:other_bot';
 
@@ -48,9 +50,7 @@ function cardsHome(
       connectors: {
         telegram: {
           config: {
-            pairedUsers: Object.fromEntries(
-              paired.map(account => [String(account.id), account.first_name]),
-            ),
+            pairedUsers: pairedUsers(paired),
             ...(managementBot === undefined
               ? {}
               : {managementBotToken: managementBot.token}),
@@ -193,7 +193,7 @@ it("connectors.telegram-cards: a confirmation a bot's line raised is a card with
   const telegram = await startTelegramServer([miraBot]);
   const run = connector(['--store', home], telegram.env);
 
-  await run.printed('Telegram: @mira_bot answers for Mira.');
+  await run.printed(miraAnswers);
   model.answer(
     await asksForTone(wire, 'pirate'),
     reply('Arr.'),

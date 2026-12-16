@@ -9,6 +9,8 @@
 import type {IncomingMessage, ServerResponse} from 'node:http';
 import {text} from 'node:stream/consumers';
 
+import {frameOf, type Frame} from './events.ts';
+import {configJson, createHome} from './home.ts';
 import {served} from './server.ts';
 import {attachEvidence, observed} from './wait.ts';
 
@@ -454,4 +456,65 @@ function describeCall({token, method, body, at}: TelegramCall): string {
       ? [JSON.stringify(words.length > 80 ? `${words.slice(0, 80)}…` : words)]
       : []),
   ].join(' ');
+}
+
+export const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
+export const homeBot = {token: '123456:home', id: 123456, username: 'home_bot'};
+export const alice = {id: 4242, first_name: 'Alice'};
+export const bob = {id: 5151, first_name: 'Bob', username: 'bob'};
+export const miraAnswers = 'Telegram: @mira_bot answers for Mira.';
+export const miraOn = {
+  target: {scope: 'character', characterId: 'mira'},
+  username: 'mira_bot',
+  state: 'on',
+};
+
+export function pairedUsers(
+  accounts: readonly Account[],
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    accounts.map(account => [String(account.id), account.first_name]),
+  );
+}
+
+export function homeSettings(
+  paired: readonly Account[],
+  model?: {readonly settings: object},
+): string {
+  return configJson({
+    ...(model === undefined ? {} : {project02: model.settings}),
+    connectors: {telegram: {config: {pairedUsers: pairedUsers(paired)}}},
+  });
+}
+
+export function telegramHome(
+  paired: readonly Account[],
+  model?: {readonly settings: object},
+): string {
+  return createHome({
+    'config.json': homeSettings(paired, model),
+    'character-data': {
+      mira: {
+        'config.json': configJson({
+          connectors: {telegram: {config: {botToken: miraBot.token}}},
+        }),
+      },
+    },
+  });
+}
+
+export function presence(
+  connected: boolean,
+  bots: readonly object[],
+): readonly object[] {
+  return [{id: 'telegram', connected, bots}];
+}
+
+export function botsChanged(
+  connected: boolean,
+  bots: readonly object[],
+): (frame: Frame) => boolean {
+  return frameOf('health_changed', {
+    health: {connectors: presence(connected, bots)},
+  });
 }

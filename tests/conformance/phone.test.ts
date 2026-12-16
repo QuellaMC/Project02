@@ -32,7 +32,12 @@ import {
   type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
-import {startTelegramServer} from './harness/telegram-server.ts';
+import {
+  botsChanged,
+  miraBot,
+  miraOn,
+  startTelegramServer,
+} from './harness/telegram-server.ts';
 import {
   conversationOf,
   converse,
@@ -1111,7 +1116,6 @@ it("phone.read-refused: a read is refused in a sentence for a conversation the h
 });
 
 it('phone.telegram: her phone lists Messages first, and Telegram beside it before the Clock only while her bot is on, both the apps she and the person write to each other in', async () => {
-  const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
   const home = createHome({
     'character-data': {
       mira: {
@@ -1132,10 +1136,6 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
         }[];
       }
     ).apps.map(app => [app.id, app.messaging]);
-  const telegram = (connected: boolean, bots: readonly object[]) =>
-    frameOf('health_changed', {
-      health: {connectors: [{id: 'telegram', connected, bots}]},
-    });
 
   expect(await apps()).toEqual([
     ['messages', true],
@@ -1149,11 +1149,7 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
     (await startTelegramServer([miraBot])).env,
   );
 
-  await events.next(
-    telegram(true, [
-      {target: {scope: 'character', characterId: 'mira'}, state: 'on'},
-    ]),
-  );
+  await events.next(botsChanged(true, [miraOn]));
   expect(await apps()).toEqual([
     ['messages', true],
     ['telegram', true],
@@ -1163,7 +1159,7 @@ it('phone.telegram: her phone lists Messages first, and Telegram beside it befor
   ]);
 
   await run.stop();
-  await events.next(telegram(false, []));
+  await events.next(botsChanged(false, []));
   expect(await apps()).toEqual([
     ['messages', true],
     ['clock', false],

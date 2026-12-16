@@ -28,7 +28,13 @@ import {
   responded,
   replying,
 } from '../conformance/harness/responses.ts';
-import {startTelegramServer} from '../conformance/harness/telegram-server.ts';
+import {
+  alice,
+  bob,
+  miraBot,
+  pairedUsers,
+  startTelegramServer,
+} from '../conformance/harness/telegram-server.ts';
 import {wireOf} from '../conformance/harness/wire.ts';
 import {herSettings, test} from './fixture.ts';
 
@@ -1090,10 +1096,9 @@ test('page.settings-memory: Kept At shows only the boxes of the place chosen; sw
 test('page.settings-telegram: the page says when Telegram is not running; a token pasted for her bot shows the name Telegram gave it and is never shown back, one Telegram refuses is said so, and two paired accounts removed one right after the other are both gone', async ({
   page,
 }) => {
-  const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
   const {home, daemon} = await miraHome({
     connectors: {
-      telegram: {config: {pairedUsers: {'4242': 'Alice', '5151': 'Bob'}}},
+      telegram: {config: {pairedUsers: pairedUsers([alice, bob])}},
     },
   });
   const notRunning = page.getByText("Telegram isn't running.", {exact: false});

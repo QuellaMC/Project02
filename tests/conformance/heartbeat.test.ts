@@ -36,7 +36,16 @@ import {
   visibleReply,
   type ModelServer,
 } from './harness/model-server.ts';
-import {messageFrom, startTelegramServer} from './harness/telegram-server.ts';
+import {
+  alice,
+  bob,
+  botsChanged,
+  homeSettings,
+  messageFrom,
+  miraBot,
+  miraOn,
+  startTelegramServer,
+} from './harness/telegram-server.ts';
 import {
   changeConfig,
   conversationOf,
@@ -622,28 +631,9 @@ it('heartbeat.not-before-met: a character whose chat was never opened has no mom
 });
 
 it('heartbeat.telegram: a message of her own that names no app goes in the app the person last wrote in, Telegram, to every paired chat; a moment in which she says nothing sends Telegram nothing, not even typing', async () => {
-  const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
-  const [alice, bob] = [
-    {id: 4242, first_name: 'Alice'},
-    {id: 5151, first_name: 'Bob'},
-  ];
   const model = await startModelServer();
   const home = createHome({
-    'config.json': configJson({
-      project02: model.settings,
-      connectors: {
-        telegram: {
-          config: {
-            pairedUsers: Object.fromEntries(
-              [alice, bob].map(account => [
-                String(account.id),
-                account.first_name,
-              ]),
-            ),
-          },
-        },
-      },
-    }),
+    'config.json': homeSettings([alice, bob], model),
     'character-data': {
       mira: {
         'config.json': configJson({
@@ -659,20 +649,7 @@ it('heartbeat.telegram: a message of her own that names no app goes in the app t
   const telegram = await startTelegramServer([miraBot]);
 
   connector(['--store', home], telegram.env);
-  await events.next(
-    frameOf('health_changed', {
-      health: {
-        connectors: [
-          {
-            id: 'telegram',
-            bots: [
-              {target: {scope: 'character', characterId: 'mira'}, state: 'on'},
-            ],
-          },
-        ],
-      },
-    }),
-  );
+  await events.next(botsChanged(true, [miraOn]));
   // Alice writes in Telegram; a heartbeat after, her first moment is a
   // thought of her own, her second a message.
   model.answer(reply('Tea first.'), reply('I wonder how they are.'), {

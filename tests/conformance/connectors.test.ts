@@ -4,14 +4,16 @@ import {expect, it, onTestFinished} from 'vitest';
 
 import {connector, startDaemon} from './harness/daemon.ts';
 import {characterJson, configJson, createHome} from './harness/home.ts';
-import {messageFrom, startTelegramServer} from './harness/telegram-server.ts';
+import {
+  bob,
+  homeBot,
+  messageFrom,
+  miraAnswers,
+  miraBot,
+  startTelegramServer,
+} from './harness/telegram-server.ts';
 import {within} from './harness/wait.ts';
 import {saveConfig, wireOf} from './harness/wire.ts';
-
-const homeBot = {token: '123456:home', id: 123456, username: 'home_bot'};
-const miraBot = {token: '987654:mira', id: 987654, username: 'mira_bot'};
-const bob = {id: 5151, first_name: 'Bob', username: 'bob'};
-const miraAnswers = 'Telegram: @mira_bot answers for Mira.';
 
 /** A settings document's Telegram stanza holding these fields. */
 function telegramSettings(config: object): object {
