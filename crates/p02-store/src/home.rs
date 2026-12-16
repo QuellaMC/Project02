@@ -3,7 +3,6 @@
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use p02_characters::{HOME_PACKAGES, HOME_WORLDS};
 use p02_core::Timestamp;
@@ -18,7 +17,7 @@ use crate::layout::{
     CHARACTER_DATA_DIRECTORY, CHATS_DIRECTORY, CONFIG_FILE, EntryKind, LOCKS_DIRECTORY,
     SCHEMA_FILE, WORLD_DATA_DIRECTORY,
 };
-use crate::lock::{Lease, Resource, acquire};
+use crate::lock::{Resource, acquire};
 use crate::marker::{self, Marker, Scope};
 
 /// A home, spelled from its canonical root: every path below it is made
@@ -79,37 +78,35 @@ impl Home {
         }
     }
 
-    /// Holds `documents` for their holder to read and replace: every writer
-    /// of a settings document holds its lock, and one that reads a document
-    /// to write another holds both. The locks live in the home's own
-    /// `.locks`, so a character's overlay is held before her data directory
-    /// exists. A lock another holds is waited for while it changes hands,
-    /// and given up after `wait` without a change.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::Busy`] when a lock is not had in time, or
-    /// [`StorageError::Write`] when the lock file cannot be made.
-    pub fn lock_settings(
+    /// Every writer of a settings document holds its lock, and one that
+    /// reads a document to write another holds both. The locks live in the
+    /// home's own `.locks`, so a character's overlay is held before her
+    /// data directory exists.
+    pub fn with_settings<T>(
         &self,
         documents: &[SettingsDocument<'_>],
-        wait: Duration,
-    ) -> Result<Lease, StorageError> {
+        work: impl FnOnce() -> T,
+    ) -> Result<T, StorageError> {
+        self.check()?;
+
         let paths: Vec<PathBuf> = documents
             .iter()
             .map(|document| self.settings_path(*document))
             .collect();
         let resources: Vec<Resource<'_>> = paths
             .iter()
-            .map(|path| Resource::SettingsDocument { path, wait })
+            .map(|path| Resource::SettingsDocument(path))
             .collect();
         let root = self.locks_root();
         let targets: Vec<(&Path, &Resource<'_>)> = resources
             .iter()
             .map(|resource| (root.as_path(), resource))
             .collect();
+        let lease = acquire(&targets)?;
+        let done = work();
 
-        acquire(&targets)
+        lease.release();
+        Ok(done)
     }
 
     /// Refuses, writing nothing, a folder that is no home and could not be

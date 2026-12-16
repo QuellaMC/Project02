@@ -1420,13 +1420,8 @@ fn assemble(
         ));
     }
 
-    let data = materialize(
-        &world.home,
-        &world.sections,
-        definition,
-        world.durations.settings_lock,
-    )
-    .map_err(|error| unmaterialized(id, error))?;
+    let data = materialize(&world.home, &world.sections, definition)
+        .map_err(|error| unmaterialized(id, error))?;
     let calendar = calendar_of(world, Some(&settings))?;
     let signed_in = plan_sign_in(world, settings.host());
     let keeper = settings.host().keeper().map(|own| {

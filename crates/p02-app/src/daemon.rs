@@ -105,12 +105,6 @@ pub struct Durations {
     /// How long the model may say nothing; the provider's own bound when
     /// none.
     pub model_silence: Option<Duration>,
-    /// How long a settings document's lock is waited for while its holder
-    /// makes no progress, the wait starting again whenever it changes
-    /// hands: as long as the store waits out a short guarded write, since
-    /// characters start together and one's first start on a loaded disk
-    /// holds the home's lock a while.
-    pub settings_lock: Duration,
     /// How long an event stream stays silent before it pings, to say it is
     /// alive, so that a client's own timeout never takes a quiet stream for
     /// a dead one.
@@ -131,7 +125,6 @@ impl Default for Durations {
             confirmation: Duration::from_mins(5),
             pairing: Duration::from_hours(1),
             model_silence: None,
-            settings_lock: Duration::from_secs(10),
             ping: Duration::from_secs(15),
             grace: Duration::from_secs(2),
             minute: Duration::from_mins(1),
@@ -663,7 +656,6 @@ impl Daemon {
             &world.sections,
             &discover(world.home.root()),
             change,
-            world.durations.settings_lock,
         );
 
         if matches!(outcome, ChangeOutcome::Applied { .. }) {

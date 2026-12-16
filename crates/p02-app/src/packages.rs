@@ -68,27 +68,23 @@ impl Daemon {
         let id = offered.character.profile.id.clone();
         let added = world
             .home
-            .with_package(
-                &id,
-                world.durations.settings_lock,
-                |package| match standing(world, &offered.character) {
-                    Err(message) => refused(AddCharacterRefusal::Invalid, message),
-                    Ok(Standing::BuiltIn) => refused(
-                        AddCharacterRefusal::BuiltIn,
-                        "This character comes with the app, so a file cannot add or change her."
-                            .to_owned(),
-                    ),
-                    Ok(standing) => match package.write(&offered) {
-                        Ok(()) if standing == Standing::New => AddCharacterOutcome::Added {
-                            character_id: id.clone(),
-                        },
-                        Ok(()) => AddCharacterOutcome::Updated {
-                            character_id: id.clone(),
-                        },
-                        Err(error) => AddCharacterOutcome::Failed(storage_failure(&error)),
+            .with_package(&id, |package| match standing(world, &offered.character) {
+                Err(message) => refused(AddCharacterRefusal::Invalid, message),
+                Ok(Standing::BuiltIn) => refused(
+                    AddCharacterRefusal::BuiltIn,
+                    "This character comes with the app, so a file cannot add or change her."
+                        .to_owned(),
+                ),
+                Ok(standing) => match package.write(&offered) {
+                    Ok(()) if standing == Standing::New => AddCharacterOutcome::Added {
+                        character_id: id.clone(),
                     },
+                    Ok(()) => AddCharacterOutcome::Updated {
+                        character_id: id.clone(),
+                    },
+                    Err(error) => AddCharacterOutcome::Failed(storage_failure(&error)),
                 },
-            )
+            })
             .unwrap_or_else(|error| AddCharacterOutcome::Failed(storage_failure(&error)));
 
         match added {
@@ -118,7 +114,7 @@ impl Daemon {
         };
         let removed = world
             .home
-            .with_package(&id, world.durations.settings_lock, |package| {
+            .with_package(&id, |package| {
                 if discover(world.home.root()).find(id.as_str()).is_err() {
                     unknown()
                 } else if is_bundled(&id) {

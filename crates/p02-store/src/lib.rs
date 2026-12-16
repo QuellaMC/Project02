@@ -35,7 +35,6 @@ pub use history::ConversationHistory;
 pub use home::{Home, SettingsDocument};
 pub use jsonl::SkippedLines;
 pub use layout::EntryKind;
-pub use lock::Lease;
 pub use log::{SessionLog, SessionWriter};
 pub use marker::{MarkerProblem, Scope};
 pub use packages::HeldPackage;

@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use p02_characters::{CharacterDefinition, Discovery, discover};
 use p02_config::{Resolution, Sections, apply_change, config_view, connector_config_view};
@@ -11,9 +10,6 @@ use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
 pub(crate) const VERSION: &str = "project02.config.v2";
-
-/// Long enough that a test's own writers never give up on each other.
-pub(crate) const WAIT: Duration = Duration::from_secs(10);
 
 pub(crate) fn id(text: &str) -> Identifier {
     Identifier::new(text).unwrap()
@@ -275,7 +271,7 @@ impl World {
 
         let change: ConfigChange = serde_json::from_value(Value::Object(change)).unwrap();
 
-        apply_change(&self.home, &self.sections, &self.discovery(), &change, WAIT)
+        apply_change(&self.home, &self.sections, &self.discovery(), &change)
     }
 
     pub(crate) fn change(&self, target: &ConfigTarget, operation: Value) -> ChangeOutcome {

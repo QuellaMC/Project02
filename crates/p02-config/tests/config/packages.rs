@@ -3,7 +3,7 @@ use p02_store::CharacterData;
 use p02_wire::Code;
 use serde_json::{Value, json};
 
-use crate::support::{WAIT, World, document, id, manifest, of, plugins, section, tree};
+use crate::support::{World, document, id, manifest, of, plugins, section, tree};
 
 fn overlay_of(world: &World, character: &str) -> Value {
     serde_json::from_slice(&std::fs::read(world.overlay(character)).unwrap()).unwrap()
@@ -20,12 +20,7 @@ fn skipped(world: &World, character: &str) -> Vec<String> {
 }
 
 fn start(world: &World, character: &str) -> Result<CharacterData, MaterializeError> {
-    materialize(
-        &world.home,
-        &world.sections,
-        &world.character(character),
-        WAIT,
-    )
+    materialize(&world.home, &world.sections, &world.character(character))
 }
 
 #[test]

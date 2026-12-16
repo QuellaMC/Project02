@@ -51,15 +51,7 @@ pub(crate) async fn run(
         Err(error) => return failed(console, &error),
     };
 
-    match consent::ensure_store(
-        &home,
-        flags.init,
-        switches.durations.settings_lock,
-        &stop,
-        console,
-    )
-    .await
-    {
+    match consent::ensure_store(&home, flags.init, &stop, console).await {
         Ok(()) => {}
         Err(Unconsented::Declined(refusal)) => return console.failed(&refusal),
         Err(Unconsented::Unmade(error)) => return failed(console, &error),

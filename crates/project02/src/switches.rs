@@ -258,7 +258,6 @@ mod tests {
                 confirmation: ms(1),
                 pairing: ms(2),
                 model_silence: Some(ms(3)),
-                settings_lock: Durations::default().settings_lock,
                 ping: ms(4),
                 grace: Durations::default().grace,
                 minute: ms(5),

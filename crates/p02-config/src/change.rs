@@ -3,7 +3,6 @@
 //! document, and written whole.
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use p02_characters::{CharacterDefinition, Discovery};
 use p02_contracts::ConfigField;
@@ -19,26 +18,23 @@ use crate::materialize::merged_overlay;
 use crate::resolve::{Layers, Overlay, Written, WrittenOverlay, target_fingerprint};
 use crate::transaction::{settle, with_character, with_home, write};
 
-/// Makes `change`, waiting for a document another writer holds as long as
-/// `wait` while it changes hands. The fingerprint presented is the
-/// target's: a secret's presence counts in it, its value never, so two
-/// people replacing one secret at once both succeed and the later value
-/// stands. A change is refused for its own faults alone, never for
-/// something else its documents hold. A refused change writes nothing, and
-/// makes no data directory for a character who has none; a character's
-/// first change makes hers, as her first start does, and is made in her
-/// settings as her view shows them, with her package's settings merged in
-/// while they are still to be, as her start merges them, so her start
-/// finds nothing left to merge. What a running
-/// character does about it is the runtime's to judge, by comparing what
-/// she would now run on with what she runs on.
+/// The fingerprint presented is the target's: a secret's presence counts in
+/// it, its value never, so two people replacing one secret at once both
+/// succeed and the later value stands. A change is refused for its own
+/// faults alone, never for something else its documents hold. A refused
+/// change writes nothing, and makes no data directory for a character who
+/// has none; a character's first change makes hers, as her first start
+/// does, and is made in her settings as her view shows them, with her
+/// package's settings merged in while they are still to be, as her start
+/// merges them, so her start finds nothing left to merge. What a running
+/// character does about it is the runtime's to judge, by comparing what she
+/// would now run on with what she runs on.
 #[must_use]
 pub fn apply_change(
     home: &Home,
     sections: &Sections,
     discovery: &Discovery,
     change: &ConfigChange,
-    wait: Duration,
 ) -> ChangeOutcome {
     let (character, edit) = match admitted(sections, discovery, change) {
         Ok(admitted) => admitted,
@@ -46,10 +42,10 @@ pub fn apply_change(
     };
     let expected = change.expected_fingerprint.as_str();
     let committed = match character {
-        None => with_home(home, wait, |written| {
+        None => with_home(home, |written| {
             commit(home, sections, Loaded::home(written), &edit, expected)
         }),
-        Some(character) => with_character(home, &character.profile.id, wait, |written, overlay| {
+        Some(character) => with_character(home, &character.profile.id, |written, overlay| {
             commit(
                 home,
                 sections,
@@ -68,13 +64,8 @@ pub fn apply_change(
 /// Writes the home's document as a new home holds it, naming its version
 /// and nothing else, unless a file is already there: whatever one holds,
 /// it is the person's and stays as it is.
-///
-/// # Errors
-///
-/// [`StorageError`] when the store refuses the home, its document's lock
-/// is not had within `wait`, or the write fails.
-pub fn create_home_document(home: &Home, wait: Duration) -> Result<(), StorageError> {
-    with_home(home, wait, |written| match written.read {
+pub fn create_home_document(home: &Home) -> Result<(), StorageError> {
+    with_home(home, |written| match written.read {
         Read::Absent => write(&written.path, Document::empty().raw()),
         Read::Unreadable(_) | Read::Document(_) => Ok(()),
     })

@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Duration;
 
 use p02_shared::{Identifier, json_document, write_file_atomically};
 use p02_store::{CharacterData, Home, SettingsDocument, StorageError};
@@ -9,41 +8,20 @@ use crate::resolve::{Overlay, Written, WrittenOverlay};
 
 pub(crate) fn with_home<T>(
     home: &Home,
-    wait: Duration,
     work: impl FnOnce(Written) -> Result<T, StorageError>,
 ) -> Result<T, StorageError> {
-    locked(home, &[SettingsDocument::Home], wait, || {
-        work(Written::read(home)?)
-    })
+    home.with_settings(&[SettingsDocument::Home], || work(Written::read(home)?))?
 }
 
 pub(crate) fn with_character<T>(
     home: &Home,
     character: &Identifier,
-    wait: Duration,
     work: impl FnOnce(Written, WrittenOverlay) -> Result<T, StorageError>,
 ) -> Result<T, StorageError> {
-    locked(
-        home,
+    home.with_settings(
         &[SettingsDocument::Home, SettingsDocument::Overlay(character)],
-        wait,
         || work(Written::read(home)?, WrittenOverlay::read(home, character)?),
-    )
-}
-
-fn locked<T>(
-    home: &Home,
-    documents: &[SettingsDocument<'_>],
-    wait: Duration,
-    work: impl FnOnce() -> Result<T, StorageError>,
-) -> Result<T, StorageError> {
-    home.check()?;
-
-    let lease = home.lock_settings(documents, wait)?;
-    let result = work();
-
-    lease.release();
-    result
+    )?
 }
 
 /// The caller holds the lock of the document at `path`, and for a
