@@ -12,8 +12,8 @@ mod transport;
 pub use anthropic::AnthropicSettings;
 pub use nvidia::NvidiaSettings;
 pub use prompt::{
-    Opening, Person, Recollection, line_heading_of, newest_turns_within, select_history_window,
-    summarizer_instructions, today_note,
+    Opening, Person, Recollection, date, line_heading_of, newest_turns_within,
+    select_history_window, summarizer_instructions, today_note,
 };
 pub use responses::{ChatgptSettings, OpenaiSettings, PlanAccess, PlanSignIn};
 pub use rounds::{ModelRound, Reply, Rounds, RoutedToolCall, TurnInput, TurnOutcome, TurnSink};

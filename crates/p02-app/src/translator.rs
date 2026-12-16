@@ -7,7 +7,6 @@
 //! or hers into theirs, and its answer comes to a translation of each, or
 //! why none came.
 
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use p02_config::{HostSettings, TranslationWord};
@@ -19,9 +18,6 @@ use serde_json::Value;
 
 use crate::character::{plan_sign_in, translator};
 use crate::daemon::Daemon;
-
-/// The most a translation is asked to hold.
-const MAX_OUTPUT_CHARS: NonZeroUsize = NonZeroUsize::new(16_384).expect("16,384 is not zero");
 
 /// How much of a message the translator reads for context.
 const CONTEXT_CHARS: usize = 500;
@@ -376,7 +372,6 @@ impl Between {
                 .chain([format!("The words to translate:\n\n{listed}")])
                 .collect::<Vec<_>>()
                 .join("\n\n"),
-            max_output_chars: MAX_OUTPUT_CHARS,
         }
     }
 
@@ -413,7 +408,6 @@ impl Between {
         TextCompletionRequest {
             instructions: paragraphs.join("\n\n"),
             input,
-            max_output_chars: MAX_OUTPUT_CHARS,
         }
     }
 
@@ -540,7 +534,7 @@ pub(crate) fn array_in(answer: TextCompletion, unlisted: &str) -> Result<Vec<Val
 
 #[cfg(test)]
 mod tests {
-    use p02_contracts::ProviderName;
+    use p02_contracts::RoleModelProvider;
 
     use super::*;
 
@@ -607,13 +601,7 @@ mod tests {
         .join("\n\n")
     }
 
-    /// A line is asked for in her language by her tag, after the messages
-    /// before it, none in a conversation's first; her message in the
-    /// language of the person's newest message, which the request quotes,
-    /// or in English while they never wrote; each whole, of at most 16,384
-    /// characters. Each message is under the name of whose it is, whatever
-    /// name it was said under, and a person who has chosen no name is
-    /// called User, not the name that would read as the translator itself.
+    /// A person with no name is called User: "You" would read as the translator itself.
     #[test]
     fn a_request_says_into_which_language_after_what_word_for_word() {
         let (line, answer) = (text("Tea?\nNow?"), text("いただきます。"));
@@ -632,7 +620,6 @@ mod tests {
                     &[]
                 ),
                 input: "The message to translate, from Sam:\n\nTea?\nNow?".to_owned(),
-                max_output_chars: NonZeroUsize::new(16_384).unwrap(),
             }
         );
         assert_eq!(
@@ -763,7 +750,7 @@ mod tests {
         let written = text("お茶？");
         let completed = |text: &str| TextCompletion::Completed {
             text: text.to_owned(),
-            provider: ProviderName::Nvidia,
+            provider: RoleModelProvider::Nvidia,
             model: None,
         };
 
@@ -804,7 +791,7 @@ mod tests {
     fn an_answer_for_words_is_the_list_it_holds_of_a_translation_of_each() {
         let completed = |text: &str| TextCompletion::Completed {
             text: text.to_owned(),
-            provider: ProviderName::Nvidia,
+            provider: RoleModelProvider::Nvidia,
             model: None,
         };
         let answered = |text: &str| listed(completed(text), 2);

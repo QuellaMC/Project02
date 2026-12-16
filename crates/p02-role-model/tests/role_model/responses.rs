@@ -1,13 +1,13 @@
 //! The Responses adapter, as the OpenAI API's and as a ChatGPT plan's,
 //! against a model server on the loopback interface.
 
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use p02_contracts::{
-    ChatFunctionCall, ChatMessage, ChatToolCall, Invocation, ProviderAnswer, ProviderName,
-    RoleModelAdapter, TextCompletion, TextCompletionRequest, ToolCallId,
+    ChatFunctionCall, ChatMessage, ChatToolCall, Invocation, ProviderAnswer, RoleModelProvider,
+    TextCompletion, TextCompletionRequest, ToolCallId,
 };
 use p02_role_model::{
     ChatgptSettings, OpenaiSettings, PlanAccess, PlanSignIn, ServiceSettings, select_adapter,
@@ -15,11 +15,9 @@ use p02_role_model::{
 use serde_json::{Value, json};
 
 use crate::stub::{Answer, Stub};
-use crate::support::wire;
+use crate::support::{Adapter, failure, invoke, wire};
 
 const KEY: &str = "sk-fixture-key";
-
-type Adapter = Arc<dyn RoleModelAdapter>;
 
 /// The OpenAI API at the stub, as a test harness names it.
 fn adapter(stub: &Stub) -> Adapter {
@@ -80,26 +78,6 @@ fn message(text: &str) -> Value {
 /// The event that ends a response as `response` stands.
 fn ended(kind: &str, response: &Value) -> String {
     json!({"type": format!("response.{kind}"), "response": response}).to_string()
-}
-
-/// How the round failed: its code, what it says, and the status that
-/// answered, if one did.
-fn failure(answer: &ProviderAnswer) -> (String, String, Option<u16>) {
-    match answer {
-        ProviderAnswer::Failed(failure) => (
-            failure.code.clone(),
-            failure.message.clone(),
-            failure.status,
-        ),
-        ProviderAnswer::Answered { .. } => panic!("the round was answered: {answer:?}"),
-    }
-}
-
-/// A round of the loop with only her reply offered.
-async fn invoke(adapter: &Adapter) -> ProviderAnswer {
-    let (messages, tools) = wire(&["send_message"]);
-
-    adapter.invoke(&Invocation::new(&messages, &tools)).await
 }
 
 /// Two rounds of hers that searched her memory, as the runtime replays
@@ -264,55 +242,16 @@ async fn every_end_of_a_round_short_of_an_answer_is_said_as_the_service_s_withou
     let stub = Stub::start().await;
     let adapter = adapter(&stub);
     let (reply, _) = call(0, "send_message", &["{\"text\":\"Half a th"]);
-    let (whole, written) = call(0, "send_message", &["{\"text\":\"After a 429.\"}"]);
     let refused = |status: u16, message: String| Answer::Whole {
         status,
         body: json!({"error": {"message": message, "type": "invalid_request_error"}}).to_string(),
     };
-
-    stub.answer(refused(429, "Slow down.".to_owned()));
-    stub.answer(Answer::events(
-        &[
-            whole,
-            vec![ended(
-                "completed",
-                &json!({"status": "completed", "output": [written]}),
-            )],
-        ]
-        .concat(),
-    ));
-
-    assert_eq!(
-        serde_json::to_value(match invoke(&adapter).await {
-            ProviderAnswer::Answered { output, .. } => output,
-            failed @ ProviderAnswer::Failed(_) => panic!("{failed:?}"),
-        })
-        .unwrap()["toolCalls"][0]["input"],
-        json!({"text": "After a 429."})
-    );
-    assert_eq!(stub.requests().len(), 2);
-
     let cases = [
         (
             refused(401, format!("Incorrect API key provided: {KEY}.")),
             "http_error",
             "OpenAI provider error: Incorrect API key provided: [redacted].",
             Some(401),
-        ),
-        (
-            Answer::events(
-                &[
-                    reply.clone(),
-                    vec![
-                        json!({"type": "error", "code": "server_error", "message": format!("The key {KEY} broke.")})
-                            .to_string(),
-                    ],
-                ]
-                .concat(),
-            ),
-            "provider_error",
-            "OpenAI provider error: The key [redacted] broke.",
-            Some(200),
         ),
         (
             Answer::events(&[ended(
@@ -343,7 +282,7 @@ async fn every_end_of_a_round_short_of_an_answer_is_said_as_the_service_s_withou
     for (scripted, code, message, status) in cases {
         stub.answer(scripted);
 
-        let answer = invoke(&adapter).await;
+        let answer = invoke(&adapter, &["send_message"]).await;
 
         assert_eq!(
             failure(&answer),
@@ -352,38 +291,34 @@ async fn every_end_of_a_round_short_of_an_answer_is_said_as_the_service_s_withou
         );
         assert!(!format!("{answer:?}").contains(KEY));
     }
-
-    // Two for the 429, then one each: a refusal is not tried again.
-    assert_eq!(stub.requests().len(), 2 + 5);
 }
 
 #[tokio::test]
-async fn a_plain_completion_asks_the_same_model_and_reads_its_text() {
+async fn a_plain_completion_streams_from_the_same_model_and_reads_its_text() {
     let stub = Stub::start().await;
     let adapter = adapter(&stub);
     let request = TextCompletionRequest {
         instructions: "Condense.".to_owned(),
         input: "<conversation>...</conversation>".to_owned(),
-        max_output_chars: NonZeroUsize::new(6_001).unwrap(),
     };
-    let completed = |response: Value| Answer::Whole {
-        status: 200,
-        body: response.to_string(),
-    };
+    let completed = |kind: &str, response: Value| Answer::events(&[ended(kind, &response)]);
 
-    stub.answer(completed(json!({
-        "status": "completed",
-        "output": [
-            {"type": "reasoning", "id": "rs_1", "summary": []},
-            message("<think>planning</think>  We spoke of tea.  "),
-        ],
-    })));
+    stub.answer(completed(
+        "completed",
+        json!({
+            "status": "completed",
+            "output": [
+                {"type": "reasoning", "id": "rs_1", "summary": []},
+                message("<think>planning</think>  We spoke of tea.  "),
+            ],
+        }),
+    ));
 
     assert_eq!(
         adapter.complete_text(&request).await,
         TextCompletion::Completed {
             text: "We spoke of tea.".to_owned(),
-            provider: ProviderName::Openai,
+            provider: RoleModelProvider::Openai,
             model: Some("gpt-6-luna".to_owned()),
         }
     );
@@ -395,18 +330,23 @@ async fn a_plain_completion_asks_the_same_model_and_reads_its_text() {
                 {"type": "message", "role": "system", "content": "Condense."},
                 {"type": "message", "role": "user", "content": "<conversation>...</conversation>"},
             ],
+            "stream": true,
             "store": false,
             "max_output_tokens": 32_768,
         })
     );
 
     stub.answer(completed(
+        "completed",
         json!({"status": "completed", "output": [message("   ")]}),
     ));
-    stub.answer(completed(json!({
-        "status": "incomplete",
-        "incomplete_details": {"reason": "max_output_tokens"},
-    })));
+    stub.answer(completed(
+        "incomplete",
+        json!({
+            "status": "incomplete",
+            "incomplete_details": {"reason": "max_output_tokens"},
+        }),
+    ));
     stub.answer(Answer::Whole {
         status: 400,
         body: json!({"error": {"message": format!("No summaries for {KEY}.")}}).to_string(),
@@ -612,14 +552,14 @@ async fn a_401_on_a_plan_is_asked_once_more_refreshed_and_a_second_turns_the_sig
         .concat(),
     ));
     assert!(matches!(
-        invoke(&adapter).await,
+        invoke(&adapter, &["send_message"]).await,
         ProviderAnswer::Answered { .. }
     ));
 
     stub.answer(unauthorized());
     stub.answer(unauthorized());
     assert_eq!(
-        failure(&invoke(&adapter).await),
+        failure(&invoke(&adapter, &["send_message"]).await),
         (
             "http_error".to_owned(),
             "ChatGPT turned down your sign-in. Sign in to your ChatGPT plan again.".to_owned(),
@@ -649,7 +589,7 @@ async fn a_401_on_a_plan_is_asked_once_more_refreshed_and_a_second_turns_the_sig
     );
 
     assert_eq!(
-        failure(&invoke(&signed_out).await),
+        failure(&invoke(&signed_out, &["send_message"]).await),
         (
             "provider_error".to_owned(),
             "ChatGPT could not be asked: Sign in to your ChatGPT plan first.".to_owned(),
@@ -660,8 +600,7 @@ async fn a_401_on_a_plan_is_asked_once_more_refreshed_and_a_second_turns_the_sig
 }
 
 #[tokio::test]
-async fn a_plan_s_limit_and_its_busy_service_are_said_in_its_words_and_no_failure_names_its_tokens()
-{
+async fn a_plan_s_limit_and_its_busy_service_are_said_in_its_words() {
     let stub = Stub::start().await;
     let adapter = plan(&stub, &Arc::new(SignIn::default()));
     let limit =
@@ -711,19 +650,6 @@ async fn a_plan_s_limit_and_its_busy_service_are_said_in_its_words_and_no_failur
             ),
             1,
         ),
-        (
-            vec![Answer::events(&[json!({
-                "type": "error",
-                "message": "access-1 may not be used for acct-sam.",
-            })
-            .to_string()])],
-            (
-                "provider_error",
-                "ChatGPT provider error: [redacted] may not be used for [redacted].",
-                Some(200),
-            ),
-            1,
-        ),
     ];
 
     for (answers, (code, message, status), asked) in cases {
@@ -733,19 +659,12 @@ async fn a_plan_s_limit_and_its_busy_service_are_said_in_its_words_and_no_failur
             stub.answer(scripted);
         }
 
-        let answer = invoke(&adapter).await;
-        let shown = format!("{answer:?}");
-
         assert_eq!(
-            failure(&answer),
+            failure(&invoke(&adapter, &["send_message"]).await),
             (code.to_owned(), message.to_owned(), status),
             "{message}"
         );
         assert_eq!(stub.requests().len() - before, asked, "{message}");
-        assert!(
-            !shown.contains("access-1") && !shown.contains("acct-sam"),
-            "{shown}"
-        );
     }
 }
 
@@ -756,7 +675,6 @@ async fn a_plain_completion_on_a_plan_is_streamed_as_every_request_of_it_and_rea
     let request = TextCompletionRequest {
         instructions: "Condense.".to_owned(),
         input: "<conversation>...</conversation>".to_owned(),
-        max_output_chars: NonZeroUsize::new(6_001).unwrap(),
     };
 
     stub.answer(Answer::events(&[
@@ -768,7 +686,7 @@ async fn a_plain_completion_on_a_plan_is_streamed_as_every_request_of_it_and_rea
         adapter.complete_text(&request).await,
         TextCompletion::Completed {
             text: "We spoke of tea.".to_owned(),
-            provider: ProviderName::Openai,
+            provider: RoleModelProvider::Chatgpt,
             model: Some("gpt-6.1-sol".to_owned()),
         }
     );

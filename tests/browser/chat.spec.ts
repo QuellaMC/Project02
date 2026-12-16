@@ -13,7 +13,6 @@ import {
 } from '../conformance/harness/home.ts';
 import {
   calling,
-  completion,
   finish,
   reply,
   startModelServer,
@@ -331,9 +330,9 @@ test("page.translated: with a character who speaks another language, the person'
   const her = page.locator('.bubble-theirs');
 
   model.answer(
-    completion('お茶はいかが？'),
+    reply('お茶はいかが？'),
     reply('いただきます。'),
-    completion('I would love some.'),
+    reply('I would love some.'),
   );
   await page.goto(daemon.url);
   await page

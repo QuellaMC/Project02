@@ -10,7 +10,6 @@
 //! asked, or an answer that cannot be used, changes nothing, and the person
 //! is told why.
 
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,9 +24,6 @@ use serde_json::Value;
 use crate::daemon::{WeakDaemon, blocking};
 use crate::translator::{array_in, called};
 use crate::world::in_her_world;
-
-/// The most an answer is asked to hold, ample for its deeds.
-const MAX_OUTPUT_CHARS: NonZeroUsize = NonZeroUsize::new(4_096).expect("4,096 is not zero");
 
 /// The most deeds an answer may say.
 const MOST_DEEDS: usize = 8;
@@ -163,7 +159,6 @@ impl Keeper {
         TextCompletionRequest {
             instructions: self.instructions(),
             input: self.input(view, her, said, now),
-            max_output_chars: MAX_OUTPUT_CHARS,
         }
     }
 
@@ -470,7 +465,7 @@ fn before(then: &Timestamp, now: &Timestamp) -> String {
 
 #[cfg(test)]
 mod tests {
-    use p02_contracts::ProviderName;
+    use p02_contracts::RoleModelProvider;
 
     use super::*;
 
@@ -478,7 +473,7 @@ mod tests {
     fn answered(text: &str) -> Result<Vec<Proposal>, String> {
         proposals(TextCompletion::Completed {
             text: text.to_owned(),
-            provider: ProviderName::Nvidia,
+            provider: RoleModelProvider::Nvidia,
             model: None,
         })
     }

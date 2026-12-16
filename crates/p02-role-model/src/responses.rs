@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use p02_contracts::{
-    ChatCompletionTool, ChatMessage, Invocation, ProviderAnswer, ProviderName, RoleModelAdapter,
-    TextCompletion, TextCompletionRequest, TokenUsage, ToolCallId,
+    ChatCompletionTool, ChatMessage, Invocation, ProviderAnswer, RoleModelAdapter,
+    RoleModelProvider, TextCompletion, TextCompletionRequest, TokenUsage, ToolCallId,
 };
 use p02_shared::{BaseUrl, LazyClient};
 use reqwest::{Response, Url};
@@ -189,79 +189,53 @@ impl ResponsesAdapter {
         }
     }
 
-    /// Sends a round and reads its answer to the end: the model's, or the
-    /// round's failure said as its service's, without what proved who sent
-    /// it.
-    async fn exchange(&self, request: &RoundRequest) -> ProviderAnswer {
+    async fn ask(&self, request: &Request) -> (Access, Result<(Ended, u16), Fault>) {
         let mut silence = Silence::start(self.silence);
-        let Sent { access, answered } = self.send(&request.request, &mut silence).await;
-        let answer = match answered {
+        let Sent { access, answered } = self.send(request, &mut silence).await;
+        let ended = match answered {
             Ok(response) => {
                 let status = response.status().as_u16();
 
                 transport::streamed(response, &mut silence, EventFold::default())
                     .await
-                    .and_then(|ended| {
-                        answer(ended, &request.mappings).map_err(|(code, message)| Fault {
-                            code,
-                            message,
-                            status: Some(status),
-                        })
-                    })
+                    .map(|ended| (ended, status))
             }
             Err(fault) => Err(fault),
         };
 
-        answer.unwrap_or_else(|fault| fault.answer(self.service.name, &access))
+        (access, ended)
+    }
+
+    /// Sends a round and reads its answer to the end: the model's, or the
+    /// round's failure said as its service's, without what proved who sent
+    /// it.
+    async fn exchange(&self, request: &RoundRequest) -> ProviderAnswer {
+        let (access, ended) = self.ask(&request.request).await;
+
+        ended
+            .and_then(|(ended, status)| {
+                answer(ended, &request.mappings).map_err(|(code, message)| Fault {
+                    code,
+                    message,
+                    status: Some(status),
+                })
+            })
+            .unwrap_or_else(|fault| fault.answer(self.service.name, &access))
     }
 
     /// A plain completion's text, or why there is none, said as its
     /// service's.
     async fn completion(&self, request: &TextCompletionRequest) -> Result<String, String> {
-        let mut silence = Silence::start(self.silence);
         let completion = Request::completion(&self.model, request, &self.service.dialect);
-        let Sent { access, answered } = self.send(&completion, &mut silence).await;
-        let output = match answered {
-            Ok(response) => self.output(response, &mut silence).await,
-            Err(fault) => Err(fault.message),
-        };
+        let (access, ended) = self.ask(&completion).await;
 
-        output
+        ended
+            .map_err(|fault| fault.message)
+            .and_then(|(ended, _)| {
+                output_of(ended.ending, &ended.response, ended.done).map_err(|(_, message)| message)
+            })
             .and_then(|output| transport::completion_text(&text_of(&output)))
             .map_err(|reason| said(self.service.name, &access, &reason))
-    }
-
-    /// The output of a plain completion's answer: read whole from the
-    /// OpenAI API, and streamed from a plan's service, which streams every
-    /// answer.
-    async fn output(
-        &self,
-        response: Response,
-        silence: &mut Silence,
-    ) -> Result<Vec<Value>, String> {
-        let Ended {
-            ending,
-            response,
-            done,
-        } = match self.service.dialect {
-            Dialect::Api(_) => {
-                let body = transport::read_all(response, silence)
-                    .await
-                    .map_err(Failure::message)?;
-                let response = serde_json::from_slice(&body).unwrap_or(Value::Null);
-
-                Ended {
-                    ending: whole_ending(&response).map_err(|(_, message)| message)?,
-                    response,
-                    done: Vec::new(),
-                }
-            }
-            Dialect::Plan(_) => transport::streamed(response, silence, EventFold::default())
-                .await
-                .map_err(|fault| fault.message)?,
-        };
-
-        output_of(ending, &response, done).map_err(|(_, message)| message)
     }
 }
 
@@ -279,11 +253,12 @@ impl RoleModelAdapter for ResponsesAdapter {
     }
 
     async fn complete_text(&self, request: &TextCompletionRequest) -> TextCompletion {
-        transport::completed(
-            ProviderName::Openai,
-            &self.model,
-            self.completion(request).await,
-        )
+        let provider = match self.service.dialect {
+            Dialect::Api(_) => RoleModelProvider::Openai,
+            Dialect::Plan(_) => RoleModelProvider::Chatgpt,
+        };
+
+        transport::completed(provider, &self.model, self.completion(request).await)
     }
 }
 
@@ -318,13 +293,10 @@ struct RoundBody<'a> {
     framing: &'a Framing,
 }
 
-/// A plain completion's body: its instructions and its input, no tools,
-/// streamed only for a service that streams every answer.
 #[derive(Serialize)]
 struct CompletionBody<'a> {
     model: &'a str,
     input: Vec<Item<'a>>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     stream: bool,
     store: bool,
     #[serde(flatten)]
@@ -529,7 +501,7 @@ impl Request {
         let bytes = json_text(&CompletionBody {
             model,
             input: items(&messages, &[], dialect),
-            stream: matches!(dialect, Dialect::Plan(_)),
+            stream: true,
             store: false,
             framing: &framing,
         })
@@ -586,19 +558,6 @@ fn items<'a>(
     }
 
     items
-}
-
-/// How a response read whole ended, by its status.
-fn whole_ending(response: &Value) -> Result<Ending, (FailureCode, String)> {
-    match response.get("status").and_then(Value::as_str) {
-        Some("completed") => Ok(Ending::Completed),
-        Some("incomplete") => Ok(Ending::Incomplete),
-        Some("failed") => Ok(Ending::Failed),
-        _ => Err((
-            FailureCode::MalformedResponse,
-            "response must end completed, incomplete or failed.".to_owned(),
-        )),
-    }
 }
 
 /// The output of a response that ended as `ending`, or why it has none to

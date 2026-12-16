@@ -3,10 +3,9 @@
  * API's place and in a ChatGPT plan's: a response's output items, a
  * function call or plain words, each streamed by its events at its place
  * in the output and held whole by the event that ends the response, or,
- * as the plan's service may end one, by its own last event alone, or whole
- * in one body for a request that does not stream; the service's error, a
- * plan's usage used up and a token refused; and the input a request showed
- * the model.
+ * as the plan's service may end one, by its own last event alone; the
+ * service's error, a plan's usage used up and a token refused; and the
+ * input a request showed the model.
  */
 import {
   pieces,
@@ -126,16 +125,6 @@ function responseEvents(...items: readonly OutputItem[]): ResponseEvent[] {
 /** A response that completes with these items. */
 export function responded(...items: readonly OutputItem[]): Answer {
   return {events: responseEvents(...items)};
-}
-
-/** A response that completes with these items, whole in one body, as the OpenAI API answers a request that does not stream. */
-export function respondedWhole(...items: readonly OutputItem[]): Answer {
-  return {
-    completion: {
-      status: 'completed',
-      output: items.map((item, index) => item.item(index)),
-    },
-  };
 }
 
 /** The events of a response as a ChatGPT plan's service streams it: each item held whole by its own last event, and an end that carries no output. */

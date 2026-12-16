@@ -8,7 +8,6 @@ import {frameOf, openEvents, own, type Frame} from './harness/events.ts';
 import {characterJson, configJson, createHome} from './harness/home.ts';
 import {
   calling,
-  completion,
   finish,
   headed,
   messagesOf,
@@ -20,7 +19,7 @@ import {
   type ModelRequest,
   type ModelServer,
 } from './harness/model-server.ts';
-import {respondedWhole, saying} from './harness/responses.ts';
+import {responded, saying} from './harness/responses.ts';
 import {conversationOf, converse, saveConfig, wireOf} from './harness/wire.ts';
 
 /** A minute of her heartbeat, in milliseconds: a quarter of an hour passes in a second and a half. */
@@ -121,10 +120,10 @@ it("translator.both-ways: the person's line reaches her in her language and her 
   const {conversationId} = await conversationOf(wire, 'kana');
 
   model.answer(
-    completion('お茶はいかが？'),
+    reply('お茶はいかが？'),
     calling(['phone_open', {app: 'messages'}]),
     reply('いただきます。'),
-    completion('I would love some.'),
+    reply('I would love some.'),
   );
   await say(written, 'tea');
   await events.next(frameOf('turn_completed', {clientMessageId: 'tea'}));
@@ -223,9 +222,9 @@ it('translator.already: an answer that is the message as it was written leaves e
   const {conversationId} = await conversationOf(wire, 'kana');
 
   model.answer(
-    completion('お茶はいかが？'),
+    reply('お茶はいかが？'),
     reply('いただきます。'),
-    completion('いただきます。'),
+    reply('いただきます。'),
   );
   await say('お茶はいかが？', 'tea');
   await events.next(frameOf('turn_completed', {clientMessageId: 'tea'}));
@@ -276,7 +275,7 @@ it('translator.refused: a line whose translation the service refuses never reach
     messages: [],
   });
 
-  model.answer(completion('お茶はいかが？'), reply('いただきます。'), refused);
+  model.answer(reply('お茶はいかが？'), reply('いただきます。'), refused);
   await say(written, 'again');
 
   const noted = await events.next(
@@ -303,14 +302,14 @@ it("translator.moment: a message of her own is put into the language of the pers
   const daemon = await startDaemon(kanaHome(model), shortened);
   const events = await openEvents(daemon);
 
-  model.answer(writes('起きてる？'), completion('Are you up?'));
+  model.answer(writes('起きてる？'), reply('Are you up?'));
 
   const say = await converse(wireOf(daemon), 'kana');
 
   await events.next(own('turn_completed', 'kana'));
-  model.answer(completion('お茶？'), reply('飲む！'), completion('Yes!'));
+  model.answer(reply('お茶？'), reply('飲む！'), reply('Yes!'));
   await say('Tea?', 'tea');
-  model.answer(writes('お茶、おいしかった。'), completion('The tea was nice.'));
+  model.answer(writes('お茶、おいしかった。'), reply('The tea was nice.'));
   await events.next(own('turn_completed', 'kana'));
 
   expect(messagesOf(model.requests[1])).toEqual(
@@ -343,7 +342,7 @@ it("translator.reads-meanwhile: while the person's line waits on the translator,
   const {conversationId} = await conversationOf(wire, 'kana');
   const held = model.hold();
 
-  model.answer(reply('いただきます。'), completion('I would love some.'));
+  model.answer(reply('いただきます。'), reply('I would love some.'));
 
   const line = say(written, 'tea');
 
@@ -358,7 +357,7 @@ it("translator.reads-meanwhile: while the person's line waits on the translator,
     status: 'ok',
     screen: {items: [{kind: 'text', text: 'No Messages'}]},
   });
-  held.release(completion('お茶はいかが？'));
+  held.release(reply('お茶はいかが？'));
   await expect(line).resolves.toMatchObject({status: 'completed'});
 });
 
@@ -368,9 +367,9 @@ it("translator.your-language: with the language the person reads chosen, her mes
   const say = await converse(wire, 'kana');
 
   model.answer(
-    completion('お茶はいかが？'),
+    reply('お茶はいかが？'),
     reply('いただきます。'),
-    completion('Gern.'),
+    reply('Gern.'),
   );
   await say(written, 'tea');
   expect(messagesOf(model.requests[2])).toEqual(
@@ -434,7 +433,7 @@ it('translator.her-language: a character whose package names no language answers
     ['wren', undefined],
   ]);
 
-  model.answer(completion('もう一杯？'), reply('うん。'), completion('Yes.'));
+  model.answer(reply('もう一杯？'), reply('うん。'), reply('Yes.'));
   await say('Another cup?', 'more');
   expect(messagesOf(model.requests[1])[0]).toEqual({
     role: 'system',
@@ -482,9 +481,9 @@ it("translator.notes: the words and the tone her package brings are in her trans
     `Words Kana uses, and how each is put for Sam. Where Sam's message means one of them, write her word:\n${words}`;
 
   model.answer(
-    completion('お茶はいかが？'),
+    reply('お茶はいかが？'),
     reply('ダーリン、いただきます。'),
-    completion('Darling, I would love some.'),
+    reply('Darling, I would love some.'),
   );
   await say(written, 'tea');
   expect(messagesOf(model.requests[0])).toEqual(
@@ -508,7 +507,7 @@ it("translator.notes: the words and the tone her package brings are in her trans
     path: 'project02.translationWords',
     value: [{hers: 'ダーリン', shown: 'Sweetheart'}],
   });
-  model.answer(completion('もう一杯？'), reply('うん。'), completion('Yes.'));
+  model.answer(reply('もう一杯？'), reply('うん。'), reply('Yes.'));
   await say('Another cup?', 'more');
   expect(messagesOf(model.requests[3])[0]).toEqual({
     role: 'system',
@@ -537,9 +536,9 @@ it("translator.own-model: with a service and a model chosen for the translator, 
   };
 
   model.answer(
-    respondedWhole(saying('お茶はいかが？')),
+    responded(saying('お茶はいかが？')),
     reply('いただきます。'),
-    respondedWhole(saying('I would love some.')),
+    responded(saying('I would love some.')),
   );
   expect(await say(written, 'tea')).toMatchObject({status: 'completed'});
   expect(model.requests.map(asked)).toEqual([

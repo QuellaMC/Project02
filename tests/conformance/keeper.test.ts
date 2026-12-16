@@ -13,7 +13,6 @@ import {
 } from './harness/home.ts';
 import {
   calling,
-  completion,
   finish,
   messagesOf,
   reply,
@@ -86,7 +85,7 @@ const instructions = [
 
 /** Her world keeper's answer: these deeds, as the JSON array it is asked for. */
 function deeds(...done: readonly object[]): Answer {
-  return completion(JSON.stringify(done));
+  return reply(JSON.stringify(done));
 }
 
 /** What the journal of the yard says happened, in order. */
@@ -237,7 +236,7 @@ it("keeper.failed: an answer of her world keeper's that is not the list asked fo
     reply('Sipping my tea, then out to the garden.'),
     deeds({do: 'use', thing: 'Tea'}, {do: 'go', place: 'garden'}),
     reply('Still in the kitchen.'),
-    completion('She stayed in the kitchen.'),
+    reply('She stayed in the kitchen.'),
   );
   await say('Tea?', 'tea');
   expect(await say('Where are you now?', 'now')).toMatchObject({

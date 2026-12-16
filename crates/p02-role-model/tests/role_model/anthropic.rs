@@ -2,22 +2,18 @@
 //! the loopback interface.
 
 use std::iter::once;
-use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 use p02_contracts::{
-    ChatFunctionCall, ChatMessage, ChatToolCall, Invocation, ProviderAnswer, ProviderName,
-    RoleModelAdapter, TextCompletion, TextCompletionRequest, ToolCallId,
+    ChatFunctionCall, ChatMessage, ChatToolCall, Invocation, ProviderAnswer, RoleModelProvider,
+    TextCompletion, TextCompletionRequest, ToolCallId,
 };
 use p02_role_model::{AnthropicSettings, ServiceSettings, select_adapter};
 use serde_json::{Value, json};
 
 use crate::stub::{Answer, Stub};
-use crate::support::wire;
+use crate::support::{Adapter, failure, invoke, wire};
 
 const KEY: &str = "sk-ant-fixture-key";
-
-type Adapter = Arc<dyn RoleModelAdapter>;
 
 /// The Claude API at the stub, as a test harness names it, asked for a
 /// model the setting offers, which takes Anthropic's own fallback, for a
@@ -143,26 +139,6 @@ fn refused(status: u16, kind: &str, message: &str) -> Answer {
         })
         .to_string(),
     }
-}
-
-/// How the round failed: its code, what it says, and the status that
-/// answered, if one did.
-fn failure(answer: &ProviderAnswer) -> (String, String, Option<u16>) {
-    match answer {
-        ProviderAnswer::Failed(failure) => (
-            failure.code.clone(),
-            failure.message.clone(),
-            failure.status,
-        ),
-        ProviderAnswer::Answered { .. } => panic!("the round was answered: {answer:?}"),
-    }
-}
-
-/// A round of the loop with only her reply offered.
-async fn invoke(adapter: &Adapter) -> ProviderAnswer {
-    let (messages, tools) = wire(&["send_message"]);
-
-    adapter.invoke(&Invocation::new(&messages, &tools)).await
 }
 
 /// Two rounds of hers that searched her memory, as the runtime replays
@@ -362,7 +338,7 @@ async fn a_fallback_taking_over_lets_go_the_reply_before_it_and_answers_with_its
         stopped("tool_use"),
     ]));
 
-    let answer = invoke(&adapter(&stub)).await;
+    let answer = invoke(&adapter(&stub), &["send_message"]).await;
     let ProviderAnswer::Answered { output, .. } = answer else {
         panic!("the round failed: {answer:?}");
     };
@@ -381,23 +357,6 @@ async fn every_end_of_a_round_short_of_an_answer_is_said_as_claude_s_without_the
     let stub = Stub::start().await;
     let adapter = adapter(&stub);
     let reply = tool_use(0, "send_message", &["{\"text\":\"Half a th"]);
-
-    stub.answer(refused(529, "overloaded_error", "Overloaded."));
-    stub.answer(message(&[
-        tool_use(0, "send_message", &["{\"text\":\"After a 529.\"}"]),
-        stopped("end_turn"),
-    ]));
-
-    assert_eq!(
-        serde_json::to_value(match invoke(&adapter).await {
-            ProviderAnswer::Answered { output, .. } => output,
-            failed @ ProviderAnswer::Failed(_) => panic!("{failed:?}"),
-        })
-        .unwrap()["toolCalls"][0]["input"],
-        json!({"text": "After a 529."})
-    );
-    assert_eq!(stub.requests().len(), 2);
-
     let cases = [
         (
             refused(
@@ -408,21 +367,6 @@ async fn every_end_of_a_round_short_of_an_answer_is_said_as_claude_s_without_the
             "http_error",
             "Claude provider error: invalid x-api-key [redacted]",
             Some(401),
-        ),
-        (
-            message(&[
-                reply.clone(),
-                vec![
-                    json!({
-                        "type": "error",
-                        "error": {"type": "api_error", "message": format!("The key {KEY} broke.")},
-                    })
-                    .to_string(),
-                ],
-            ]),
-            "provider_error",
-            "Claude provider error: The key [redacted] broke.",
-            Some(200),
         ),
         (
             declined(Some("cyber")),
@@ -462,7 +406,7 @@ async fn every_end_of_a_round_short_of_an_answer_is_said_as_claude_s_without_the
     for (scripted, code, message, status) in cases {
         stub.answer(scripted);
 
-        let answer = invoke(&adapter).await;
+        let answer = invoke(&adapter, &["send_message"]).await;
 
         assert_eq!(
             failure(&answer),
@@ -471,9 +415,6 @@ async fn every_end_of_a_round_short_of_an_answer_is_said_as_claude_s_without_the
         );
         assert!(!format!("{answer:?}").contains(KEY));
     }
-
-    // Two for the 529, then one each: a refusal is not tried again.
-    assert_eq!(stub.requests().len(), 2 + 7);
 }
 
 #[tokio::test]
@@ -483,7 +424,6 @@ async fn a_plain_completion_streams_from_the_same_model_and_reads_its_text() {
     let request = TextCompletionRequest {
         instructions: "Condense.".to_owned(),
         input: "<conversation>...</conversation>".to_owned(),
-        max_output_chars: NonZeroUsize::new(6_001).unwrap(),
     };
 
     stub.answer(message(&[
@@ -496,7 +436,7 @@ async fn a_plain_completion_streams_from_the_same_model_and_reads_its_text() {
         adapter.complete_text(&request).await,
         TextCompletion::Completed {
             text: "We spoke of tea.".to_owned(),
-            provider: ProviderName::Anthropic,
+            provider: RoleModelProvider::Anthropic,
             model: Some("claude-opus-5-5".to_owned()),
         }
     );

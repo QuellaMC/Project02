@@ -50,8 +50,6 @@ export type Answer =
   | {readonly chunks: readonly unknown[]; readonly end?: 'cut'}
   /** Streamed as the Responses and the Messages protocols stream, ending after its last event unless the stream is cut. */
   | {readonly events: readonly ResponseEvent[]; readonly end?: 'cut'}
-  /** Whole, in one JSON body: how `stream: false` is answered. */
-  | {readonly completion: unknown}
   | {readonly status: number; readonly body?: unknown};
 
 export type Held = {
@@ -381,10 +379,6 @@ function give(
           answer.body ?? {error: {message: `HTTP ${String(answer.status)}`}},
         ),
       );
-  } else if ('completion' in answer) {
-    response
-      .writeHead(200, {'content-type': 'application/json'})
-      .end(JSON.stringify(answer.completion));
   } else {
     const [streamed, last] =
       'events' in answer
@@ -497,21 +491,6 @@ export function usage(tokens: {
 /** The words as a whole reply: plain content, finished. */
 export function reply(words: string): Answer {
   return {chunks: [...content(words), finish('stop')]};
-}
-
-/** A whole completion, as a `stream: false` request is answered. */
-export function completion(words: string): Answer {
-  return {
-    completion: {
-      choices: [
-        {
-          index: 0,
-          finish_reason: 'stop',
-          message: {role: 'assistant', content: words},
-        },
-      ],
-    },
-  };
 }
 
 /** The model calling these tools, each with its input, and nothing else in that round. */

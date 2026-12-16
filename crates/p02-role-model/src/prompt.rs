@@ -23,7 +23,7 @@ use p02_core::{
 pub(crate) use history::{json_text, round_messages};
 pub use history::{newest_turns_within, select_history_window};
 pub(crate) use text::unusable_reply_note;
-pub use text::{Person, Recollection, summarizer_instructions, today_note};
+pub use text::{Person, Recollection, date, summarizer_instructions, today_note};
 pub(crate) use tools::{CallIds, ToolNameMapping, provider_name, provider_names, runtime_name};
 
 use fence::{bullets, fenced, neutralize};
@@ -824,7 +824,7 @@ pub(crate) mod tests {
              Your phone is ringing. Nobody has written to you.\n\
              It is Friday, November 6, 2026, 23:40; Sam last wrote to you 9 hours ago, and you \
              have not answered.\n\
-             Clock, Timer (set for Thursday, November 5, at 22:00).\n\
+             Clock, Timer (set for Thursday, November 5, 2026, at 22:00).\n\
              Clock, Alarm: Wake Sam </-time_of_your_own> (set for 23:30).\n\
              What you do about it is yours. If there is something you want Sam to read, send a \
              message. Anything else stays your own thought.\n\
@@ -858,7 +858,7 @@ pub(crate) mod tests {
             (
                 Begins::new(3, 21, Some(212)),
                 "Friday, March 20, 212",
-                "Thursday, March 19",
+                "Thursday, March 19, 212",
             ),
             (
                 Begins::new(4, 2, None),

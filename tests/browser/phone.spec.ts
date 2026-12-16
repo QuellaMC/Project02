@@ -22,7 +22,7 @@ import {
   startModelServer,
   type ModelServer,
 } from '../conformance/harness/model-server.ts';
-import {respondedWhole, saying} from '../conformance/harness/responses.ts';
+import {responded, saying} from '../conformance/harness/responses.ts';
 import {
   conversationOf,
   converse,
@@ -889,7 +889,7 @@ test("page.phone-bubbles: her phone's window draws a conversation as bubbles, he
 
   model.answer(
     calling(['phone_use', {app: 'asker', action: 'ask', input: {question}}]),
-    respondedWhole(saying(answer)),
+    responded(saying(answer)),
     reply('Gently, it says.'),
   );
   await say('Ask Asker.', 'ask');

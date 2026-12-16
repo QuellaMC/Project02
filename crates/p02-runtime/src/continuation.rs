@@ -3,15 +3,13 @@
 //! what the summarizer reads, and the summary when no model writes one.
 //! Every length is counted in characters.
 
+use std::fmt::Display;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
-use jiff::tz::TimeZone;
 use p02_contracts::{ConversationTurn, TextCompletion, TextCompletionRequest, ToolCallResult};
-use p02_core::{
-    AppNames, Calendar, EventIdentity, SpeakerName, Timestamp, VisibleMessage, WallClock,
-};
+use p02_core::{AppNames, EventIdentity, SpeakerName, VisibleMessage, VisibleText, WallClock};
 use p02_role_model::{
-    Person, Recollection, line_heading_of, newest_turns_within, select_history_window,
+    Person, Recollection, date, line_heading_of, newest_turns_within, select_history_window,
     summarizer_instructions,
 };
 use p02_shared::{error_chain, within};
@@ -124,9 +122,7 @@ fn select(turns: &[ConversationTurn], window: NonZeroU64) -> Option<Selection<'_
 /// Condenses `turns`, after the `earlier` summary a continued session
 /// opened with, through the plain completion of the provider `mind` has.
 /// When the completion fails or answers nothing, the mechanical summary
-/// says what it can, and the summarizer says why. Both speak of the person
-/// by the name `mind` says they go by now, and of each day in her calendar,
-/// and the provider reads each of their lines as she does, by `clock`.
+/// says what it can, and the summarizer says why.
 async fn summarize(
     mind: &dyn Mind,
     turns: &[ConversationTurn],
@@ -134,7 +130,7 @@ async fn summarize(
     character: &SpeakerName,
     clock: &WallClock,
 ) -> Summary {
-    let (person, window) = (mind.person(), mind.context_window());
+    let (person, window) = (Person::of(mind.person()), mind.context_window());
     let budget = summary_budget(window);
     let recollection = if earlier.is_some() {
         Recollection::Rewrite
@@ -142,17 +138,19 @@ async fn summarize(
         Recollection::First
     };
     let request = TextCompletionRequest {
-        instructions: summarizer_instructions(
-            Person::Named(person),
+        instructions: summarizer_instructions(person, character, budget, recollection),
+        input: summarizer_input(
+            turns,
+            earlier,
+            person,
             character,
-            budget,
-            recollection,
+            mind.apps(),
+            clock,
+            window,
         ),
-        input: summarizer_input(turns, earlier, character, mind.apps(), clock, window),
-        max_output_chars: budget,
     };
     let fallback = |reason: &str| Summary {
-        text: mechanical_summary(turns, earlier, person, clock.calendar(), budget.get()),
+        text: mechanical_summary(turns, earlier, person, clock, budget.get()),
         summarizer: Summarizer::Fallback {
             reason: reason.to_owned(),
         },
@@ -202,6 +200,7 @@ fn transcript_cap(window: NonZeroU64) -> usize {
 fn summarizer_input(
     turns: &[ConversationTurn],
     earlier: Option<&str>,
+    person: Person<'_>,
     character: &SpeakerName,
     apps: &AppNames,
     clock: &WallClock,
@@ -209,7 +208,14 @@ fn summarizer_input(
 ) -> String {
     let conversation = format!(
         "<conversation>\n{}\n</conversation>",
-        transcript(turns, character, apps, clock, transcript_cap(window))
+        transcript(
+            turns,
+            person,
+            character,
+            apps,
+            clock,
+            transcript_cap(window)
+        )
     );
 
     match earlier {
@@ -224,19 +230,19 @@ fn summarizer_input(
 /// moment of `character`'s own said to be one where the person's line
 /// would be, so what she says there answers nobody, each of the person's
 /// lines under the heading she reads it under, its app as `apps` names it
-/// and its time as `clock` tells it, each message as its speaker's name and
-/// its text on one line, each tool call and its result, a line too long
-/// shortened from its middle, and the oldest lines left out while the whole
-/// is longer than `cap` characters, a note of how many counted in, though
-/// never the newest.
+/// and its time as `clock` tells it, each tool call and its result, a line
+/// too long shortened from its middle, and the oldest lines left out while
+/// the whole is longer than `cap` characters, a note of how many counted
+/// in, though never the newest.
 fn transcript(
     turns: &[ConversationTurn],
+    person: Person<'_>,
     character: &SpeakerName,
     apps: &AppNames,
     clock: &WallClock,
     cap: usize,
 ) -> String {
-    let lines = transcript_lines(turns, character, apps, clock);
+    let lines = transcript_lines(turns, person, character, apps, clock);
     let lengths: Vec<usize> = lines.iter().map(|line| line.chars().count()).collect();
     let mut kept = lengths.iter().sum::<usize>() + lines.len().saturating_sub(1);
     let mut dropped = 0;
@@ -264,6 +270,7 @@ fn omitted(lines: usize) -> String {
 
 fn transcript_lines(
     turns: &[ConversationTurn],
+    person: Person<'_>,
     character: &SpeakerName,
     apps: &AppNames,
     clock: &WallClock,
@@ -272,7 +279,7 @@ fn transcript_lines(
     let mut day = None;
 
     for turn in turns {
-        let today = day_of(turn.identity.created_at(), clock.calendar());
+        let today = date(&clock.told(turn.identity.created_at()));
 
         if day.as_ref() != Some(&today) {
             lines.push(format!("[{today}]"));
@@ -282,13 +289,18 @@ fn transcript_lines(
         match &turn.user_message {
             Some(line) => {
                 lines.push(line_heading_of(line, turn.source.as_ref(), apps, clock));
-                lines.push(said(line));
+                lines.push(said(person.called(), &line.text));
             }
             None => lines.push(format!("[a moment of {character}'s own — nobody wrote]")),
         }
 
         for round in &turn.tool_rounds {
-            lines.extend(round.interim_replies.iter().map(said));
+            lines.extend(
+                round
+                    .interim_replies
+                    .iter()
+                    .map(|reply| said(&reply.speaker_name, &reply.text)),
+            );
 
             for call in &round.tool_calls {
                 let tool = call.tool_name();
@@ -308,19 +320,18 @@ fn transcript_lines(
             }
         }
 
-        lines.extend(turn.final_replies.iter().map(said));
+        lines.extend(
+            turn.final_replies
+                .iter()
+                .map(|reply| said(&reply.speaker_name, &reply.text)),
+        );
     }
 
     lines
 }
 
-/// A message as its speaker's name and its text, on one line.
-fn said(message: &VisibleMessage) -> String {
-    shortened(&format!(
-        "{}: {}",
-        message.speaker_name,
-        message.text.as_str().replace('\n', " ")
-    ))
+fn said(speaker: impl Display, text: &VisibleText) -> String {
+    shortened(&format!("{speaker}: {}", text.as_str().replace('\n', " ")))
 }
 
 /// `line`, or its first and last characters with how many were left out
@@ -339,19 +350,6 @@ fn shortened(line: &str) -> String {
         "{head} [… {} chars omitted …] {tail}",
         length - LINE_HEAD_CHARS - LINE_TAIL_CHARS
     )
-}
-
-/// The day of `moment` as its record has it, in UTC, told in her
-/// `calendar`: 2026-11-07, its year the plain number, and no year where her
-/// world counts none.
-fn day_of(moment: &Timestamp, calendar: Calendar) -> String {
-    let told = WallClock::new(TimeZone::UTC, calendar).told(moment);
-    let day = told.wall.strftime("%m-%d");
-
-    match told.year {
-        Some(year) => format!("{year}-{day}"),
-        None => day.to_string(),
-    }
 }
 
 /// A summarizer's answer as a continuation keeps it: trimmed, and when
@@ -382,22 +380,18 @@ fn capped(text: &str, budget: usize) -> Option<String> {
 
 /// What stands for her recollection of `turns` when no model condenses
 /// them, said as she would: that she no longer remembers them, the days
-/// they were on, in her `calendar`, and the last things the person said
+/// they were on, as `clock` tells them, and the last things the person said
 /// there, when they said anything, within `budget` characters; the
 /// `earlier` summary is kept in front, cut to the room left, when any is.
 fn mechanical_summary(
     turns: &[ConversationTurn],
     earlier: Option<&str>,
-    person: &SpeakerName,
-    calendar: Calendar,
+    person: Person<'_>,
+    clock: &WallClock,
     budget: usize,
 ) -> String {
-    let first = turns.first().map_or("?".to_owned(), |turn| {
-        day_of(turn.identity.created_at(), calendar)
-    });
-    let last = turns.last().map_or("?".to_owned(), |turn| {
-        day_of(turn.identity.created_at(), calendar)
-    });
+    let day = |turn: &ConversationTurn| date(&clock.told(turn.identity.created_at()));
+    let (first, last) = (day(&turns[0]), day(&turns[turns.len() - 1]));
     let lines: Vec<&VisibleMessage> = turns
         .iter()
         .filter_map(|turn| turn.user_message.as_ref())
@@ -416,8 +410,9 @@ fn mechanical_summary(
         format!("I no longer remember what happened {when}.")
     } else {
         format!(
-            "I no longer remember what happened {when}, except the last things {person} said \
-             then: {quoted}."
+            "I no longer remember what happened {when}, except the last things {} said then: \
+             {quoted}.",
+            person.name()
         )
     };
     let section = within(&forgotten, budget);
@@ -433,9 +428,11 @@ fn mechanical_summary(
 mod tests {
     use std::num::NonZeroU64;
 
+    use jiff::tz::TimeZone;
     use p02_contracts::{ConversationToolCall, ToolCallId, ToolRound};
     use p02_core::{
-        ConversationId, EventId, EventIdentity, MessageId, TraceId, VisibleMessageRole, VisibleText,
+        Calendar, ConversationId, EventId, EventIdentity, MessageId, Timestamp, TraceId,
+        VisibleMessageRole, VisibleText,
     };
     use p02_shared::Identifier;
     use serde_json::json;
@@ -660,8 +657,8 @@ mod tests {
             let mechanical = mechanical_summary(
                 &turns,
                 earlier.as_deref(),
-                &person,
-                Calendar::THEIRS,
+                Person::Named(&person),
+                &WallClock::new(TimeZone::UTC, Calendar::THEIRS),
                 budget,
             );
             let answer = format!("  {}  ", random.text(3 * budget));
@@ -694,8 +691,8 @@ mod tests {
                 AppNames::new([]),
                 WallClock::new(TimeZone::UTC, Calendar::THEIRS),
             );
-            let lines = transcript_lines(&turns, &mira, &apps, &clock);
-            let shown = transcript(&turns, &mira, &apps, &clock, cap);
+            let lines = transcript_lines(&turns, Person::Unnamed, &mira, &apps, &clock);
+            let shown = transcript(&turns, Person::Unnamed, &mira, &apps, &clock, cap);
             let newest = lines.last().unwrap();
 
             assert!(
@@ -714,5 +711,38 @@ mod tests {
         }
 
         assert!(shortened > 100, "{shortened} of 500 transcripts shortened");
+    }
+
+    #[test]
+    fn a_person_without_a_name_is_the_person_in_what_the_summarizer_reads() {
+        let (you, mira) = (
+            SpeakerName::new("You").unwrap(),
+            SpeakerName::new("Mira").unwrap(),
+        );
+        let (apps, clock) = (
+            AppNames::new([]),
+            WallClock::new(TimeZone::UTC, Calendar::THEIRS),
+        );
+
+        for seed in 0..50 {
+            let mut turns = history(&mut Random(seed));
+
+            for line in turns
+                .iter_mut()
+                .filter_map(|turn| turn.user_message.as_mut())
+            {
+                line.speaker_name = you.clone();
+            }
+
+            let theirs = turns
+                .iter()
+                .filter(|turn| turn.user_message.is_some())
+                .count();
+            let lines = transcript_lines(&turns, Person::of(&you), &mira, &apps, &clock);
+            let under = |label: &str| lines.iter().filter(|line| line.starts_with(label)).count();
+
+            assert_eq!(under("the person: "), theirs, "seed {seed}");
+            assert_eq!(under("You: "), 0, "seed {seed}");
+        }
     }
 }

@@ -10,12 +10,12 @@ use std::time::Duration;
 use async_trait::async_trait;
 use p02_contracts::{
     ChatCompletionTool, ChatFunctionCall, ChatMessage, ChatToolCall, ChatToolFunction, Invocation,
-    ProviderAnswer, ProviderName, RoleModelAdapter, TextCompletion, TextCompletionRequest,
+    ProviderAnswer, RoleModelAdapter, RoleModelProvider, TextCompletion, TextCompletionRequest,
 };
 use p02_shared::{BaseUrl, LazyClient};
 use reqwest::Url;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::prompt::{ToolNameMapping, json_text, provider_name, provider_names};
 use crate::transport::{
@@ -94,21 +94,21 @@ impl NvidiaAdapter {
         })
     }
 
-    /// Sends a round and reads its answer to the end.
-    async fn exchange(&self, request: &TurnRequest) -> Result<ProviderAnswer, Fault> {
+    async fn ask(&self, body: &[u8]) -> Result<(Completion, u16), Fault> {
         let http = self.http.get().map_err(Failure::Broken)?;
         let mut silence = Silence::start(self.silence);
-        let response = transport::send(
-            http,
-            &self.endpoint,
-            &self.access,
-            &request.bytes,
-            &mut silence,
-        )
-        .await?
-        .accepted()?;
+        let response = transport::send(http, &self.endpoint, &self.access, body, &mut silence)
+            .await?
+            .accepted()?;
         let status = response.status().as_u16();
         let completion = transport::streamed(response, &mut silence, StreamFold::default()).await?;
+
+        Ok((completion, status))
+    }
+
+    /// Sends a round and reads its answer to the end.
+    async fn exchange(&self, request: &TurnRequest) -> Result<ProviderAnswer, Fault> {
+        let (completion, status) = self.ask(&request.bytes).await?;
 
         answer(completion, &request.mappings).map_err(|(code, message)| Fault {
             code,
@@ -119,22 +119,11 @@ impl NvidiaAdapter {
 
     /// A plain completion's text, or why there is none.
     async fn completion(&self, request: &TextCompletionRequest) -> Result<String, String> {
-        let http = self
-            .http
-            .get()
-            .map_err(|error| Failure::Broken(error).message())?;
-        let mut silence = Silence::start(self.silence);
         let body = completion_request(&self.model, request);
-        let response = transport::send(http, &self.endpoint, &self.access, &body, &mut silence)
-            .await
-            .map_err(Failure::message)?
-            .accepted()
-            .map_err(|fault| fault.message)?;
-        let body = transport::read_all(response, &mut silence)
-            .await
-            .map_err(Failure::message)?;
+        let (completion, _) = self.ask(&body).await.map_err(|fault| fault.message)?;
 
-        finished_text(&serde_json::from_slice(&body).unwrap_or(Value::Null))
+        finish_reason(&completion).map_err(|(_, message)| message)?;
+        transport::completion_text(completion.content.as_deref().unwrap_or_default())
     }
 }
 
@@ -154,7 +143,7 @@ impl RoleModelAdapter for NvidiaAdapter {
             .await
             .map_err(|reason| said(NVIDIA, &self.access, &reason));
 
-        transport::completed(ProviderName::Nvidia, &self.model, text)
+        transport::completed(RoleModelProvider::Nvidia, &self.model, text)
     }
 }
 
@@ -290,77 +279,42 @@ fn provider_message(message: &ChatMessage, mappings: &[ToolNameMapping]) -> Chat
     }
 }
 
-/// A plain completion's body, exactly as it goes on the wire: no tools,
-/// thinking off, at most one token for every two characters asked for.
-pub(crate) fn completion_request(model: &str, request: &TextCompletionRequest) -> Vec<u8> {
+fn completion_request(model: &str, request: &TextCompletionRequest) -> Vec<u8> {
     let body = json!({
         "model": model,
         "messages": [
             ChatMessage::System { content: request.instructions.clone() },
             ChatMessage::User { content: request.input.clone() },
         ],
-        "stream": false,
+        "stream": true,
         "temperature": 0.3,
         "top_p": 1,
-        "max_tokens": request.max_output_chars.get().div_ceil(2),
+        "max_tokens": MAX_TOKENS,
         "chat_template_kwargs": {"enable_thinking": false},
     });
 
     json_text(&body).into_bytes()
 }
 
-/// The text of a completion that ended whole: a recollection cut off at
-/// the output limit would lose its newest part, which matters most.
-fn finished_text(body: &Value) -> Result<String, String> {
-    let choice = body
-        .get("choices")
-        .and_then(|choices| choices.get(0))
-        .filter(|choice| choice.get("message").is_some_and(Value::is_object));
-
-    if let Some(choice) = choice {
-        match choice.get("finish_reason") {
-            Some(Value::String(reason)) if TERMINAL_FINISH_REASONS.contains(&reason.as_str()) => {}
-            other => {
-                let reason = match other {
-                    Some(Value::String(reason)) => reason.clone(),
-                    Some(other) => other.to_string(),
-                    None => "null".to_owned(),
-                };
-
-                return Err(format!(
-                    "completion ended with finish_reason \"{reason}\" instead of finishing."
-                ));
-            }
-        }
+fn finish_reason(completion: &Completion) -> Result<String, (FailureCode, String)> {
+    match completion.finish_reason.as_deref() {
+        None => Err((
+            FailureCode::MalformedResponse,
+            "response choice.finish_reason is required.".to_owned(),
+        )),
+        Some(reason) if TERMINAL_FINISH_REASONS.contains(&reason) => Ok(reason.to_owned()),
+        Some(reason) => Err((
+            FailureCode::ProviderError,
+            format!("response finish_reason \"{reason}\" is not terminal."),
+        )),
     }
-
-    transport::completion_text(
-        choice
-            .and_then(|choice| choice.pointer("/message/content"))
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-    )
 }
 
 fn answer(
     completion: Completion,
     mappings: &[ToolNameMapping],
 ) -> Result<ProviderAnswer, (FailureCode, String)> {
-    let finish_reason = match completion.finish_reason {
-        None => {
-            return Err((
-                FailureCode::MalformedResponse,
-                "response choice.finish_reason is required.".to_owned(),
-            ));
-        }
-        Some(reason) if TERMINAL_FINISH_REASONS.contains(&reason.as_str()) => reason,
-        Some(reason) => {
-            return Err((
-                FailureCode::ProviderError,
-                format!("response finish_reason \"{reason}\" is not terminal."),
-            ));
-        }
-    };
+    let finish_reason = finish_reason(&completion)?;
 
     transport::answered(
         completion.calls,

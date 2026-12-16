@@ -7,9 +7,7 @@ mod judge;
 mod reasoning;
 mod tools;
 
-pub use adapter::{
-    Invocation, ProviderName, RoleModelAdapter, TextCompletion, TextCompletionRequest,
-};
+pub use adapter::{Invocation, RoleModelAdapter, TextCompletion, TextCompletionRequest};
 pub use answer::{ModelOutput, ProviderAnswer, ProviderFailure, TokenUsage, WrittenCall};
 pub use chat::{ChatCompletionTool, ChatFunctionCall, ChatMessage, ChatToolCall, ChatToolFunction};
 pub use decision::{

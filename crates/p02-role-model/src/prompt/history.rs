@@ -327,7 +327,7 @@ mod tests {
                     "content": "<time_of_your_own>\n\
                                 Your phone rang on Friday, November 6, 2026, at 23:40. Nobody \
                                 had written to you.\n\
-                                Clock, Timer (set for Thursday, November 5, at 22:00).\n\
+                                Clock, Timer (set for Thursday, November 5, 2026, at 22:00).\n\
                                 Clock, Alarm: Wake Sam (set for 23:30).\n\
                                 </time_of_your_own>",
                 },

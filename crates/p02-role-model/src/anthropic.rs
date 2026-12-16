@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use p02_contracts::{
-    ChatMessage, Invocation, ProviderAnswer, ProviderName, RoleModelAdapter, TextCompletion,
+    ChatMessage, Invocation, ProviderAnswer, RoleModelAdapter, RoleModelProvider, TextCompletion,
     TextCompletionRequest, ToolCallId,
 };
 use p02_shared::{BaseUrl, LazyClient};
@@ -201,7 +201,7 @@ impl RoleModelAdapter for AnthropicAdapter {
             .await
             .map_err(|reason| said(CLAUDE, &self.access, &reason));
 
-        transport::completed(ProviderName::Anthropic, &self.model, text)
+        transport::completed(RoleModelProvider::Anthropic, &self.model, text)
     }
 }
 

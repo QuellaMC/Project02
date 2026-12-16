@@ -17,7 +17,6 @@ import {
 } from './harness/home.ts';
 import {
   calling,
-  completion,
   herself,
   messagesOf,
   reply,
@@ -1784,7 +1783,7 @@ const minatoLore = {
 };
 
 /** The names of Kana's world in English, in the order a request lists the Japanese: the world's, then each place's and its things'. */
-const inEnglish = completion(
+const inEnglish = reply(
   JSON.stringify(['The Harbour Town', 'The Room', 'Bed', 'Tofu', 'The Café']),
 );
 
@@ -1914,11 +1913,11 @@ it("world.doing-seen: what she says she is doing, and that she sleeps, reach her
   const reading = {text: '読書', translation: 'Reading'};
 
   model.answer(
-    completion('何してる？'),
+    reply('何してる？'),
     calling(['world_do', {what: '読書'}]),
     reply('本を読んでる。'),
-    completion('Reading a book.'),
-    completion(
+    reply('Reading a book.'),
+    reply(
       JSON.stringify([
         'The Harbour Town',
         'The Room',
@@ -2009,9 +2008,7 @@ it("world.translated-left: what the person leaves her is put into her language i
     note: {text: 'トーストにどうぞ。', written: 'For your toast.'},
   };
 
-  model.answer(
-    completion(JSON.stringify(['ハチミツの瓶', 'トーストにどうぞ。'])),
-  );
+  model.answer(reply(JSON.stringify(['ハチミツの瓶', 'トーストにどうぞ。'])));
   expect(await wire.leaveThing('kana', honey)).toEqual({
     status: 'ok',
     thing: {
@@ -2037,9 +2034,9 @@ it("world.translated-left: what the person leaves her is put into her language i
   ]);
 
   model.answer(
-    completion('テーブルを見て。'),
+    reply('テーブルを見て。'),
     reply('ありがとう。'),
-    completion('Thank you.'),
+    reply('Thank you.'),
   );
   await say('Look on the table.', 'look');
 
@@ -2209,9 +2206,9 @@ it("world.lore-translated: with her translator between them, a passage of her wo
   );
 
   model.answer(
-    completion('喫茶店で豆腐を食べようか？'),
+    reply('喫茶店で豆腐を食べようか？'),
     reply('いいね、行こう。'),
-    completion("Sounds good, let's go."),
+    reply("Sounds good, let's go."),
   );
   await say('Shall we have tofu at the café?', 'cafe');
 
