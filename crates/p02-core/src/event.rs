@@ -30,9 +30,6 @@ fn non_blank(value: &str) -> Result<String, ParseIdError> {
 }
 
 impl EventId {
-    /// # Errors
-    ///
-    /// [`ParseIdError`] when `value` is blank.
     pub fn new(value: &str) -> Result<Self, ParseIdError> {
         non_blank(value).map(Self)
     }
@@ -44,9 +41,6 @@ impl EventId {
 }
 
 impl TraceId {
-    /// # Errors
-    ///
-    /// [`ParseIdError`] when `value` is blank.
     pub fn new(value: &str) -> Result<Self, ParseIdError> {
         non_blank(value).map(Self)
     }
@@ -100,11 +94,6 @@ pub struct ParseTimestampError;
 
 impl Timestamp {
     /// The moment it is now, to the millisecond.
-    ///
-    /// # Panics
-    ///
-    /// When the system clock reads a year before 0 or after 9999, which no
-    /// moment of a conversation is.
     #[must_use]
     pub fn now() -> Self {
         Self::minted(jiff::Timestamp::now()).expect("the system clock reads a year from 0 to 9999")
@@ -117,10 +106,6 @@ impl Timestamp {
         Self::new(&format!("{moment:.3}")).ok()
     }
 
-    /// # Errors
-    ///
-    /// [`ParseTimestampError`] when `value` is not a real moment written as
-    /// `YYYY-MM-DDTHH:MM:SS.mmmZ`.
     pub fn new(value: &str) -> Result<Self, ParseTimestampError> {
         if is_canonical_timestamp(value.as_bytes()) {
             Ok(Self(value.to_owned()))
@@ -136,10 +121,6 @@ impl Timestamp {
 
     /// The moment as a clock in `zone` reads it.
     #[must_use]
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "a moment of the years 0 to 9999 is one jiff keeps"
-    )]
     pub fn in_zone(&self, zone: jiff::tz::TimeZone) -> jiff::Zoned {
         jiff::Timestamp::from_millisecond(self.unix_millis())
             .expect("a moment of the years 0 to 9999 is one jiff keeps")
@@ -285,10 +266,6 @@ impl EventIdentity {
         }
     }
 
-    /// # Errors
-    ///
-    /// [`ParseEventIdentityError`] when the event id and the trace id are
-    /// the same text.
     pub fn new(
         event_id: EventId,
         trace_id: TraceId,

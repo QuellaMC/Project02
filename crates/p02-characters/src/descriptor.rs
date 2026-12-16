@@ -78,10 +78,6 @@ pub struct CharacterVersion(String);
 pub struct ParseCharacterVersionError;
 
 impl CharacterVersion {
-    /// # Errors
-    ///
-    /// [`ParseCharacterVersionError`] when `value` is not three numbers of
-    /// 1 to 9 ASCII digits joined by `.`.
     pub fn new(value: &str) -> Result<Self, ParseCharacterVersionError> {
         let parts: Vec<&str> = value.split('.').collect();
         let valid = parts.len() == 3
@@ -328,10 +324,6 @@ impl CharacterDefinition {
     /// then those it recommends, which do alike, and the world's exactly
     /// when it names a world, since she lives in it through that plugin.
     #[must_use]
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "the world's plugin is named by an identifier"
-    )]
     pub fn expected_plugins(&self) -> Vec<Identifier> {
         let mut expected: Vec<Identifier> = Vec::new();
 
