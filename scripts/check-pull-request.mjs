@@ -1,8 +1,3 @@
-// What a pull request carries beside its code: a branch named for its kind,
-// a description with its summary and its tests, signed commits, and no
-// agent's or platform's branding in the description, the commit messages or
-// the files. CI hands it the branch, the description and the commits'
-// range as PR_BRANCH, PR_BODY, PR_BASE and PR_HEAD.
 import {execFileSync} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
 

@@ -20,7 +20,6 @@ const pureRules =
   "One of the page's pure rules, tested in Node: what the browser, a timer or the clock says comes in as an input.";
 
 export default tseslint.config(
-  // Generated from the Rust wire types; neither written nor styled by hand.
   {ignores: ['packages/wire/src/contract/generated/']},
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
@@ -39,7 +38,6 @@ export default tseslint.config(
       ],
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-non-null-assertion': 'error',
-      // Google TS style (gts) core rules not covered by the presets above.
       'block-scoped-var': 'error',
       eqeqeq: 'error',
       // Playwright fixtures take their dependencies as a destructured
@@ -71,7 +69,6 @@ export default tseslint.config(
       ],
     },
   },
-  // The suites' own tests, not their harness.
   {
     files: ['tests/conformance/*.test.ts', 'tests/browser/*.spec.ts'],
     rules: {
@@ -130,9 +127,6 @@ export default tseslint.config(
       ],
     },
   },
-  // Everything a page shows is one value, and every change to it a pure
-  // function of that value and one input; only its sessions and its
-  // components meet the browser.
   {
     files: ['packages/page/src/*.ts'],
     ignores: [

@@ -4,12 +4,8 @@ allow-unwrap-in-tests = true
 # A name the docs use as a word, beside clippy's own list.
 doc-valid-idents = ["AppImage", "ChatGPT", "OpenAI", "QuickJS", "WebView2", ".."]
 
-# Refused everywhere but the fs seam of p02-shared, which opts in with an
-# `expect`. A platform's own functions resolve only on that platform, and
-# tokio's only where its `fs` feature is on, hence `allow-invalid` on them.
-# A database is opened only by the store crate, whatever crate holds the
-# connection afterwards. The environment and the command line are read by
-# the programs alone, which hand each library what it runs on.
+# A platform's own functions resolve only on that platform, and tokio's
+# only where its `fs` feature is on, hence `allow-invalid` on them.
 disallowed-methods = [
     { path = "std::env::args", reason = "only a program reads its command line, and hands a library what it runs on" },
     { path = "std::env::args_os", reason = "only a program reads its command line, and hands a library what it runs on" },
